@@ -4,4 +4,6 @@ obj/
 *.user
 .localdata/
 *.p8
+# Lokale Geheimnisse (siehe Configuration/LocalSettings.cs und CLAUDE.md)
+appsettings.Local.json
 .claude/verify-results/

@@ -8,9 +8,15 @@ using Microsoft.Extensions.Configuration;
 namespace Ohrenzeuge.Tests;
 
 /// <summary>Startet die App mit beiden Editionsordnern zusammengelegt in einem Temp-Ordner.</summary>
-public sealed class OhrenzeugeFactory : WebApplicationFactory<Program>
+public class OhrenzeugeFactory : WebApplicationFactory<Program>
 {
     private readonly string _editions = Directory.CreateTempSubdirectory("ohrenzeuge-editions-").FullName;
+
+    /// <summary>Ordner für overrides.json dieser Instanz.</summary>
+    public string DataPath => Path.Combine(_editions, "data");
+
+    /// <summary>Leer = kein PIN-Schutz.</summary>
+    protected virtual string AdminPin => "";
 
     public OhrenzeugeFactory()
     {
@@ -26,7 +32,8 @@ public sealed class OhrenzeugeFactory : WebApplicationFactory<Program>
         builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["App:EditionsPath"] = _editions,
-            ["App:DataPath"] = Path.Combine(_editions, "data"),
+            ["App:DataPath"] = DataPath,
+            ["App:AdminPin"] = AdminPin,
             ["App:Storefront"] = "de",
             ["MusicKit:TeamId"] = "",
             ["MusicKit:KeyId"] = "",

@@ -187,6 +187,9 @@ body[data-state="playing"] .icon-pause { display: block; }
 }
 .picker-list img { width: 52px; height: 52px; border-radius: 4px; }
 .picker-list small { display: block; color: var(--rose); }
+.picker-list button.is-current { outline: 2px solid var(--accent); }
+.picker-info { margin: 0 0 4px; font-size: 14px; color: var(--rose); }
+.picker-reset { margin: 0 0 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   .reveal { animation: none; }

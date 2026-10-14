@@ -1,3 +1,5 @@
+using Ohrenzeuge.Web.Overrides;
+
 namespace Ohrenzeuge.Web.Editions;
 
 public sealed record EditionSummaryDto(string Slug, string Code, string Name, string? Description, string Color, int CardCount);
@@ -15,12 +17,20 @@ public static class EditionEndpoints
         api.MapGet("/", (IEditionCatalog catalog) =>
             catalog.Editions.Select(e => new EditionSummaryDto(e.Slug, e.Code, e.Name, e.Description, e.Color, e.Cards.Count)));
 
-        // Zusammenführen mit overrides.json folgt in Meilenstein 3; bis dahin zählt nur die appleId aus der Edition.
-        api.MapGet("/{slug}/cards", (string slug, IEditionCatalog catalog) =>
-            catalog.Find(slug) is { } edition
-                ? Results.Ok(edition.Cards.Select(c => new CardDto(
-                    c.Number, c.Title, c.Artist, c.Year, c.Work, c.Type, c.WorkYear, c.Cast, c.AppleId, null)))
-                : Results.NotFound(new { error = $"Die Edition \"{slug}\" gibt es nicht." }));
+        // Karten zusammengeführt mit overrides.json (Vorrang siehe EffectiveAppleId).
+        api.MapGet("/{slug}/cards", (string slug, IEditionCatalog catalog, IOverrideStore overrides) =>
+        {
+            if (catalog.Find(slug) is not { } edition)
+                return Results.NotFound(new { error = $"Die Edition \"{slug}\" gibt es nicht." });
+
+            var stored = overrides.GetForEdition(edition.Slug);
+            return Results.Ok(edition.Cards.Select(c =>
+            {
+                var apple = EffectiveAppleId.For(c, stored.GetValueOrDefault(c.Number));
+                return new CardDto(c.Number, c.Title, c.Artist, c.Year, c.Work, c.Type, c.WorkYear, c.Cast,
+                    apple.AppleId, apple.Source);
+            }));
+        });
 
         return app;
     }

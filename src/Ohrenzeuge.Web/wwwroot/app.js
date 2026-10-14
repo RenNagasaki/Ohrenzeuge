@@ -17,6 +17,7 @@ const el = {
   scanBtn: $("#scanBtn"), manualForm: $("#manualForm"), manualInput: $("#manualInput"), random: $("#randomBtn"),
   scanner: $("#scanner"), video: $("#scanVideo"), canvas: $("#scanCanvas"), scanClose: $("#scanClose"),
   picker: $("#picker"), pickerSearch: $("#pickerSearch"), pickerInput: $("#pickerInput"), pickerList: $("#pickerList"),
+  pickerInfo: $("#pickerInfo"), pickerReset: $("#pickerReset"),
 };
 
 const state = {
@@ -29,7 +30,7 @@ const state = {
   loadToken: 0,         // verhindert, dass alte Ladevorgänge neue überschreiben
 };
 
-/* ---------- Lokaler Speicher (eigene Treffer, gespielte Karten) ---------- */
+/* ---------- Lokaler Speicher (gespielte Karten, Admin-PIN) ---------- */
 
 const store = {
   get(key, fallback) {
@@ -38,12 +39,15 @@ const store = {
   set(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Speicher voll oder gesperrt */ }
   },
+  remove(key) {
+    try { localStorage.removeItem(key); } catch { /* gesperrt */ }
+  },
 };
 
-// Kartennummern sind nur innerhalb einer Edition eindeutig: Schlüssel immer "slug/karte".
-const cardKey = (slug, card) => `${slug}/${card}`;
-const resolved = store.get("oz-resolved", {});   // "slug/karte" -> Apple-ID (bis Meilenstein 3 nur lokal)
 const played = store.get("oz-played", {});       // slug -> [Kartennummern]
+
+// Song-Zuordnungen liegen seit Meilenstein 3 auf dem Server; den alten lokalen Zwischenspeicher aufräumen.
+store.remove("oz-resolved");
 
 function markPlayed(slug, card) {
   const list = played[slug] || (played[slug] = []);
@@ -139,6 +143,51 @@ async function getJson(url) {
   return body;
 }
 
+// Schreibzugriff auf die API. Schickt die gemerkte Admin-PIN mit; bei 401 und askPin einmal nachfragen.
+async function sendJson(method, url, body, { askPin = false } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const headers = { "Content-Type": "application/json" };
+    const pin = store.get("oz-admin-pin", "");
+    if (pin) headers["X-Admin-Pin"] = pin;
+    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+    let data = null;
+    try { data = await res.json(); } catch { /* kein JSON */ }
+    if (res.status === 401) {
+      store.remove("oz-admin-pin");
+      if (askPin && attempt === 0) {
+        const entered = prompt(`${(data && data.error) || "Für Änderungen ist die Admin-PIN nötig."} PIN eingeben:`);
+        if (entered && entered.trim()) {
+          store.set("oz-admin-pin", entered.trim());
+          continue;
+        }
+      }
+    }
+    return { ok: res.ok, status: res.status, data };
+  }
+}
+
+function appleIdUrl(slug, card) {
+  return `api/editions/${encodeURIComponent(slug)}/cards/${card}/apple-id`;
+}
+
+// Übernimmt den vom Server gemeldeten gültigen Stand in die geladene Karte.
+function applyAppleId(song, data) {
+  if (!data || !("appleId" in data)) return;
+  song.appleId = data.appleId;
+  song.appleIdSource = data.appleIdSource;
+}
+
+// Automatischen Treffer speichern, damit andere Geräte nicht neu suchen. Fehler sind hier nicht schlimm:
+// Ohne PIN gilt der Treffer eben nur in dieser Sitzung; bei 409 gibt es schon eine manuelle Zuordnung.
+async function saveAutoMatch(edition, song, id) {
+  song.appleId = id;
+  song.appleIdSource = "auto";
+  try {
+    const res = await sendJson("PUT", appleIdUrl(edition.slug, song.card), { appleId: id, source: "auto" });
+    if (res.ok || res.status === 409) applyAppleId(song, res.data);
+  } catch { /* offline o. ä. */ }
+}
+
 async function loadEditions() {
   const list = await getJson("api/editions");
   const withCards = await Promise.all(list.map(async (e) => {
@@ -185,6 +234,7 @@ function bindEvents() {
     el.manualInput.blur();
     loadFromInput(input);
   });
+  el.pickerReset.addEventListener("click", resetTrack);
   el.pickerSearch.addEventListener("submit", (e) => {
     e.preventDefault();
     runPickerSearch(el.pickerInput.value);
@@ -266,16 +316,17 @@ async function loadCard(slug, number) {
   }
 
   try {
-    const key = cardKey(edition.slug, number);
-    const id = song.appleId || resolved[key] || await findAppleId(song);
+    let id = song.appleId;
+    if (!id) {
+      id = await findAppleId(song);
+      if (id) saveAutoMatch(edition, song, id);   // nicht abwarten, die Wiedergabe geht vor
+    }
     if (myLoad !== state.loadToken) return;
     if (!id) {
       setState("idle");
       setStatus("Kein passender Song bei Apple Music gefunden. Nach dem Auflösen kannst du einen Treffer wählen.");
       return;
     }
-    resolved[key] = id;
-    store.set("oz-resolved", resolved);
     state.appleId = id;
 
     await state.music.setQueue({ song: id, startPlaying: false });
@@ -519,8 +570,18 @@ function openPicker() {
     ? `${song.title} ${song.work}`
     : `${song.title} ${splitArtists(song.artist)[0] || ""}`;
   el.pickerList.innerHTML = "";
+  updatePickerInfo(song);
   el.picker.showModal();
   runPickerSearch(el.pickerInput.value);
+}
+
+function updatePickerInfo(song, problem) {
+  const text = {
+    manual: "Gespeichert: von Hand gewählt, gilt auf allen Geräten.",
+    auto: "Gespeichert: automatisch gefunden.",
+  }[song.appleIdSource] || (song.appleId ? "Fest in der Edition hinterlegt." : "Noch kein Treffer gespeichert.");
+  el.pickerInfo.textContent = problem ? `${problem} ${text}` : text;
+  el.pickerReset.hidden = !song.appleIdSource;
 }
 
 async function runPickerSearch(term) {
@@ -546,6 +607,10 @@ async function runPickerSearch(term) {
       small.textContent = `${a.artistName}, ${a.albumName} (${(a.releaseDate || "").slice(0, 4)})`;
       txt.appendChild(small);
       btn.append(img, txt);
+      if (item.id === state.appleId) {
+        btn.classList.add("is-current");
+        btn.setAttribute("aria-current", "true");
+      }
       btn.addEventListener("click", () => chooseTrack(item.id));
       li.appendChild(btn);
       el.pickerList.appendChild(li);
@@ -562,11 +627,45 @@ async function chooseTrack(id) {
   const song = state.current;
   const edition = state.edition;
   if (!song || !edition) return;
-  resolved[cardKey(edition.slug, song.card)] = id;
-  store.set("oz-resolved", resolved);
+  let problem = "";
+  try {
+    const res = await sendJson("PUT", appleIdUrl(edition.slug, song.card), { appleId: id, source: "manual" }, { askPin: true });
+    if (res.ok) applyAppleId(song, res.data);
+    else problem = (res.data && res.data.error) || `Server antwortet mit ${res.status}.`;
+  } catch (err) {
+    problem = errText(err);
+  }
+  if (problem) {
+    // Trotzdem in dieser Sitzung verwenden, aber deutlich sagen, dass es nicht gespeichert ist.
+    song.appleId = id;
+    song.appleIdSource = null;
+  }
   el.picker.close();
   await loadCard(edition.slug, song.card);
-  reveal();
+  await reveal();
+  if (problem) setStatus(`Nur auf diesem Gerät verwendet, nicht gespeichert: ${problem}`);
+}
+
+// Gespeicherte Zuordnung löschen; danach gilt wieder die ID der Edition oder die automatische Suche.
+async function resetTrack() {
+  const song = state.current;
+  const edition = state.edition;
+  if (!song || !edition) return;
+  if (!confirm(`Gespeicherte Zuordnung für ${cardLabel(edition, song.card)} entfernen?`)) return;
+  try {
+    const res = await sendJson("DELETE", appleIdUrl(edition.slug, song.card), null, { askPin: true });
+    if (!res.ok) {
+      updatePickerInfo(song, (res.data && res.data.error) || `Server antwortet mit ${res.status}.`);
+      return;
+    }
+    applyAppleId(song, res.data);
+  } catch (err) {
+    updatePickerInfo(song, errText(err));
+    return;
+  }
+  el.picker.close();
+  await loadCard(edition.slug, song.card);
+  await reveal();
 }
 
 /* ---------- QR-Scanner ---------- */
