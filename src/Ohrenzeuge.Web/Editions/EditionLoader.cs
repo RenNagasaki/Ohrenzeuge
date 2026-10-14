@@ -173,10 +173,22 @@ public static partial class EditionLoader
             return null;
         }
 
+        var workImage = NullIfBlank(raw.WorkImage);
+        if (workImage is not null && !IsHttpsUrl(workImage))
+        {
+            errors.Add($"{where}: workImage \"{workImage}\" ist keine gültige Bildadresse (erwartet https://…).");
+            return null;
+        }
+
         return new Card(
             number, raw.Title!.Trim(), raw.Artist!.Trim(), raw.Year!.Value,
-            NullIfBlank(raw.Work), NullIfBlank(raw.Type), raw.WorkYear, raw.Cast ?? false, NullIfBlank(raw.AppleId));
+            NullIfBlank(raw.Work), NullIfBlank(raw.Type), raw.WorkYear, raw.Cast ?? false, NullIfBlank(raw.AppleId),
+            workImage);
     }
+
+    // Nur https: Die App läuft hinter Cloudflare per HTTPS, http-Bilder blockiert der Browser als Mixed Content.
+    private static bool IsHttpsUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length > 0;
 
     private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
@@ -202,5 +214,6 @@ public static partial class EditionLoader
         public int? WorkYear { get; set; }
         public bool? Cast { get; set; }
         public string? AppleId { get; set; }
+        public string? WorkImage { get; set; }
     }
 }

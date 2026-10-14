@@ -5,6 +5,7 @@
 const APP_NAME = "Ohrenzeuge";
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(4, "0");
+const Ed = window.OzEditions;     // reine Editionslogik aus editions.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -30,19 +31,23 @@ const el = {
   connect: $("#connectBtn"), notice: $("#notice"),
   cardCode: $("#cardCode"), cardNo: $("#cardNo"), cardStatus: $("#cardStatus"),
   play: $("#playBtn"), restart: $("#restartBtn"), reveal: $("#revealBtn"),
-  revealBox: $("#reveal"), revYear: $("#revYear"), revArt: $("#revArt"),
-  revTitle: $("#revTitle"), revArtist: $("#revArtist"), revWork: $("#revWork"), revAlbum: $("#revAlbum"),
+  revealBox: $("#reveal"), revYear: $("#revYear"), revArt: $("#revArt"), revBody: $("#revBody"),
+  revTitle: $("#revTitle"), revArtist: $("#revArtist"), revAlbum: $("#revAlbum"),
+  revWorkBox: $("#revWorkBox"), revWork: $("#revWork"), revWorkKicker: $("#revWorkKicker"), revPoster: $("#revPoster"),
   wrong: $("#wrongBtn"),
   scanBtn: $("#scanBtn"), manualForm: $("#manualForm"), manualInput: $("#manualInput"), random: $("#randomBtn"),
   scanner: $("#scanner"), video: $("#scanVideo"), canvas: $("#scanCanvas"), scanClose: $("#scanClose"),
   picker: $("#picker"), pickerSearch: $("#pickerSearch"), pickerInput: $("#pickerInput"), pickerList: $("#pickerList"),
   pickerInfo: $("#pickerInfo"), pickerReset: $("#pickerReset"),
+  editionsBox: $("#editions"), editionsHead: $("#editionsHead"), editionList: $("#editionList"),
+  ask: $("#editionAsk"), askTitle: $("#askTitle"), askList: $("#askList"),
 };
 
 const state = {
   music: null,
   storefront: "de",
-  editions: new Map(),  // slug -> { slug, code, name, color, cardCount, cards: Map(card -> Karte) }
+  editions: new Map(),  // slug -> { slug, code, name, description, color, cardCount, cards: Map(card -> Karte) }
+  active: [],           // Slugs der aktivierten Editionen (pro Gerät gespeichert)
   edition: null,        // zuletzt verwendete Edition
   current: null,        // aktuelle Karte aus der API
   appleId: null,        // aufgelöste Apple-Music-ID der aktuellen Karte
@@ -52,7 +57,7 @@ const state = {
   hasPlayed: false,     // aktuelle Karte lief seit dem Laden bzw. seit dem letzten Ende
 };
 
-/* ---------- Lokaler Speicher (gespielte Karten, Admin-PIN) ---------- */
+/* ---------- Lokaler Speicher (aktive Editionen, gespielte Karten, Admin-PIN) ---------- */
 
 const store = {
   get(key, fallback) {
@@ -75,6 +80,13 @@ function markPlayed(slug, card) {
   const list = played[slug] || (played[slug] = []);
   if (!list.includes(card)) list.push(card);
   store.set("oz-played", played);
+  renderEditions();
+}
+
+function resetPlayed(slugs) {
+  for (const slug of slugs) delete played[slug];
+  store.set("oz-played", played);
+  renderEditions();
 }
 
 /* ---------- Oberfläche ---------- */
@@ -141,9 +153,22 @@ function enableControls(on) {
   el.reveal.disabled = !state.current;
 }
 
+// Grundfarben aus style.css; die Akzentfarbe der Edition wird dagegen auf lesbaren Kontrast gebracht (SPEC 8.8).
+const DARK_BACKGROUNDS = ["#22070F", "#3A0F1A", "#2B1410"];   // velvet-deep, velvet, ink (Symbol auf dem Play-Knopf)
+const TICKET_PAPER = "#F1E3C8";
+
+function applyAccent(color) {
+  const root = document.documentElement.style;
+  root.setProperty("--edition", color);
+  root.setProperty("--accent", Ed.ensureContrast(color, DARK_BACKGROUNDS, 4.5, "#E8B04A"));
+  root.setProperty("--accent-ticket", Ed.ensureContrast(color, [TICKET_PAPER], 4.5, "#7A4A3A"));
+}
+
+// Ohne Edition (mehrere aktiv, noch keine Karte geladen) bleibt das Ticket neutral.
 function showEdition(edition) {
   el.cardCode.textContent = edition ? edition.code : "";
-  if (edition) document.documentElement.style.setProperty("--accent", edition.color);
+  el.cardCode.hidden = !edition;
+  if (edition) applyAccent(edition.color);
 }
 
 function cardLabel(edition, card) { return `${edition.code}-${pad(card)}`; }
@@ -272,9 +297,125 @@ async function loadEditions() {
     notice("Auf dem Server ist keine Edition vorhanden.");
     return;
   }
-  const last = store.get("oz-last-edition", null);
-  state.edition = state.editions.get(last) || withCards[0];
-  showEdition(state.edition);
+  state.active = Ed.normalizeActive(store.get("oz-active-editions", null), [...state.editions.keys()]);
+  const last = state.editions.get(store.get("oz-last-edition", null));
+  state.edition = last || state.editions.get(state.active[0]);
+  showEdition(state.active.length === 1 ? state.editions.get(state.active[0]) : null);
+  if (state.active.length > 1 && last) applyAccent(last.color);
+  renderEditions();
+}
+
+/* ---------- Editionsauswahl ---------- */
+
+const fmtCount = (n) => n.toLocaleString("de-DE");
+
+// Liste der Editionen mit Farbe, Kartenanzahl und gespielten Karten. Mit nur einer Edition gibt es nichts zu
+// wählen: dann nur eine ruhige Zeile mit Zähler und Zurücksetzen.
+function renderEditions() {
+  const editions = [...state.editions.values()];
+  el.editionsBox.hidden = editions.length === 0;
+  const single = editions.length === 1;
+  el.editionsBox.classList.toggle("is-single", single);
+  el.editionsHead.textContent = single ? "Edition" : "Editionen";
+  el.editionList.replaceChildren(...editions.map((e) => editionItem(e, single)));
+  updateInputHint();
+}
+
+function editionItem(edition, single) {
+  const li = document.createElement("li");
+  li.className = "edition";
+  li.style.setProperty("--ed", edition.color);
+  const isActive = state.active.includes(edition.slug);
+
+  const head = document.createElement(single ? "div" : "label");
+  head.className = "edition-toggle";
+  if (!single) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = isActive;
+    // Mindestens eine Edition bleibt aktiv, sonst gäbe es nichts zu ziehen.
+    box.disabled = isActive && state.active.length === 1;
+    if (box.disabled) box.title = "Mindestens eine Edition bleibt aktiv.";
+    box.addEventListener("change", () => setActive(edition.slug, box.checked));
+    head.appendChild(box);
+  }
+  const swatch = document.createElement("span");
+  swatch.className = "edition-swatch";
+  swatch.setAttribute("aria-hidden", "true");
+  const name = document.createElement("span");
+  name.className = "edition-name";
+  name.textContent = edition.name;
+  const meta = document.createElement("small");
+  meta.textContent = `${edition.code} · ${fmtCount(edition.cards.size)} Karten`;
+  name.appendChild(meta);
+  head.append(swatch, name);
+  li.appendChild(head);
+
+  if (edition.description && !single) {
+    const desc = document.createElement("p");
+    desc.className = "edition-desc";
+    desc.textContent = edition.description;
+    li.appendChild(desc);
+  }
+
+  const count = Ed.playedCount(edition, played);
+  const line = document.createElement("p");
+  line.className = "edition-played";
+  line.textContent = count === 0 ? "Noch keine Karte gespielt" : `${fmtCount(count)} von ${fmtCount(edition.cards.size)} gespielt`;
+  if (count > 0) {
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "link";
+    reset.textContent = "Zurücksetzen";
+    reset.setAttribute("aria-label", `Gespielte Karten von ${edition.name} zurücksetzen`);
+    reset.addEventListener("click", () => {
+      if (confirm(`Gespielte Karten von „${edition.name}“ zurücksetzen? Der Zufall zieht dann wieder aus allen Karten.`)) {
+        resetPlayed([edition.slug]);
+      }
+    });
+    line.append(" · ", reset);
+  }
+  li.appendChild(line);
+  return li;
+}
+
+function setActive(slug, on) {
+  const next = on ? [...new Set([...state.active, slug])] : state.active.filter((s) => s !== slug);
+  if (next.length === 0) return;
+  // Reihenfolge der Editionen beibehalten, damit Hinweise und Rückfragen stabil bleiben.
+  state.active = [...state.editions.keys()].filter((s) => next.includes(s));
+  store.set("oz-active-editions", state.active);
+  if (!state.current) showEdition(state.active.length === 1 ? state.editions.get(state.active[0]) : null);
+  renderEditions();
+}
+
+function updateInputHint() {
+  const codes = state.active.map((s) => state.editions.get(s).code);
+  el.manualInput.placeholder = codes.length > 1
+    ? `Nummer mit Kürzel, z. B. ${codes[0]}-42`
+    : `Nummer, z. B. 42 oder ${codes[0]}-42`;
+}
+
+// Reine Zahl bei mehreren aktiven Editionen, die alle diese Karte haben: nachfragen.
+function askEdition(card, slugs) {
+  el.askTitle.textContent = `Karte ${card} aus welcher Edition?`;
+  el.askList.replaceChildren(...slugs.map((slug) => {
+    const edition = state.editions.get(slug);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-quiet ask-option";
+    btn.style.setProperty("--ed", edition.color);
+    const swatch = document.createElement("span");
+    swatch.className = "edition-swatch";
+    swatch.setAttribute("aria-hidden", "true");
+    btn.append(swatch, `${cardLabel(edition, card)} · ${edition.name}`);
+    btn.addEventListener("click", () => {
+      el.ask.close();
+      loadCard(slug, card);
+    });
+    return btn;
+  }));
+  el.ask.showModal();
 }
 
 async function fetchToken() {
@@ -297,6 +438,8 @@ function bindEvents() {
   el.restart.addEventListener("click", restart);
   el.reveal.addEventListener("click", reveal);
   el.wrong.addEventListener("click", openPicker);
+  el.revPoster.addEventListener("error", onPosterError);
+  el.revPoster.addEventListener("load", onPosterLoad);
   el.scanBtn.addEventListener("click", openScanner);
   el.scanClose.addEventListener("click", closeScanner);
   el.random.addEventListener("click", randomCard);
@@ -355,22 +498,25 @@ async function connect() {
 
 /* ---------- Karten laden ---------- */
 
-// Akzeptiert "KS-42", "KS42" oder nur "42" (dann gilt die zuletzt verwendete Edition).
+// Akzeptiert "KS-42", "KS42" oder nur "42". Bei reiner Zahl gilt die einzige aktive Edition; sind mehrere
+// aktiv, kommen nur die mit dieser Karte infrage, und bei mehr als einer fragt die App nach.
 function loadFromInput(text) {
-  const m = String(text).trim().toUpperCase().match(/^(?:([A-Z]{2,3})\s*-?\s*)?(\d{1,5})$/);
-  if (!m) {
-    setStatus("Bitte eine Kartennummer eingeben, zum Beispiel 42 oder KS-42.");
+  if (state.editions.size === 0) return;
+  const parsed = Ed.parseCardInput(text);
+  if (!parsed) {
+    setStatus(`Bitte eine Kartennummer eingeben, zum Beispiel 42 oder ${state.editions.get(state.active[0]).code}-42.`);
     return;
   }
-  let edition = state.edition;
-  if (m[1]) {
-    edition = [...state.editions.values()].find((e) => e.code === m[1]);
-    if (!edition) {
-      setStatus(`Eine Edition mit dem Kürzel ${m[1]} gibt es nicht.`);
-      return;
-    }
+  const result = Ed.resolveEdition(parsed, [...state.editions.values()], state.active, state.edition && state.edition.slug);
+  if (result.error === "unknown-code") {
+    setStatus(`Eine Edition mit dem Kürzel ${parsed.code} gibt es nicht.`);
+  } else if (result.error === "no-card") {
+    setStatus(`Die Karte ${parsed.card} gibt es in keiner aktiven Edition.`);
+  } else if (result.ask) {
+    askEdition(parsed.card, result.ask);
+  } else {
+    loadCard(result.slug, parsed.card);
   }
-  if (edition) loadCard(edition.slug, parseInt(m[2], 10));
 }
 
 async function loadCard(slug, number) {
@@ -433,26 +579,22 @@ async function loadCard(slug, number) {
     setStatus(readyText());
     enableControls(true);
   } catch (err) {
+    if (myLoad !== state.loadToken) return;
     setState("idle");
     setStatus("Fehler beim Laden: " + errText(err));
   }
 }
 
-// Zieht aus allen Editionen und bevorzugt noch nicht gespielte Karten.
-function randomCard() {
-  const all = [];
-  for (const e of state.editions.values()) {
-    for (const n of e.cards.keys()) all.push([e.slug, n]);
+// Zieht aus allen aktivierten Editionen und bevorzugt noch nicht gespielte Karten. Sind dort alle gespielt,
+// beginnen diese Editionen von vorn.
+async function randomCard() {
+  const pick = Ed.pickRandomCard([...state.editions.values()], state.active, played);
+  if (!pick) return;
+  if (pick.reset.length) resetPlayed(pick.reset);
+  await loadCard(pick.slug, pick.card);
+  if (pick.reset.length && state.current) {
+    notice("Alle Karten der aktiven Editionen waren gespielt. Der Zufall beginnt von vorn.");
   }
-  if (all.length === 0) return;
-  let pool = all.filter(([slug, n]) => !(played[slug] || []).includes(n));
-  if (pool.length === 0) {
-    for (const slug of Object.keys(played)) delete played[slug];
-    store.set("oz-played", played);
-    pool = all;
-  }
-  const [slug, n] = pool[Math.floor(Math.random() * pool.length)];
-  loadCard(slug, n);
 }
 
 /* ---------- Wiedergabe ---------- */
@@ -589,32 +731,59 @@ function maskNowPlaying() {
 // Vor dem Auflösen darf nichts über den Song im DOM stehen.
 function clearReveal() {
   el.revealBox.hidden = true;
-  for (const node of [el.revYear, el.revTitle, el.revArtist, el.revWork, el.revAlbum]) node.textContent = "";
-  el.revArt.removeAttribute("src");
-  el.revArt.alt = "";
+  el.revWorkBox.hidden = true;
+  for (const node of [el.revYear, el.revTitle, el.revArtist, el.revWork, el.revWorkKicker, el.revAlbum]) node.textContent = "";
+  for (const img of [el.revArt, el.revPoster]) setImage(img, null);
+  el.revWorkBox.classList.remove("is-wide");
 }
 
-function workLine(song) {
-  if (!song.work) return "";
-  const details = [song.type, song.workYear].filter(Boolean).join(", ");
-  return details ? `${song.work} (${details})` : song.work;
+// Bild setzen oder leeren. Leer heißt: keine src, kein alt, nichts im DOM, was den Song verrät.
+function setImage(img, pic) {
+  if (pic) {
+    img.src = pic.src;
+    img.alt = pic.alt;
+  } else {
+    img.removeAttribute("src");
+    img.alt = "";
+  }
 }
 
+function showArt(on) {
+  el.revArt.hidden = !on;
+  el.revBody.classList.toggle("no-art", !on);
+}
+
+function showPoster(on) {
+  el.revPoster.hidden = !on;
+  el.revWorkBox.classList.toggle("no-poster", !on);
+}
+
+// Bilder beim Auflösen: Das Apple-Cover gehört immer zum Song (klein neben Titel und Interpret). Das Werk bekommt
+// nur das vom Server abgelegte Titelbild (workImage, von Wikipedia oder aus der Editionsdatei). Das Apple-Cover
+// taugt dafür nicht: Viele Songs kommen von Compilations („Top 100 90s“), deren Cover nichts mit dem Werk zu tun hat.
 async function reveal() {
   const song = state.current;
   if (!song) return;
 
+  clearReveal();
   el.revYear.textContent = song.year || "";
+  if (song.work) {
+    el.revWork.textContent = song.work;
+    el.revWorkKicker.textContent = [song.type, song.workYear].filter(Boolean).join(" · ");
+    el.revWorkKicker.hidden = !el.revWorkKicker.textContent;
+    if (song.workImage) setImage(el.revPoster, { src: song.workImage, alt: `Titelbild von ${song.work}` });
+    showPoster(!!song.workImage);
+    el.revWorkBox.hidden = false;
+  }
   el.revTitle.textContent = song.title;
   el.revArtist.textContent = song.artist;
-  el.revWork.textContent = workLine(song);
-  el.revWork.hidden = !song.work;
-  el.revAlbum.textContent = "";
-  el.revArt.removeAttribute("src");
+  const fromApple = !!(state.appleId && state.music);
+  showArt(fromApple);   // dunkler Platzhalter, bis das Cover da ist
   el.revealBox.hidden = false;
   setStatus(state.music && state.music.isPlaying ? "Läuft …" : "Aufgelöst.");
 
-  if (!state.appleId || !state.music) return;
+  if (!fromApple) return;
+  let cover = null;
   try {
     const item = await getCatalogSong(state.appleId);
     if (!item || state.current !== song) return;
@@ -624,10 +793,28 @@ async function reveal() {
     const appleYear = (a.releaseDate || "").slice(0, 4);
     el.revAlbum.textContent = [a.albumName, appleYear && `Apple Music: ${appleYear}`].filter(Boolean).join(", ");
     if (a.artwork && a.artwork.url) {
-      el.revArt.src = a.artwork.url.replace("{w}", "600").replace("{h}", "600");
-      el.revArt.alt = `Cover von ${a.albumName}`;
+      cover = { src: a.artwork.url.replace("{w}", "600").replace("{h}", "600"), alt: `Cover von ${a.albumName}` };
     }
-  } catch { /* Details sind optional */ }
+  } catch { /* Details sind optional */ } finally {
+    if (state.current === song) {
+      setImage(el.revArt, cover);
+      showArt(!!cover);
+    }
+  }
+}
+
+// Breite Bilder (Serien-Logos, Titelkarten) stehen über volle Breite über dem Werknamen statt daneben.
+function onPosterLoad() {
+  const { naturalWidth: w, naturalHeight: h } = el.revPoster;
+  el.revWorkBox.classList.toggle("is-wide", h > 0 && w / h > 1.3);
+}
+
+// Titelbild nicht erreichbar: Werk ohne Bild zeigen.
+function onPosterError() {
+  if (!el.revPoster.getAttribute("src")) return;
+  console.warn("Ohrenzeuge: Titelbild nicht ladbar:", el.revPoster.src);
+  setImage(el.revPoster, null);
+  showPoster(false);
 }
 
 /* ---------- Apple-Music-Katalog ---------- */

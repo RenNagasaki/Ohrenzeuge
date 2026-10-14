@@ -48,8 +48,16 @@ function fail(msg) {
 
 // .NET-Solution: Build (0 Fehler) und alle xUnit-Tests.
 if (!fs.existsSync(path.join(root, "Ohrenzeuge.sln"))) fail("Ohrenzeuge.sln nicht gefunden");
-step("dotnet", ["build", "Ohrenzeuge.sln", "--nologo", "-v", "q", "-clp:ErrorsOnly"]);
-step("dotnet", ["test", "Ohrenzeuge.sln", "--no-build", "--nologo", "-v", "q"]);
+// Eigener Ausgabeordner (unter obj/, also gitignored): Ein laufendes `dotnet run` sperrt bin/…/Ohrenzeuge.Web.exe,
+// der normale Build bräche dann ab. Er muss im Repo liegen, weil die Tests die Wurzel über Ohrenzeuge.sln suchen.
+const artifacts = ["--artifacts-path", path.join("obj", "verify-artifacts")];
+step("dotnet", ["build", "Ohrenzeuge.sln", ...artifacts, "--nologo", "-v", "q", "-clp:ErrorsOnly"]);
+step("dotnet", ["test", "Ohrenzeuge.sln", ...artifacts, "--no-build", "--nologo", "-v", "q"]);
 // Frontend ohne Build-Schritt: zumindest Syntax der Skripte pruefen.
-for (const f of ["app.js", "sw.js"]) step("node", ["--check", path.join(root, "src/Ohrenzeuge.Web/wwwroot", f)]);
+for (const f of ["editions.js", "app.js", "sw.js"]) step("node", ["--check", path.join(root, "src/Ohrenzeuge.Web/wwwroot", f)]);
+// Reine Frontend-Logik: node:test unter tests/js (Dateien explizit, kein Glob-Verhalten je Node-Version).
+const jsTests = path.join(root, "tests/js");
+const jsFiles = fs.readdirSync(jsTests).filter((f) => f.endsWith(".test.js")).map((f) => path.join(jsTests, f));
+if (jsFiles.length === 0) fail("keine JS-Tests unter tests/js gefunden");
+step("node", ["--test", ...jsFiles]);
 console.log("verify: gruen");

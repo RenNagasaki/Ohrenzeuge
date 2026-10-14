@@ -14,7 +14,10 @@ public sealed record Edition(
     public Card? FindCard(int number) => _byNumber.GetValueOrDefault(number);
 }
 
-/// <summary>Eine Karte. Nummern sind nur innerhalb ihrer Edition eindeutig.</summary>
+/// <summary>
+/// Eine Karte. Nummern sind nur innerhalb ihrer Edition eindeutig.
+/// WorkImage: optionales Titelbild des Werks (https-URL), beim Auflösen statt des Apple-Covers.
+/// </summary>
 public sealed record Card(
     int Number,
     string Title,
@@ -24,4 +27,5 @@ public sealed record Card(
     string? Type,
     int? WorkYear,
     bool Cast,
-    string? AppleId);
+    string? AppleId,
+    string? WorkImage = null);

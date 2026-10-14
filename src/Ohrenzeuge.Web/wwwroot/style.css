@@ -3,7 +3,11 @@
   --velvet-deep: #22070F;
   --ticket: #F1E3C8;
   --gold: #E8B04A;
-  --accent: var(--gold); /* Akzentfarbe der Edition, gesetzt von app.js */
+  /* Akzentfarbe der Edition, gesetzt von app.js: --edition roh, --accent für dunklen Grund,
+     --accent-ticket für Schrift auf dem Ticketpapier (beide auf lesbaren Kontrast gebracht) */
+  --edition: var(--gold);
+  --accent: var(--gold);
+  --accent-ticket: #7A4A3A;
   --ink: #2B1410;
   --rose: #C98A93;
   --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
@@ -70,6 +74,7 @@ button:disabled { opacity: .35; cursor: default; }
   background: var(--ticket); color: var(--ink);
   border-radius: 14px; min-height: 230px; position: relative;
   box-shadow: 0 18px 40px rgba(0,0,0,.45);
+  border-left: 8px solid var(--edition); /* schmaler Rand in der Editionsfarbe wie auf der gedruckten Karte */
   -webkit-mask:
     radial-gradient(circle 13px at calc(100% - 74px) 0, transparent 98%, #000) top / 100% 51% no-repeat,
     radial-gradient(circle 13px at calc(100% - 74px) 100%, transparent 98%, #000) bottom / 100% 51% no-repeat;
@@ -81,7 +86,7 @@ button:disabled { opacity: .35; cursor: default; }
   padding: 20px 22px; display: flex; flex-direction: column; justify-content: center;
 }
 .ticket-label { font-weight: 700; font-size: 15px; color: #7A4A3A; }
-.ticket-code { font-family: var(--display); font-weight: 900; letter-spacing: .04em; color: var(--ink); border-bottom: 3px solid var(--accent); }
+.ticket-code { font-family: var(--display); font-weight: 900; letter-spacing: .04em; color: var(--accent-ticket); border-bottom: 3px solid var(--edition); }
 .ticket-no {
   font-family: var(--display); font-weight: 900;
   font-size: clamp(76px, 25vw, 124px); line-height: .9;
@@ -133,7 +138,23 @@ body[data-state="playing"] .icon-pause { display: block; }
 .reveal-art { width: 112px; height: 112px; border-radius: 6px; object-fit: cover; background: rgba(0,0,0,.3); }
 .reveal-text h2 { margin: 0; font-size: 21px; line-height: 1.2; }
 .reveal-artist { margin: 4px 0 0; font-weight: 700; color: var(--gold); }
-.reveal-work { margin: 8px 0 0; }
+/* Werk (Film, Serie, Anime, Spiel …): bei Editionen mit Werk der zweite Blickfang nach dem Jahr */
+.reveal-work { display: grid; grid-template-columns: 140px 1fr; gap: 16px; align-items: center; margin-top: 16px; }
+.reveal-work.no-poster { grid-template-columns: 1fr; }
+/* Ticketpapier als Grund: Serien-Logos von Wikipedia sind oft dunkel auf transparentem Hintergrund */
+.reveal-poster {
+  width: 140px; height: auto; max-height: 210px; object-fit: contain;
+  border-radius: 6px; background: var(--ticket); box-shadow: 0 10px 24px rgba(0,0,0,.4);
+}
+/* Breite Bilder (Logos, Titelkarten) über volle Breite über dem Werknamen */
+.reveal-work.is-wide { grid-template-columns: 1fr; }
+.reveal-work.is-wide .reveal-poster { width: 100%; max-height: 120px; padding: 14px 18px; }
+.reveal-kicker { margin: 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--rose); }
+.reveal-work-title {
+  margin: 2px 0 0; font-family: var(--display); font-weight: 900;
+  font-size: clamp(30px, 9vw, 40px); line-height: 1.02; overflow-wrap: anywhere;
+}
+.reveal-body.no-art { grid-template-columns: 1fr; }
 .reveal-meta { margin: 4px 0 0; font-size: 14px; color: var(--rose); }
 
 /* Eingabe */
@@ -190,6 +211,27 @@ body[data-state="playing"] .icon-pause { display: block; }
 .picker-list button.is-current { outline: 2px solid var(--accent); }
 .picker-info { margin: 0 0 4px; font-size: 14px; color: var(--rose); }
 .picker-reset { margin: 0 0 12px; }
+
+/* Editionsauswahl: ruhig, unter der Eingabe */
+.editions { border-top: 1px solid rgba(241,227,200,.15); padding-top: 16px; }
+.editions-head { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--rose); text-transform: uppercase; letter-spacing: .08em; }
+.edition-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.edition { padding: 10px 12px; border-radius: 12px; background: rgba(241,227,200,.06); }
+.edition-toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+label.edition-toggle { cursor: pointer; }
+.edition-toggle input { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--gold); }
+.edition-swatch { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--ed); box-shadow: 0 0 0 2px rgba(241,227,200,.25); }
+.edition-name { font-weight: 700; }
+.edition-name small { display: block; font-weight: 400; font-size: 14px; color: var(--rose); }
+.edition-desc { margin: 4px 0 0; font-size: 14px; }
+.edition-played { margin: 4px 0 0; font-size: 14px; color: var(--rose); }
+.edition-played .link { margin: 0; }
+.editions.is-single .edition { background: none; padding: 0; }
+.editions.is-single .edition-toggle { min-height: 0; }
+
+/* Rückfrage: aus welcher Edition? */
+.ask-list { display: flex; flex-direction: column; gap: 10px; }
+.ask-option { display: flex; align-items: center; gap: 12px; text-align: left; }
 
 @media (prefers-reduced-motion: reduce) {
   .reveal { animation: none; }

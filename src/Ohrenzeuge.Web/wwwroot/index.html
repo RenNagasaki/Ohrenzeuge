@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
+  <script src="editions.js" defer></script>
   <script src="app.js" defer></script>
   <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
 </head>
@@ -54,12 +55,18 @@
 
     <section class="reveal" id="reveal" hidden>
       <div class="reveal-year" id="revYear"></div>
-      <div class="reveal-body">
+      <div class="reveal-work" id="revWorkBox" hidden>
+        <img id="revPoster" class="reveal-poster" alt="">
+        <div>
+          <p id="revWorkKicker" class="reveal-kicker"></p>
+          <p id="revWork" class="reveal-work-title"></p>
+        </div>
+      </div>
+      <div class="reveal-body" id="revBody">
         <img id="revArt" class="reveal-art" alt="" width="300" height="300">
         <div class="reveal-text">
           <h2 id="revTitle"></h2>
           <p id="revArtist" class="reveal-artist"></p>
-          <p id="revWork" class="reveal-work"></p>
           <p id="revAlbum" class="reveal-meta"></p>
           <button id="wrongBtn" class="link" type="button">Falscher Song? Anderen Treffer wählen</button>
         </div>
@@ -70,11 +77,16 @@
       <button id="scanBtn" class="btn btn-primary" type="button">Karte scannen</button>
       <form id="manualForm" class="manual" autocomplete="off">
         <label for="manualInput" class="sr-only">Kartennummer</label>
-        <input id="manualInput" maxlength="9" autocapitalize="characters" spellcheck="false" placeholder="Nummer, z. B. 42 oder KS-42">
+        <input id="manualInput" maxlength="9" autocapitalize="characters" spellcheck="false" placeholder="Nummer, z. B. 42">
         <button class="btn btn-quiet" type="submit">Laden</button>
       </form>
       <button id="randomBtn" class="btn btn-quiet btn-wide" type="button">Zufällige Karte ziehen</button>
     </div>
+
+    <section class="editions" id="editions" aria-labelledby="editionsHead" hidden>
+      <h2 id="editionsHead" class="editions-head">Editionen</h2>
+      <ul id="editionList" class="edition-list"></ul>
+    </section>
   </main>
 
   <div class="scanner" id="scanner" hidden>
@@ -84,6 +96,14 @@
     <button id="scanClose" class="btn btn-quiet scan-close" type="button">Abbrechen</button>
     <canvas id="scanCanvas" hidden></canvas>
   </div>
+
+  <dialog id="editionAsk" class="picker">
+    <form method="dialog" class="picker-head">
+      <h3 id="askTitle"></h3>
+      <button class="link" value="close">Abbrechen</button>
+    </form>
+    <div id="askList" class="ask-list"></div>
+  </dialog>
 
   <dialog id="picker" class="picker">
     <form method="dialog" class="picker-head">

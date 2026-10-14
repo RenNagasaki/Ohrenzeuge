@@ -77,14 +77,27 @@ Karte:
 - `work`, `type`, `workYear`: **optional.** Bei „Kino & Serie" stehen hier Film oder Serie, Typ und Erscheinungsjahr. Andere Editionen können sie weglassen (Weihnachten oder K-Pop haben kein Werk). Die Oberfläche blendet fehlende Felder einfach aus.
 - `cast: true`: Interpret ist ein Ensemble oder eine Synchronfassung („Deutscher Film-Cast"). Die Suche läuft dann über Songtitel und Werktitel statt über den Interpreten.
 - `appleId`: optional fest hinterlegte Apple-Music-Song-ID. Ist sie leer, sucht die App selbst (Abschnitt 8.2).
+- `workImage`: **optional**, Adresse (`https://`) eines Titelbilds für das Werk. Normalerweise nicht nötig, weil der Server Titelbilder selbst findet (Abschnitt 4.4); ist sie gesetzt, lädt der Server genau dieses Bild statt zu suchen. Andere Adressen gelten als Fehler (Abschnitt 4.2).
 
 ### 4.2 Validierung beim Start
 
-Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe. Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
+Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe, `workImage` ohne `https://`. Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
 
 ### 4.3 Neue Edition hinzufügen
 
 In `docs/EDITIONEN.md` beschreiben: Datei nach obigem Schema anlegen, in `data/editions/` legen, Container neu starten (bzw. Volume-Mount, siehe Abschnitt 10). Kein Code, kein Neubau nötig.
+
+### 4.4 Titelbilder der Werke
+
+Entschieden am 14.10.2026. Karten mit `work` zeigen beim Auflösen ein Titelbild des Werks (Poster, Serien-Logo, Spielcover). Das Albumcover von Apple Music ist dafür **kein** Ersatz: Viele Songs stammen von Compilations („Top 100 90s“), deren Cover nichts mit dem Werk zu tun hat. Es bleibt beim Song.
+
+- Der Server gleicht die Bilder **beim Start im Hintergrund** ab; die App ist sofort nutzbar. Ein Werk, das auf mehreren Karten oder in mehreren Editionen vorkommt (gleicher Werkname, Typ und Werkjahr), bekommt ein Bild.
+- Ablage unter `{App:DataPath}/work-images/files/{schlüssel}.{jpg|png|webp|gif}` (Schlüssel z. B. `film-die-verurteilten-1994`), Herkunft in `work-images/sources.json`. Damit liegen die Bilder im selben Volume wie `overrides.json` und nicht im Repository.
+- **Vorhandene Bilder werden nie neu gesucht.** Werke ohne Bild werden bei jedem Start erneut gesucht.
+- Quelle: Wikipedia ohne API-Schlüssel. Deutsche Wikipedia nach dem Werktitel durchsuchen, über den Sprachlink zum englischen Artikel (nur dort gibt es Poster und Spielcover), dessen Seitenbild oder das Bild aus der Infobox. Ein Artikel zählt nur, wenn seine Kurzbeschreibung zum Typ passt und genannte Jahre höchstens 1 Jahr vom Werkjahr abweichen. Wikipedia erlaubt anonym etwa 20 Anfragen pro Minute; der erste Abgleich von „Kino & Serie“ (586 Werke) dauert deshalb rund 30 bis 45 Minuten.
+- `workImage` in der Edition hat Vorrang: Der Server lädt dieses Bild, sobald noch kein Bild von genau dieser Adresse abgelegt ist (auch wenn schon ein gefundenes da ist).
+- Falsches Bild korrigieren: Datei im Ordner durch ein eigenes Bild mit demselben Namen ersetzen oder `workImage` setzen. Löschen der Datei führt beim nächsten Start zu einer neuen Suche.
+- Abschaltbar mit `App:WorkImageLookup = false` (dann nur noch vorhandene Bilder und `workImage`).
 
 ## 5. Architektur
 
@@ -93,7 +106,7 @@ Browser / iPhone-PWA ──HTTPS──> Cloudflare ──HTTP──> Docker-Cont
                                                      ├─ wwwroot/        statisches Frontend (PWA)
                                                      ├─ /api/...        kleine JSON-API
                                                      ├─ editions/       Editionsdateien (im Image oder gemountet)
-                                                     └─ /data (Volume)  overrides.json
+                                                     └─ /data (Volume)  overrides.json, work-images/
 Browser ──direkt──> Apple (MusicKit JS, Apple Music API, Audio-Streams)
 ```
 
@@ -105,7 +118,7 @@ Das Backend hat nur wenige Aufgaben:
 4. Song-Zuordnungen speichern (Edition + Karte → Apple-ID), damit iPhone und PC dieselben Treffer und Korrekturen nutzen.
 5. Das druckfertige Karten-PDF erzeugen.
 
-Alle Aufrufe an Apple (Suche, Song-Details, Wiedergabe) macht der Browser direkt über MusicKit JS. Das Backend spricht nicht mit Apple, außer um den Token zu signieren (das passiert lokal ohne Netzwerk).
+Alle Aufrufe an Apple (Suche, Song-Details, Wiedergabe) macht der Browser direkt über MusicKit JS. Das Backend spricht nicht mit Apple, außer um den Token zu signieren (das passiert lokal ohne Netzwerk). Einzige ausgehende Verbindung des Backends: Wikipedia für die Titelbilder der Werke (Abschnitt 4.4).
 
 ### Vorgeschlagene Ordnerstruktur
 
@@ -141,6 +154,7 @@ Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (
 | `App:DataPath` | Ordner für veränderliche Daten | `/data` |
 | `App:AdminPin` | optional; schützt Schreibzugriffe | `4711` |
 | `App:Storefront` | Apple-Music-Land | `de` |
+| `App:WorkImageLookup` | Titelbilder beim Start auf Wikipedia suchen (Abschnitt 4.4) | `true` |
 
 Fehlt der Schlüssel oder ist er ungültig, startet die App trotzdem. `/api/musickit/token` liefert dann einen verständlichen Fehler, und das Frontend zeigt einen Hinweis statt abzustürzen.
 
@@ -156,6 +170,7 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. |
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
 | `GET /api/editions/{slug}/cards.pdf?from=&to=` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11). |
+| `GET /work-images/{datei}` | Abgelegte Titelbilder (Abschnitt 4.4). In `/cards` steht die Adresse samt Version (`?v=…`) in `workImage`, solange kein Bild da ist `null`. |
 | `GET /healthz` | `200 OK` mit `{ status: "ok", editions: n }`, für Docker-Healthcheck. |
 
 `overrides.json` liegt unter `App:DataPath`, gegliedert nach Edition (`{ "kino-serie": { "42": { "appleId": "...", "source": "manual" } } }`). Schreibzugriffe atomar (in temporäre Datei schreiben, dann umbenennen) und per Lock gegen gleichzeitige Zugriffe schützen. Fehlt die Datei, wird sie angelegt.
@@ -174,7 +189,7 @@ Grundlage ist `reference/prototype/`. Was dort schon funktioniert, bleibt erhalt
 4. Die App zeigt **nur Editionskürzel und Kartennummer** (`KS-0042`) in der Farbe der Edition. Titel, Interpret und Werk dürfen vor dem Auflösen **nirgends im DOM stehen**, auch nicht versteckt, nicht im `<title>` und nicht in `aria`-Attributen.
 5. Im Hintergrund: Apple-ID ermitteln (Reihenfolge: `appleId` aus der API, sonst Katalogsuche), dann `setQueue` ohne Abspielen.
 6. **Abspielen** erst auf Tipp (iOS erlaubt Ton nur nach Nutzeraktion). Knöpfe: Abspielen/Pause, von vorn, Auflösen.
-7. **Auflösen** zeigt groß das `year` aus der Edition, dazu Titel, Interpret, Album, Cover und Veröffentlichungsjahr von Apple Music sowie, falls vorhanden, Werk, Typ und Werkjahr. Die Musik läuft dabei weiter.
+7. **Auflösen** zeigt groß das `year` aus der Edition, dazu Titel, Interpret, Album, Cover und Veröffentlichungsjahr von Apple Music. Hat die Karte ein Werk (Film, Serie, Anime, Spiel …), steht es als zweiter Blickfang direkt unter dem Jahr: Werkname groß, darüber Typ und Werkjahr, daneben das Titelbild (Abschnitt 4.4; breite Bilder wie Serien-Logos über volle Breite darüber; ohne Bild nur der Text). Das Apple-Cover steht immer klein beim Song. Editionen ohne Werk zeigen nur die Song-Angaben. Die Musik läuft dabei weiter.
 8. **„Falscher Song? Anderen Treffer wählen"** öffnet eine Katalogsuche mit vorbelegtem Suchbegriff. Die Auswahl wird per `PUT … source: "manual"` gespeichert und gilt danach auf allen Geräten.
 9. **Nächste Karte** stoppt die Wiedergabe und setzt die Ansicht zurück.
 
@@ -248,7 +263,7 @@ Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit 
 - Multi-Stage-`Dockerfile` (SDK-Image zum Bauen, ASP.NET-Runtime-Image zum Ausführen). Läuft als Nicht-Root-Benutzer (Standardbenutzer `app` der .NET-Images). Lauscht auf Port **8080** über HTTP.
 - `HEALTHCHECK` gegen `/healthz`.
 - `docker-compose.yml` mit:
-  - Volume für `/data` (Song-Zuordnungen bleiben bei Updates erhalten),
+  - Volume für `/data` (Song-Zuordnungen und Titelbilder bleiben bei Updates erhalten),
   - Bind-Mount für `data/editions` (schreibgeschützt), damit neue Editionen ohne Neubau des Images hinzukommen; die mitgelieferten Editionen liegen zusätzlich im Image als Standard,
   - der `.p8`-Datei als Docker-Secret oder schreibgeschütztem Bind-Mount nach `/run/secrets/musickit.p8`,
   - Umgebungsvariablen für alle Werte aus Abschnitt 6,

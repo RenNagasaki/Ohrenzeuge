@@ -72,6 +72,33 @@ public class EditionLoaderTests
         Assert.Contains(errors, e => e.Contains("Pflichtfeld fehlt") && e.Contains(field));
     }
 
+    [Fact]
+    public void WorkImage_IsOptionalAndLoaded()
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(cards: """
+            [{ "card": 1, "title": "T", "artist": "A", "year": 2000, "work": "W", "workImage": " https://example.org/poster.jpg " },
+             { "card": 2, "title": "T", "artist": "A", "year": 2000 }]
+            """));
+
+        Assert.Empty(errors);
+        Assert.Equal("https://example.org/poster.jpg", edition!.FindCard(1)!.WorkImage);
+        Assert.Null(edition.FindCard(2)!.WorkImage);
+    }
+
+    [Theory]
+    [InlineData("http://example.org/poster.jpg")]
+    [InlineData("poster.jpg")]
+    [InlineData("/images/poster.jpg")]
+    [InlineData("javascript:alert(1)")]
+    public void InvalidWorkImage_IsReported(string url)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(cards:
+            $$"""[{ "card": 7, "title": "T", "artist": "A", "year": 2000, "workImage": "{{url}}" }]"""));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.StartsWith("Karte 7: workImage"));
+    }
+
     [Theory]
     [InlineData("gold")]
     [InlineData("#E8B04")]

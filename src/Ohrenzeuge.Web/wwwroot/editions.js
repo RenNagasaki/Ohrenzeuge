@@ -1,0 +1,126 @@
+"use strict";
+
+/* Ohrenzeuge – reine Editionslogik ohne DOM: Eingabe deuten, Zufallskarte ziehen, Akzentfarbe anpassen.
+   Im Browser als window.OzEditions, in Node (Tests unter tests/js) per require(). */
+
+(function (root) {
+  /* ---------- Eingabe ---------- */
+
+  // Akzeptiert "KS-42", "KS42", "ks 42" oder nur "42". Liefert { code, card } (code null bei reiner Zahl) oder null.
+  function parseCardInput(text) {
+    const m = String(text == null ? "" : text).trim().toUpperCase().match(/^(?:([A-Z]{2,3})\s*-?\s*)?(\d{1,5})$/);
+    if (!m) return null;
+    const card = parseInt(m[2], 10);
+    return card > 0 ? { code: m[1] || null, card } : null;
+  }
+
+  // Bestimmt die Edition zu einer gedeuteten Eingabe.
+  //   editions: Liste { slug, code, cards: Map|Set mit Kartennummern }
+  //   active:   Slugs der aktivierten Editionen
+  //   last:     Slug der zuletzt verwendeten Edition (oder null)
+  // Ergebnis: { slug } | { error: "unknown-code" | "no-card" } | { ask: [slug, …] } (zuletzt verwendete zuerst).
+  // Mit Kürzel gilt genau diese Edition, auch wenn sie nicht aktiviert ist. Bei reiner Zahl kommen nur
+  // aktivierte Editionen infrage, die die Karte enthalten; bleibt mehr als eine übrig, muss gefragt werden.
+  function resolveEdition(parsed, editions, active, last) {
+    if (parsed.code) {
+      const hit = editions.find((e) => e.code.toUpperCase() === parsed.code);
+      return hit ? { slug: hit.slug } : { error: "unknown-code" };
+    }
+    const activeEditions = editions.filter((e) => active.includes(e.slug));
+    if (activeEditions.length === 1) return { slug: activeEditions[0].slug };
+    const candidates = activeEditions.filter((e) => e.cards.has(parsed.card));
+    if (candidates.length === 0) return { error: "no-card" };
+    if (candidates.length === 1) return { slug: candidates[0].slug };
+    candidates.sort((a, b) => (b.slug === last) - (a.slug === last));
+    return { ask: candidates.map((e) => e.slug) };
+  }
+
+  /* ---------- Aktivierte Editionen ---------- */
+
+  // Gespeicherte Auswahl bereinigen: unbekannte Slugs fallen weg; bleibt nichts übrig (erster Start, Edition
+  // gelöscht), sind alle Editionen aktiv.
+  function normalizeActive(stored, slugs) {
+    const valid = Array.isArray(stored) ? slugs.filter((s) => stored.includes(s)) : [];
+    return valid.length > 0 ? valid : slugs.slice();
+  }
+
+  /* ---------- Zufallskarte ---------- */
+
+  // Zieht aus den aktivierten Editionen und bevorzugt noch nicht gespielte Karten.
+  //   editions: Liste { slug, cards: Map|Set mit Kartennummern }, played: { slug: [Nummern] }, random: () => [0, 1)
+  // Ergebnis: { slug, card, reset } oder null (keine Karten). reset listet die Editionen, deren Liste gespielter
+  // Karten der Aufrufer leeren soll, weil dort alles gespielt war.
+  function pickRandomCard(editions, active, played, random) {
+    const all = [];
+    for (const e of editions) {
+      if (!active.includes(e.slug)) continue;
+      for (const n of e.cards.keys()) all.push([e.slug, n]);
+    }
+    if (all.length === 0) return null;
+    const seen = (slug) => new Set((played && played[slug]) || []);
+    const playedSets = new Map(editions.map((e) => [e.slug, seen(e.slug)]));
+    let pool = all.filter(([slug, n]) => !playedSets.get(slug).has(n));
+    let reset = [];
+    if (pool.length === 0) {
+      reset = editions.filter((e) => active.includes(e.slug)).map((e) => e.slug);
+      pool = all;
+    }
+    const [slug, card] = pool[Math.min(pool.length - 1, Math.floor((random || Math.random)() * pool.length))];
+    return { slug, card, reset };
+  }
+
+  // Wie viele Karten einer Edition schon gespielt sind (nur Nummern, die es in der Edition gibt).
+  function playedCount(edition, played) {
+    const list = (played && played[edition.slug]) || [];
+    return new Set(list.filter((n) => edition.cards.has(n))).size;
+  }
+
+  /* ---------- Akzentfarbe ---------- */
+
+  function hexToRgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+    if (!m) return null;
+    const v = parseInt(m[1], 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+
+  function rgbToHex(rgb) {
+    return "#" + rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+
+  // Relative Leuchtdichte nach WCAG 2.
+  function luminance(rgb) {
+    const [r, g, b] = rgb.map((c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function contrastRatio(a, b) {
+    const la = luminance(hexToRgb(a)), lb = luminance(hexToRgb(b));
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+
+  // Hellt die Farbe auf bzw. dunkelt sie ab (Mischung mit Weiß bzw. Schwarz), bis sie gegen alle Hintergründe
+  // mindestens minRatio Kontrast hat. Die Richtung ergibt sich aus dem ersten Hintergrund: dunkler Grund → heller.
+  // Ungültige Farbe → fallback.
+  function ensureContrast(hex, backgrounds, minRatio, fallback) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return fallback;
+    const bgs = [].concat(backgrounds);
+    const ok = (c) => bgs.every((bg) => contrastRatio(c, bg) >= minRatio);
+    if (ok(rgbToHex(rgb))) return rgbToHex(rgb);
+    const target = luminance(hexToRgb(bgs[0])) < 0.18 ? 255 : 0;
+    for (let step = 1; step <= 20; step++) {
+      const t = step / 20;
+      const mixed = rgbToHex(rgb.map((c) => c + (target - c) * t));
+      if (ok(mixed)) return mixed;
+    }
+    return rgbToHex([target, target, target]);
+  }
+
+  const api = { parseCardInput, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.OzEditions = api;
+})(this);

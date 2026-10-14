@@ -1,0 +1,109 @@
+"use strict";
+
+// Tests für die reine Editionslogik des Frontends (wwwroot/editions.js). Aufruf: node --test tests/js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const Ed = require(path.join(__dirname, "../../src/Ohrenzeuge.Web/wwwroot/editions.js"));
+
+const ks = { slug: "kino-serie", code: "KS", cards: new Set([1, 2, 42, 100]) };
+const te = { slug: "test-edition", code: "TE", cards: new Set([1, 2, 42]) };
+const both = [ks, te];
+
+test("parseCardInput akzeptiert Kürzel mit und ohne Bindestrich sowie reine Zahlen", () => {
+  assert.deepEqual(Ed.parseCardInput("KS-42"), { code: "KS", card: 42 });
+  assert.deepEqual(Ed.parseCardInput("ks42"), { code: "KS", card: 42 });
+  assert.deepEqual(Ed.parseCardInput(" ks - 0042 "), { code: "KS", card: 42 });
+  assert.deepEqual(Ed.parseCardInput("42"), { code: null, card: 42 });
+});
+
+test("parseCardInput verwirft Unsinn und die Null", () => {
+  for (const bad of ["", "abc", "K-42", "ABCD-1", "42a", "0", "KS-", null]) {
+    assert.equal(Ed.parseCardInput(bad), null, String(bad));
+  }
+});
+
+test("resolveEdition: Kürzel gilt auch für nicht aktivierte Editionen", () => {
+  assert.deepEqual(Ed.resolveEdition({ code: "TE", card: 1 }, both, ["kino-serie"], null), { slug: "test-edition" });
+  assert.deepEqual(Ed.resolveEdition({ code: "XX", card: 1 }, both, ["kino-serie"], null), { error: "unknown-code" });
+});
+
+test("resolveEdition: reine Zahl mit einer aktiven Edition nimmt diese, auch ohne passende Karte", () => {
+  assert.deepEqual(Ed.resolveEdition({ code: null, card: 42 }, both, ["test-edition"], "kino-serie"), { slug: "test-edition" });
+  assert.deepEqual(Ed.resolveEdition({ code: null, card: 999 }, both, ["kino-serie"], null), { slug: "kino-serie" });
+});
+
+test("resolveEdition: reine Zahl mit mehreren aktiven Editionen fragt nur bei Mehrdeutigkeit", () => {
+  const active = ["kino-serie", "test-edition"];
+  assert.deepEqual(Ed.resolveEdition({ code: null, card: 100 }, both, active, null), { slug: "kino-serie" });
+  assert.deepEqual(Ed.resolveEdition({ code: null, card: 999 }, both, active, null), { error: "no-card" });
+  assert.deepEqual(Ed.resolveEdition({ code: null, card: 42 }, both, active, null), { ask: ["kino-serie", "test-edition"] });
+  // Zuletzt verwendete Edition steht in der Rückfrage vorn.
+  assert.deepEqual(Ed.resolveEdition({ code: null, card: 42 }, both, active, "test-edition"), { ask: ["test-edition", "kino-serie"] });
+});
+
+test("normalizeActive: unbekannte Slugs fallen weg, leere Auswahl heißt alle", () => {
+  const slugs = ["kino-serie", "test-edition"];
+  assert.deepEqual(Ed.normalizeActive(["test-edition", "weg"], slugs), ["test-edition"]);
+  assert.deepEqual(Ed.normalizeActive(["weg"], slugs), slugs);
+  assert.deepEqual(Ed.normalizeActive(null, slugs), slugs);
+  assert.deepEqual(Ed.normalizeActive("kaputt", slugs), slugs);
+});
+
+test("pickRandomCard zieht nur aus aktiven Editionen und bevorzugt ungespielte Karten", () => {
+  const played = { "kino-serie": [1, 2, 42], "test-edition": [] };
+  for (let i = 0; i < 20; i++) {
+    const pick = Ed.pickRandomCard(both, ["kino-serie"], played, () => i / 20);
+    assert.deepEqual(pick, { slug: "kino-serie", card: 100, reset: [] });
+  }
+  const seen = new Set();
+  for (let i = 0; i < 20; i++) {
+    const pick = Ed.pickRandomCard(both, ["kino-serie", "test-edition"], played, () => i / 20);
+    assert.deepEqual(pick.reset, []);
+    seen.add(`${pick.slug}:${pick.card}`);
+  }
+  assert.deepEqual([...seen].sort(), ["kino-serie:100", "test-edition:1", "test-edition:2", "test-edition:42"]);
+});
+
+test("pickRandomCard setzt nur die aktiven Editionen zurück, wenn dort alles gespielt ist", () => {
+  const played = { "kino-serie": [1, 2, 42, 100], "test-edition": [1] };
+  const pick = Ed.pickRandomCard(both, ["kino-serie"], played, () => 0.99);
+  assert.deepEqual(pick.reset, ["kino-serie"]);
+  assert.equal(pick.slug, "kino-serie");
+  assert.ok(ks.cards.has(pick.card));
+});
+
+test("pickRandomCard ohne Karten liefert null", () => {
+  assert.equal(Ed.pickRandomCard(both, [], {}, Math.random), null);
+  assert.equal(Ed.pickRandomCard([{ slug: "leer", cards: new Set() }], ["leer"], {}, Math.random), null);
+});
+
+test("playedCount zählt nur Karten, die es in der Edition gibt", () => {
+  assert.equal(Ed.playedCount(te, { "test-edition": [1, 42, 42, 777] }), 2);
+  assert.equal(Ed.playedCount(te, {}), 0);
+});
+
+test("ensureContrast lässt gut lesbare Farben unverändert", () => {
+  // Gold von „Kino & Serie“ auf Samtrot.
+  assert.equal(Ed.ensureContrast("#e8b04a", ["#22070F", "#3A0F1A", "#2B1410"], 4.5, "#000000"), "#E8B04A");
+});
+
+test("ensureContrast hellt dunkle Farben auf dunklem Grund auf und dunkelt helle auf Papier ab", () => {
+  const dark = ["#22070F", "#3A0F1A", "#2B1410"];
+  const onDark = Ed.ensureContrast("#5A1020", dark, 4.5, "#000000");
+  assert.notEqual(onDark, "#5A1020");
+  for (const bg of dark) assert.ok(Ed.contrastRatio(onDark, bg) >= 4.5, `${onDark} auf ${bg}`);
+
+  const onPaper = Ed.ensureContrast("#E8B04A", ["#F1E3C8"], 4.5, "#000000");
+  assert.ok(Ed.contrastRatio(onPaper, "#F1E3C8") >= 4.5, onPaper);
+  assert.ok(Ed.contrastRatio("#E8B04A", "#F1E3C8") < 4.5);
+});
+
+test("ensureContrast nimmt bei ungültiger Farbe den Ersatz", () => {
+  assert.equal(Ed.ensureContrast("gold", ["#22070F"], 4.5, "#E8B04A"), "#E8B04A");
+});
+
+test("contrastRatio entspricht WCAG (Schwarz auf Weiß = 21)", () => {
+  assert.equal(Math.round(Ed.contrastRatio("#000000", "#FFFFFF")), 21);
+  assert.equal(Ed.contrastRatio("#777777", "#777777"), 1);
+});

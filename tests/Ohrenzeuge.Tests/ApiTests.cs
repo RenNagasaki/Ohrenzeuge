@@ -24,6 +24,11 @@ public class OhrenzeugeFactory : WebApplicationFactory<Program>
         foreach (var file in Directory.GetFiles(TestPaths.TestEditions, "*.json"))
             File.Copy(file, Path.Combine(_editions, Path.GetFileName(file)));
         File.WriteAllText(Path.Combine(_editions, "zz-kaputt.json"), "{ kein json");
+
+        // Ein bereits abgelegtes Werkbild (Karte 1 und 2: „Die Verurteilten“).
+        var images = Path.Combine(DataPath, "work-images", "files");
+        Directory.CreateDirectory(images);
+        File.WriteAllBytes(Path.Combine(images, "film-die-verurteilten-1994.jpg"), [0xFF, 0xD8, 0xFF]);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -34,6 +39,7 @@ public class OhrenzeugeFactory : WebApplicationFactory<Program>
             ["App:EditionsPath"] = _editions,
             ["App:DataPath"] = DataPath,
             ["App:AdminPin"] = AdminPin,
+            ["App:WorkImageLookup"] = "false",   // Tests gehen nie ins Netz
             ["App:Storefront"] = "de",
             ["MusicKit:TeamId"] = "",
             ["MusicKit:KeyId"] = "",
@@ -91,6 +97,22 @@ public class ApiTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFacto
         Assert.Equal(1994, first.GetProperty("year").GetInt32());
         Assert.Equal("Die Verurteilten", first.GetProperty("work").GetString());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("appleId").ValueKind);
+        Assert.Matches(@"^work-images/film-die-verurteilten-1994\.jpg\?v=\d+$", first.GetProperty("workImage").GetString());
+        Assert.Equal(JsonValueKind.Null, json[2].GetProperty("workImage").ValueKind);   // Werk ohne Bild
+    }
+
+    [Fact]
+    public async Task WorkImage_IsServedWithCacheHeader()
+    {
+        var cards = await _client.GetFromJsonAsync<JsonElement>("/api/editions/kino-serie/cards");
+
+        var response = await _client.GetAsync("/" + cards[0].GetProperty("workImage").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal([0xFF, 0xD8, 0xFF], await response.Content.ReadAsByteArrayAsync());
+        Assert.Contains("max-age", response.Headers.CacheControl?.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/work-images/../work-images/sources.json")).StatusCode);
     }
 
     [Fact]

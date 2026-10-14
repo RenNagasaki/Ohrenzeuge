@@ -2,6 +2,8 @@ using Ohrenzeuge.Web.Configuration;
 using Ohrenzeuge.Web.Editions;
 using Ohrenzeuge.Web.MusicKit;
 using Ohrenzeuge.Web.Overrides;
+using Ohrenzeuge.Web.WorkImages;
+using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddLocalSettings();
@@ -12,6 +14,21 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IEditionCatalog, EditionCatalog>();
 builder.Services.AddSingleton<IMusicKitTokenService, MusicKitTokenService>();
 builder.Services.AddSingleton<IOverrideStore, JsonFileOverrideStore>();
+
+// Titelbilder der Werke: Suche auf Wikipedia im Hintergrund, Ablage unter App:DataPath/work-images.
+builder.Services.AddSingleton<IWorkImageStore, FileWorkImageStore>();
+builder.Services.AddSingleton<IRequestPacer, RequestPacer>();
+builder.Services.AddTransient<PoliteHttpHandler>();
+builder.Services.AddHttpClient(WikipediaWorkImageFinder.ClientName, (sp, client) =>
+    {
+        // Wikimedia verlangt einen beschreibenden User-Agent; die öffentliche Adresse dient als Kontakt.
+        var baseUrl = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AppOptions>>().Value.PublicBaseUrl;
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"Ohrenzeuge/1.0 (+{(string.IsNullOrWhiteSpace(baseUrl) ? "private" : baseUrl)}; private card game)");
+        client.Timeout = TimeSpan.FromSeconds(30);
+    })
+    .AddHttpMessageHandler<PoliteHttpHandler>();
+builder.Services.AddSingleton<IWorkImageFinder, WikipediaWorkImageFinder>();
+builder.Services.AddHostedService<WorkImageSyncService>();
 
 var app = builder.Build();
 
@@ -30,6 +47,13 @@ app.Use(async (context, next) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(app.Services.GetRequiredService<IWorkImageStore>().FilesDirectory),
+    RequestPath = FileWorkImageStore.RequestPath,
+    // Die URL trägt eine Version (?v=…), ein ersetztes Bild bekommt also eine neue Adresse.
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public, max-age=86400",
+});
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok", editions = catalog.Editions.Count }));
 app.MapEditionEndpoints();
