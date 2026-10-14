@@ -19,13 +19,17 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
   <script src="editions.js" defer></script>
+  <script src="keys.js" defer></script>
   <script src="app.js" defer></script>
   <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
 </head>
 <body data-state="idle">
   <header class="bar">
     <span class="brand">Ohrenzeuge</span>
-    <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
+    <div class="bar-actions">
+      <button id="keysBtn" class="chip chip-keys" type="button" aria-keyshortcuts="?">Tastenkürzel</button>
+      <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
+    </div>
   </header>
 
   <main class="stage">
@@ -43,14 +47,14 @@
     </div>
 
     <div class="controls" id="controls">
-      <button id="restartBtn" class="round round-small" type="button" aria-label="Von vorn abspielen" disabled>
+      <button id="restartBtn" class="round round-small" type="button" aria-label="Von vorn abspielen" aria-keyshortcuts="R" title="Von vorn (R)" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
       </button>
-      <button id="playBtn" class="round round-big" type="button" aria-label="Abspielen" disabled>
+      <button id="playBtn" class="round round-big" type="button" aria-label="Abspielen" aria-keyshortcuts="Space" title="Abspielen/Pause (Leertaste)" disabled>
         <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
         <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
       </button>
-      <button id="revealBtn" class="round round-small" type="button" aria-label="Song auflösen" disabled>
+      <button id="revealBtn" class="round round-small" type="button" aria-label="Song auflösen" aria-keyshortcuts="A" title="Auflösen (A)" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z"/></svg>
       </button>
     </div>
@@ -74,6 +78,11 @@
         </div>
       </div>
     </section>
+    <!-- Nur auf breiten Bildschirmen: hält den Platz rechts neben dem Ticket, bis aufgelöst wird -->
+    <div class="reveal-empty" aria-hidden="true">
+      <p>Hier erscheint die Auflösung.</p>
+      <p class="reveal-empty-key">Taste <kbd>A</kbd></p>
+    </div>
 
     <div class="entry">
       <button id="scanBtn" class="btn btn-primary" type="button">Karte scannen</button>
@@ -82,7 +91,7 @@
         <input id="manualInput" maxlength="9" autocapitalize="characters" spellcheck="false" placeholder="Nummer, z. B. 42">
         <button class="btn btn-quiet" type="submit">Laden</button>
       </form>
-      <button id="randomBtn" class="btn btn-quiet btn-wide" type="button">Zufällige Karte ziehen</button>
+      <button id="randomBtn" class="btn btn-quiet btn-wide" type="button" aria-keyshortcuts="N" title="Zufällige Karte (N)">Zufällige Karte ziehen</button>
     </div>
 
     <section class="editions" id="editions" aria-labelledby="editionsHead" hidden>
@@ -105,6 +114,23 @@
       <button class="link" value="close">Abbrechen</button>
     </form>
     <div id="askList" class="ask-list"></div>
+  </dialog>
+
+  <dialog id="keysHelp" class="picker keys-help" aria-labelledby="keysTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="keysTitle">Tastenkürzel</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <dl class="keys-list">
+      <dt><kbd>Leertaste</kbd></dt><dd>Abspielen / Pause</dd>
+      <dt><kbd>R</kbd></dt><dd>Von vorn</dd>
+      <dt><kbd>A</kbd></dt><dd>Auflösen</dd>
+      <dt><kbd>N</kbd></dt><dd>Nächste (zufällige) Karte</dd>
+      <dt><kbd>0</kbd>–<kbd>9</kbd>, <kbd>Enter</kbd></dt><dd>Nummer eintippen und Karte laden</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Scanner, Dialog oder Eingabe schließen</dd>
+      <dt><kbd>?</kbd></dt><dd>Diese Übersicht</dd>
+    </dl>
+    <p class="picker-info">Im Eingabefeld gelten die Kürzel nicht.</p>
   </dialog>
 
   <dialog id="picker" class="picker">

@@ -58,6 +58,10 @@ button:disabled { opacity: .35; cursor: default; }
   border-radius: 999px; padding: 6px 14px; font-size: 14px; color: var(--ticket);
 }
 .chip.is-ok { border-color: var(--gold); color: var(--gold); }
+.bar-actions { display: flex; align-items: center; gap: 10px; }
+/* Tastenkürzel nur mit Maus und Tastatur anbieten, nicht auf dem Handy */
+.chip-keys { display: none; border-color: rgba(241,227,200,.3); }
+@media (hover: hover) and (pointer: fine) { .chip-keys { display: inline-block; } }
 
 .stage {
   max-width: 480px; margin: 0 auto; padding: 8px 20px 28px;
@@ -234,6 +238,65 @@ label.edition-toggle { cursor: pointer; }
 /* Rückfrage: aus welcher Edition? */
 .ask-list { display: flex; flex-direction: column; gap: 10px; }
 .ask-option { display: flex; align-items: center; gap: 12px; text-align: left; }
+
+/* Tastenkürzel-Übersicht */
+kbd {
+  font-family: var(--text); font-size: .85em; font-weight: 700;
+  padding: 1px 7px; border-radius: 6px; border: 1px solid rgba(241,227,200,.35);
+  background: rgba(241,227,200,.08); white-space: nowrap;
+}
+.keys-list { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; margin: 4px 0 14px; align-items: baseline; }
+.keys-list dt { text-align: right; }
+.keys-list dd { margin: 0; }
+
+/* Platzhalter für die Auflösung: nur im breiten Layout */
+.reveal-empty { display: none; }
+
+/* Breite Bildschirme (PC, Tablet quer): Ticket links, Auflösung rechts, Breite begrenzt (SPEC 8.7) */
+@media (min-width: 900px) {
+  .bar { max-width: 1120px; margin: 0 auto; }
+  .stage {
+    max-width: 1120px; padding-top: 18px;
+    display: grid; column-gap: 56px; row-gap: 22px; align-items: start;
+    grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas:
+      "notice   notice"
+      "ticket   reveal"
+      "controls reveal"
+      "entry    reveal"
+      "editions reveal";
+  }
+  .notice { grid-area: notice; }
+  .ticket { grid-area: ticket; }
+  .controls { grid-area: controls; }
+  .entry { grid-area: entry; }
+  .editions { grid-area: editions; }
+  .reveal, .reveal-empty { grid-area: reveal; min-height: 230px; border-radius: 14px; }
+  /* Auflösung als Karte: füllt den Umriss des Platzhalters. Dunkel statt Ticketpapier, damit das Ticket
+     das eine laute Element bleibt; der Rand in der Editionsfarbe spiegelt das Ticket. */
+  .reveal {
+    padding: 26px 30px 28px;
+    background: linear-gradient(160deg, var(--velvet) 0%, var(--velvet-deep) 100%);
+    border: 2px solid rgba(241,227,200,.18);
+    border-left: 8px solid var(--edition);
+    box-shadow: 0 18px 40px rgba(0,0,0,.45);
+  }
+  .reveal-year { font-size: 160px; text-align: left; }
+  .reveal-work { margin-top: 22px; }
+  .reveal-work-title { font-size: 48px; }
+  .reveal-body { margin-top: 22px; }
+  .reveal-empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    border: 2px dashed rgba(241,227,200,.18);
+    color: var(--rose); text-align: center;
+  }
+  .reveal-empty p { margin: 0; }
+  .reveal:not([hidden]) + .reveal-empty { display: none; }
+  .reveal-empty-key { font-size: 14px; }
+  /* Ohne Maus und Tastatur (Tablet quer) ist der Tastenhinweis sinnlos */
+  @media not ((hover: hover) and (pointer: fine)) { .reveal-empty-key { display: none; } }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .reveal { animation: none; }

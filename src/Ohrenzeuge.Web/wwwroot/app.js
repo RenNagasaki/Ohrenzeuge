@@ -6,6 +6,7 @@ const APP_NAME = "Ohrenzeuge";
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(4, "0");
 const Ed = window.OzEditions;     // reine Editionslogik aus editions.js
+const Keys = window.OzKeys;       // Tastaturkürzel aus keys.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -41,6 +42,7 @@ const el = {
   pickerInfo: $("#pickerInfo"), pickerReset: $("#pickerReset"),
   editionsBox: $("#editions"), editionsHead: $("#editionsHead"), editionList: $("#editionList"),
   ask: $("#editionAsk"), askTitle: $("#askTitle"), askList: $("#askList"),
+  keysBtn: $("#keysBtn"), keysHelp: $("#keysHelp"),
 };
 
 const state = {
@@ -141,10 +143,14 @@ async function requeueCurrent(statusText) {
   }
 }
 
+// Mit Maus und Tastatur (PC) liegt kein Handy zum Umdrehen da; dort auf die Leertaste hinweisen.
+const hasKeyboard = () => !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);
+
 function readyText() {
-  return state.music && state.music.previewOnly
-    ? "Bereit (30-Sekunden-Vorschau). Handy umdrehen und abspielen."
-    : "Bereit. Handy umdrehen und abspielen.";
+  const preview = state.music && state.music.previewOnly ? " (30-Sekunden-Vorschau)" : "";
+  return hasKeyboard()
+    ? `Bereit${preview}. Abspielen mit der Leertaste.`
+    : `Bereit${preview}. Handy umdrehen und abspielen.`;
 }
 
 function enableControls(on) {
@@ -470,9 +476,8 @@ function bindEvents() {
   el.revPoster.addEventListener("load", onPosterLoad);
   el.scanBtn.addEventListener("click", openScanner);
   el.scanClose.addEventListener("click", closeScanner);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !el.scanner.hidden) closeScanner();
-  });
+  el.keysBtn.addEventListener("click", toggleKeysHelp);
+  document.addEventListener("keydown", onShortcut);
   // Im Hintergrund die Kamera freigeben; iOS hält den Strom dort ohnehin an und zeigt danach nur Schwarz.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") closeScanner();
@@ -490,6 +495,50 @@ function bindEvents() {
     e.preventDefault();
     runPickerSearch(el.pickerInput.value);
   });
+}
+
+/* ---------- Tastaturkürzel (SPEC 8.7) ---------- */
+
+// Per Tastatur (Tab) fokussierter Knopf bzw. Checkbox: Dort bedient die Leertaste das Element selbst. Nach einem
+// Mausklick bleibt der Fokus zwar auf dem Knopf, die Leertaste gilt dann aber fürs Abspielen. :focus-visible taugt
+// dafür nicht: Edge meldet es auch nach einem Klick, wenn vorher eine Taste gedrückt wurde.
+let focusByKeyboard = false;
+document.addEventListener("pointerdown", () => { focusByKeyboard = false; }, true);
+
+function isKeyboardFocusedControl(node) {
+  if (!focusByKeyboard || !node || node === document.body || Keys.isTextField(node)) return false;
+  return node.matches("button, input, a[href], summary, [tabindex]");
+}
+
+function onShortcut(e) {
+  if (e.key === "Tab") focusByKeyboard = true;
+  const active = document.activeElement;
+  const action = Keys.shortcutFor(e, {
+    typing: Keys.isTextField(active),
+    overlay: !el.scanner.hidden ? "scanner" : document.querySelector("dialog[open]") ? "dialog" : null,
+    onControl: isKeyboardFocusedControl(active),
+  });
+  if (!action) return;
+  // Auch bei gesperrtem Knopf: Die Leertaste soll weder scrollen noch den zuletzt geklickten Knopf auslösen.
+  e.preventDefault();
+  switch (action) {
+    case "play": if (!el.play.disabled) togglePlay(); break;
+    case "restart": if (!el.restart.disabled) restart(); break;
+    case "reveal": if (!el.reveal.disabled) reveal(); break;
+    case "next": randomCard(); break;
+    case "legend": toggleKeysHelp(); break;
+    case "type":
+      el.manualInput.focus();
+      if (el.manualInput.value.length < el.manualInput.maxLength) el.manualInput.value += e.key;
+      break;
+    case "leave-input": if (active === el.manualInput) el.manualInput.value = ""; active.blur(); break;
+    case "close-scanner": closeScanner(); break;
+  }
+}
+
+function toggleKeysHelp() {
+  if (el.keysHelp.open) el.keysHelp.close();
+  else el.keysHelp.showModal();
 }
 
 const isStandalone = () =>

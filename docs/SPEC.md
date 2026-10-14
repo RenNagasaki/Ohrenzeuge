@@ -236,6 +236,7 @@ Die Bewertungslogik zusätzlich in C# implementieren und mit Unit-Tests absicher
 - Responsives Layout: auf breiten Bildschirmen Ticket links, Auflösung rechts nebeneinander. Maximalbreite begrenzen.
 - Tastaturkürzel: Leertaste = Abspielen/Pause, `R` = von vorn, `A` = Auflösen, `N` = nächste/zufällige Karte, Eingabe + Enter = Karte laden, `Esc` = Scanner/Dialog schließen. Kurze Legende einblendbar.
 - Kürzel nicht auslösen, während ein Eingabefeld den Fokus hat.
+- Umgesetzt (Meilenstein 6): Ab 900 px Breite zwei Spalten (Ticket, Steuerung, Eingabe und Editionen links; Auflösung rechts als dunkle Karte mit Rand in der Editionsfarbe, vorher ein gestrichelter Platzhalter im selben Umriss), Bühne höchstens 1120 px. Ziffern ohne Fokus springen ins Nummernfeld, `?` oder der Knopf „Tastenkürzel“ (nur mit Maus und Tastatur sichtbar) zeigt die Legende, `Esc` im Nummernfeld leert und verlässt es. Mit Strg/Alt/Cmd bleibt jede Taste beim Browser. Hat ein Knopf per Tab den Fokus, bedient die Leertaste ihn wie gewohnt; nach einem Mausklick gilt sie fürs Abspielen.
 
 ### 8.8 Design
 
