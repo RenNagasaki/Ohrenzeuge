@@ -1,6 +1,6 @@
 "use strict";
 
-/* Ohrenzeuge – reine Editionslogik ohne DOM: Eingabe deuten, Zufallskarte ziehen, Akzentfarbe anpassen.
+/* Ohrenzeuge – reine Editionslogik ohne DOM: Eingabe und Kartenlinks deuten, Zufallskarte ziehen, Akzentfarbe anpassen.
    Im Browser als window.OzEditions, in Node (Tests unter tests/js) per require(). */
 
 (function (root) {
@@ -12,6 +12,18 @@
     if (!m) return null;
     const card = parseInt(m[2], 10);
     return card > 0 ? { code: m[1] || null, card } : null;
+  }
+
+  // Kartenlink aus QR-Code oder Adresszeile: {PublicBaseUrl}/c/{slug}/{card}. Nur der Pfad zählt, nicht der
+  // Host (gedruckte Karten sollen auch am lokalen Server funktionieren). Großschreibung ist erlaubt, weil manche
+  // QR-Generatoren URLs für den kompakteren Alphanumerik-Modus groß schreiben.
+  // Liefert { slug, card } oder null (kein Kartenlink).
+  function parseCardLink(text) {
+    const m = String(text == null ? "" : text).trim()
+      .match(/(?:^|\/)c\/([A-Za-z0-9-]+)\/0*(\d{1,5})\/?(?:[?#].*)?$/);
+    if (!m) return null;
+    const card = parseInt(m[2], 10);
+    return card > 0 ? { slug: m[1].toLowerCase(), card } : null;
   }
 
   // Bestimmt die Edition zu einer gedeuteten Eingabe.
@@ -120,7 +132,7 @@
     return rgbToHex([target, target, target]);
   }
 
-  const api = { parseCardInput, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast };
+  const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzEditions = api;
 })(this);

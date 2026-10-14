@@ -36,7 +36,7 @@ const el = {
   revWorkBox: $("#revWorkBox"), revWork: $("#revWork"), revWorkKicker: $("#revWorkKicker"), revPoster: $("#revPoster"),
   wrong: $("#wrongBtn"),
   scanBtn: $("#scanBtn"), manualForm: $("#manualForm"), manualInput: $("#manualInput"), random: $("#randomBtn"),
-  scanner: $("#scanner"), video: $("#scanVideo"), canvas: $("#scanCanvas"), scanClose: $("#scanClose"),
+  scanner: $("#scanner"), video: $("#scanVideo"), canvas: $("#scanCanvas"), scanClose: $("#scanClose"), scanHint: $("#scanHint"),
   picker: $("#picker"), pickerSearch: $("#pickerSearch"), pickerInput: $("#pickerInput"), pickerList: $("#pickerList"),
   pickerInfo: $("#pickerInfo"), pickerReset: $("#pickerReset"),
   editionsBox: $("#editions"), editionsHead: $("#editionsHead"), editionList: $("#editionList"),
@@ -185,6 +185,15 @@ async function init() {
 
   bindEvents();
 
+  // Kartenlink /c/{slug}/{card} (QR-Code mit der normalen Kamera gescannt): Karte merken und die Adresse auf
+  // die Startseite zurücksetzen, damit Neuladen nach „Nächste Karte“ nicht wieder die alte Karte öffnet.
+  const isCardPath = /^\/c(\/|$)/.test(location.pathname);
+  const link = isCardPath ? Ed.parseCardLink(location.pathname) : null;
+  if (isCardPath) {
+    history.replaceState(null, "", "./");
+    if (link) setStatus("Karte wird geöffnet …");
+  }
+
   try {
     await loadEditions();
   } catch (err) {
@@ -194,6 +203,24 @@ async function init() {
     return;
   }
 
+  await setupMusic();
+
+  if (link) openCardLink(link);
+  else if (isCardPath) notice("Dieser Kartenlink ist unvollständig. Bitte die Karte scannen oder die Nummer eintippen.");
+}
+
+// Kartenlink aus Adresszeile oder Scanner öffnen. Wie beim Kürzel gilt die Edition auch, wenn sie nicht aktiv ist.
+function openCardLink({ slug, card }) {
+  if (!state.editions.has(slug)) {
+    setStatus("Scanne eine Karte, um zu starten.");
+    notice(`Diese Karte gehört zur Edition „${slug}“, die es auf diesem Server nicht gibt.`);
+    return;
+  }
+  loadCard(slug, card);
+}
+
+// MusicKit starten. Fehler landen als Hinweis oben; die App bleibt bedienbar (loadCard meldet dann „nicht bereit“).
+async function setupMusic() {
   let token;
   try {
     token = await fetchToken();
@@ -443,6 +470,13 @@ function bindEvents() {
   el.revPoster.addEventListener("load", onPosterLoad);
   el.scanBtn.addEventListener("click", openScanner);
   el.scanClose.addEventListener("click", closeScanner);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !el.scanner.hidden) closeScanner();
+  });
+  // Im Hintergrund die Kamera freigeben; iOS hält den Strom dort ohnehin an und zeigt danach nur Schwarz.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") closeScanner();
+  });
   el.random.addEventListener("click", randomCard);
   el.manualForm.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1025,68 +1059,110 @@ async function resetTrack() {
 
 /* ---------- QR-Scanner ---------- */
 
+const SCAN_HINT = "QR-Code der Karte in den Rahmen halten";
+const SCAN_SIZE = 600;       // Kantenlänge des ausgewerteten Bildausschnitts in Pixeln
+const SCAN_INTERVAL = 120;   // ms zwischen zwei Auswertungen; jsQR blockiert sonst auf älteren iPhones die Oberfläche
 let scanStream = null;
+let scanStarting = false;
 let scanLoop = 0;
+let scanLastAt = 0;
+let scanHintTimer = 0;
+let scanReturnFocus = null;
+
+function cameraError(err) {
+  switch (err && err.name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Kein Kamerazugriff. Die Kamera in den Einstellungen des Browsers für diese Seite erlauben oder die Nummer eintippen.";
+    case "NotFoundError":
+    case "OverconstrainedError":
+      return "Keine Kamera gefunden. Bitte die Nummer eintippen.";
+    case "NotReadableError":
+      return "Die Kamera wird gerade von einer anderen App benutzt. Diese schließen oder die Nummer eintippen.";
+    default:
+      return `Die Kamera lässt sich nicht starten (${(err && (err.message || err.name)) || err}). Bitte die Nummer eintippen.`;
+  }
+}
 
 async function openScanner() {
+  if (scanStream || scanStarting) return;
+  if (!window.isSecureContext) {
+    notice("Die Kamera geht nur über HTTPS (oder localhost). Bitte die Nummer eintippen.");
+    return;
+  }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     notice("Die Kamera ist hier nicht verfügbar. Bitte die Nummer eintippen.");
     return;
   }
   if (typeof window.jsQR !== "function") {
-    notice("Der QR-Scanner ist noch nicht geladen. Kurz warten und erneut versuchen.");
+    notice(navigator.onLine === false
+      ? "Der QR-Scanner braucht beim ersten Mal Internet. Bitte die Nummer eintippen."
+      : "Der QR-Scanner ist noch nicht geladen. Kurz warten und erneut versuchen.");
     return;
   }
+  scanStarting = true;
   try {
+    // Höhere Auflösung hilft bei kleinen QR-Codes auf Abstand; ausgewertet wird ohnehin nur ein Ausschnitt.
     scanStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" } }, audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
     });
-  } catch {
-    notice("Kein Kamerazugriff. In den iOS-Einstellungen die Kamera erlauben oder die Nummer eintippen.");
+  } catch (err) {
+    notice(cameraError(err));
     return;
+  } finally {
+    scanStarting = false;
   }
+  scanReturnFocus = document.activeElement;
   el.video.srcObject = scanStream;
+  setScanHint(SCAN_HINT);
   el.scanner.hidden = false;
+  el.scanClose.focus();
   await el.video.play().catch(() => {});
+  if (!scanStream) return;   // während play() geschlossen
+  scanLastAt = 0;
   scanLoop = requestAnimationFrame(scanFrame);
 }
 
 function closeScanner() {
   cancelAnimationFrame(scanLoop);
+  clearTimeout(scanHintTimer);
   if (scanStream) scanStream.getTracks().forEach((t) => t.stop());
   scanStream = null;
   el.video.srcObject = null;
+  if (el.scanner.hidden) return;
   el.scanner.hidden = true;
+  if (scanReturnFocus && document.contains(scanReturnFocus)) scanReturnFocus.focus();
+  scanReturnFocus = null;
 }
 
-// QR-Inhalt: {PublicBaseUrl}/c/{slug}/{card}. Liefert [slug, karte] oder null.
-function parseCardLink(text) {
-  const m = String(text).match(/\/c\/([a-z0-9-]+)\/(\d{1,5})\/?(?:[?#].*)?$/);
-  return m ? [m[1], parseInt(m[2], 10)] : null;
+// Hinweis im Scanner; Warnungen verschwinden nach kurzer Zeit wieder.
+function setScanHint(text, warn) {
+  clearTimeout(scanHintTimer);
+  el.scanHint.textContent = text;
+  el.scanHint.classList.toggle("is-warn", !!warn);
+  if (warn) scanHintTimer = setTimeout(() => setScanHint(SCAN_HINT), 2500);
 }
 
-function scanFrame() {
-  const v = el.video;
-  if (v.readyState >= v.HAVE_ENOUGH_DATA && v.videoWidth) {
-    const scale = Math.min(1, 640 / v.videoWidth);
-    const w = Math.round(v.videoWidth * scale), h = Math.round(v.videoHeight * scale);
-    const c = el.canvas;
-    c.width = w; c.height = h;
-    const ctx = c.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(v, 0, 0, w, h);
-    const code = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
-    const link = code && code.data ? parseCardLink(code.data) : null;
-    if (link) {
-      if (navigator.vibrate) navigator.vibrate(60);
-      closeScanner();
-      const [slug, n] = link;
-      if (state.editions.has(slug)) {
-        loadCard(slug, n);
-      } else {
-        notice(`Diese Karte gehört zur Edition „${slug}“, die es auf diesem Server nicht gibt.`);
-      }
-      return;
-    }
-  }
+function scanFrame(now) {
   scanLoop = requestAnimationFrame(scanFrame);
+  const v = el.video;
+  if (now - scanLastAt < SCAN_INTERVAL || v.readyState < v.HAVE_ENOUGH_DATA || !v.videoWidth) return;
+  scanLastAt = now;
+  // Nur das mittlere Quadrat auswerten: Dort liegt der Rahmen, und auf dem kleineren Bild ist jsQR schneller.
+  const side = Math.min(v.videoWidth, v.videoHeight);
+  const size = Math.min(SCAN_SIZE, side);
+  const c = el.canvas;
+  if (c.width !== size) { c.width = size; c.height = size; }
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, size, size);
+  const code = window.jsQR(ctx.getImageData(0, 0, size, size).data, size, size, { inversionAttempts: "dontInvert" });
+  if (!code || !code.data) return;
+  const link = Ed.parseCardLink(code.data);
+  if (!link) {
+    setScanHint("Das ist kein Ohrenzeuge-Code. Bitte den QR-Code einer Karte scannen.", true);
+    return;
+  }
+  if (navigator.vibrate) navigator.vibrate(60);
+  closeScanner();
+  openCardLink(link);
 }

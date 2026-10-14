@@ -107,3 +107,22 @@ test("contrastRatio entspricht WCAG (Schwarz auf Weiß = 21)", () => {
   assert.equal(Math.round(Ed.contrastRatio("#000000", "#FFFFFF")), 21);
   assert.equal(Ed.contrastRatio("#777777", "#777777"), 1);
 });
+
+test("parseCardLink liest Edition und Nummer aus Kartenlinks", () => {
+  const want = { slug: "kino-serie", card: 42 };
+  assert.deepEqual(Ed.parseCardLink("https://ohrenzeuge.example.de/c/kino-serie/42"), want);
+  assert.deepEqual(Ed.parseCardLink("http://localhost:5080/c/kino-serie/0042/"), want);
+  assert.deepEqual(Ed.parseCardLink("https://ohrenzeuge.example.de/c/kino-serie/42?ref=qr#x"), want);
+  assert.deepEqual(Ed.parseCardLink("HTTPS://OHRENZEUGE.EXAMPLE.DE/C/KINO-SERIE/42"), null, "C groß ist kein Kartenpfad");
+  assert.deepEqual(Ed.parseCardLink("HTTPS://OHRENZEUGE.EXAMPLE.DE/c/KINO-SERIE/42"), want);
+  assert.deepEqual(Ed.parseCardLink("/c/kino-serie/42"), want, "Pfad aus der Adresszeile");
+  assert.deepEqual(Ed.parseCardLink("https://example.de/oz/c/test-edition/7"), { slug: "test-edition", card: 7 }, "App unter Unterpfad");
+});
+
+test("parseCardLink verwirft fremde Codes und kaputte Links", () => {
+  for (const bad of ["", null, "42", "KS-42", "https://example.de/", "https://example.de/c/kino-serie",
+    "https://example.de/c/kino-serie/0", "https://example.de/c/kino-serie/42abc", "https://example.de/c/kino serie/42",
+    "https://example.de/abc/kino-serie/42", "https://example.de/c/kino-serie/123456", "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"]) {
+    assert.equal(Ed.parseCardLink(bad), null, String(bad));
+  }
+});

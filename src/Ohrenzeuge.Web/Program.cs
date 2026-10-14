@@ -60,6 +60,14 @@ app.MapEditionEndpoints();
 app.MapOverrideEndpoints();
 app.MapMusicKitEndpoints();
 
+// Kartenlinks aus den QR-Codes (SPEC 8.4): /c/{slug}/{card} öffnet die App, die Karte liest das Frontend aus
+// dem Pfad. Auch kaputte Links bekommen die App, die dann eine verständliche Meldung zeigt. index.html
+// verweist per <base href="/"> auf die Wurzel, sonst lägen style.css und app.js unter /c/{slug}/.
+app.MapFallbackToFile("/c/{**path}", "index.html", new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+});
+
 // Unbekannte API-Pfade als JSON-Fehler statt leerer 404.
 app.Map("/api/{**rest}", () => Results.NotFound(new { error = "Diesen API-Pfad gibt es nicht." }));
 

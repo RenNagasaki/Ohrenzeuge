@@ -189,8 +189,9 @@ body[data-state="playing"] .icon-pause { display: block; }
 }
 .scan-hint {
   position: absolute; top: calc(env(safe-area-inset-top, 0px) + 28px); left: 0; right: 0;
-  text-align: center; margin: 0; font-weight: 700;
+  text-align: center; margin: 0; font-weight: 700; padding: 0 20px;
 }
+.scan-hint.is-warn { color: var(--rose); }
 .scan-close { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); }
 
 /* Trefferauswahl */

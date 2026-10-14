@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ohrenzeuge</title>
+  <!-- Kartenlinks /c/{slug}/{card} liefern diese Seite aus; relative Pfade gelten trotzdem ab der Wurzel. -->
+  <base href="/">
   <meta name="theme-color" content="#22070F">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -89,10 +91,10 @@
     </section>
   </main>
 
-  <div class="scanner" id="scanner" hidden>
+  <div class="scanner" id="scanner" role="dialog" aria-modal="true" aria-label="Karte scannen" hidden>
     <video id="scanVideo" playsinline muted></video>
     <div class="scan-frame" aria-hidden="true"></div>
-    <p class="scan-hint">QR-Code der Karte in den Rahmen halten</p>
+    <p class="scan-hint" id="scanHint" aria-live="polite">QR-Code der Karte in den Rahmen halten</p>
     <button id="scanClose" class="btn btn-quiet scan-close" type="button">Abbrechen</button>
     <canvas id="scanCanvas" hidden></canvas>
   </div>

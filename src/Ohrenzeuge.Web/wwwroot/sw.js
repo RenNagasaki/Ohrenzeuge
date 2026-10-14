@@ -1,6 +1,6 @@
 // Service Worker: App-Dateien network-first mit Cache-Fallback, jsQR und Schriften cache-first.
 // Anfragen an /api/* und an Apple-Domains werden nie gecacht. VERSION bei jeder Änderung hochzählen.
-const VERSION = "ohrenzeuge-v11";
+const VERSION = "ohrenzeuge-v12";
 const SHELL = [
   "./", "./index.html", "./style.css", "./editions.js", "./app.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"
@@ -27,6 +27,11 @@ self.addEventListener("fetch", (e) => {
   // Eigene Dateien: erst Netz (damit Updates sofort ankommen), sonst Cache. Die API nie.
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith("/api/")) return;
+    // Kartenlinks /c/{slug}/{card} liefern immer index.html: nicht je Karte cachen, offline die App-Hülle zeigen.
+    if (url.pathname.startsWith("/c/")) {
+      e.respondWith(fetch(req).catch(() => caches.match("./index.html")));
+      return;
+    }
     e.respondWith(
       fetch(req)
         .then((res) => {
