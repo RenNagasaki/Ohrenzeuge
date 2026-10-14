@@ -4,10 +4,11 @@
   --ticket: #F1E3C8;
   --gold: #E8B04A;
   /* Akzentfarbe der Edition, gesetzt von app.js: --edition roh, --accent für dunklen Grund,
-     --accent-ticket für Schrift auf dem Ticketpapier (beide auf lesbaren Kontrast gebracht) */
+     --accent-ticket(-big) für Schrift auf dem Ticketpapier (alle auf lesbaren Kontrast gebracht) */
   --edition: var(--gold);
   --accent: var(--gold);
   --accent-ticket: #7A4A3A;
+  --accent-ticket-big: #9A6A1A; /* große Schrift (Kartennummer) auf dem Ticketpapier: 3:1 genügt */
   --ink: #2B1410;
   --rose: #C98A93;
   --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
@@ -85,11 +86,11 @@ button:disabled { opacity: .35; cursor: default; }
 .ticket-main {
   padding: 20px 22px; display: flex; flex-direction: column; justify-content: center;
 }
-.ticket-label { font-weight: 700; font-size: 15px; color: #7A4A3A; }
-.ticket-code { font-family: var(--display); font-weight: 900; letter-spacing: .04em; color: var(--accent-ticket); border-bottom: 3px solid var(--edition); }
+.ticket-label { font-weight: 700; font-size: 15px; letter-spacing: .02em; color: var(--accent-ticket); }
+/* Kartennummer groß in der Editionsfarbe, darüber klein der Editionsname. Das Kürzel (KS) steht nicht auf dem Ticket. */
 .ticket-no {
-  font-family: var(--display); font-weight: 900;
-  font-size: clamp(76px, 25vw, 124px); line-height: .9;
+  font-family: var(--display); font-weight: 900; color: var(--accent-ticket-big);
+  font-size: clamp(76px, 25vw, 124px); line-height: .9; white-space: nowrap;
   overflow: hidden;
   letter-spacing: .01em; font-variant-numeric: tabular-nums;
 }

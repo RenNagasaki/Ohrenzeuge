@@ -186,7 +186,7 @@ Grundlage ist `reference/prototype/`. Was dort schon funktioniert, bleibt erhalt
 1. **Editionen wählen:** Auf dem Startbildschirm alle Editionen mit Name, Farbe und Kartenanzahl. Eine oder mehrere lassen sich aktivieren, die Auswahl wird pro Gerät gespeichert. Ist nur eine Edition vorhanden, wird sie automatisch aktiviert und die Auswahl dezent gehalten.
 2. **Karte laden** per In-App-QR-Scanner, Eingabe einer Kartennummer oder „Zufällige Karte ziehen". Der Zufall zieht aus allen aktivierten Editionen und bevorzugt noch nicht gespielte Karten. Gespielte Karten werden pro Gerät und Edition in `localStorage` gemerkt, mit Möglichkeit zum Zurücksetzen.
 3. **Manuelle Eingabe:** akzeptiert `KS-42`, `KS42` oder nur `42`. Bei reiner Zahl gilt die zuletzt verwendete Edition, bei mehreren aktivierten Editionen fragt die App nach.
-4. Die App zeigt **nur Editionskürzel und Kartennummer** (`KS-0042`) in der Farbe der Edition. Titel, Interpret und Werk dürfen vor dem Auflösen **nirgends im DOM stehen**, auch nicht versteckt, nicht im `<title>` und nicht in `aria`-Attributen.
+4. Die App zeigt **nur Edition und Kartennummer**: klein den Editionsnamen, groß die Nummer (`0042`), beides in der Farbe der Edition. Das Kürzel (`KS`) steht in der App nicht auf dem Ticket; es dient nur der Eingabe (entschieden am 14.10.2026). Titel, Interpret und Werk dürfen vor dem Auflösen **nirgends im DOM stehen**, auch nicht versteckt, nicht im `<title>` und nicht in `aria`-Attributen.
 5. Im Hintergrund: Apple-ID ermitteln (Reihenfolge: `appleId` aus der API, sonst Katalogsuche), dann `setQueue` ohne Abspielen.
 6. **Abspielen** erst auf Tipp (iOS erlaubt Ton nur nach Nutzeraktion). Knöpfe: Abspielen/Pause, von vorn, Auflösen.
 7. **Auflösen** zeigt groß das `year` aus der Edition, dazu Titel, Interpret, Album, Cover und Veröffentlichungsjahr von Apple Music. Hat die Karte ein Werk (Film, Serie, Anime, Spiel …), steht es als zweiter Blickfang direkt unter dem Jahr: Werkname groß, darüber Typ und Werkjahr, daneben das Titelbild (Abschnitt 4.4; breite Bilder wie Serien-Logos über volle Breite darüber; ohne Bild nur der Text). Das Apple-Cover steht immer klein beim Song. Editionen ohne Werk zeigen nur die Song-Angaben. Die Musik läuft dabei weiter.
@@ -209,7 +209,7 @@ Die Bewertungslogik zusätzlich in C# implementieren und mit Unit-Tests absicher
 
 ### 8.3 Spoiler-Schutz
 
-- Media Session: nach jedem Wechsel des Wiedergabestatus `navigator.mediaSession.metadata` auf „Karte KS-0042 / Ohrenzeuge" setzen, damit Sperrbildschirm und Kontrollzentrum möglichst nicht den Songtitel zeigen. MusicKit überschreibt das teilweise. Best-effort, kein Muss.
+- Media Session: nach jedem Wechsel des Wiedergabestatus `navigator.mediaSession.metadata` auf „Kino & Serie · 0042 / Ohrenzeuge" setzen, damit Sperrbildschirm und Kontrollzentrum möglichst nicht den Songtitel zeigen. MusicKit überschreibt das teilweise. Best-effort, kein Muss.
 - Keine MusicKit-Web-Components verwenden, die Titel oder Cover anzeigen.
 - QR-Codes enthalten nur `{PublicBaseUrl}/c/{slug}/{card}` (Abschnitt 11), also keinen Songnamen.
 
@@ -242,9 +242,9 @@ Die Bewertungslogik zusätzlich in C# implementieren und mit Unit-Tests absicher
 Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit Gold-Akzent. Das Ticket passt auch für andere Editionen (Eintrittskarte zum Konzert, zur Weihnachtsfeier usw.).
 
 - Grundfarben: `--velvet #3A0F1A`, `--velvet-deep #22070F`, `--ticket #F1E3C8`, `--ink #2B1410`, `--rose #C98A93`.
-- **Akzentfarbe kommt aus der Edition** (`color`, bei „Kino & Serie" `#E8B04A`): Play-Knopf, Jahr bei der Auflösung, Kürzel auf dem Ticket. Bei schlechtem Kontrast zum Hintergrund automatisch aufhellen oder abdunkeln.
+- **Akzentfarbe kommt aus der Edition** (`color`, bei „Kino & Serie" `#E8B04A`): Play-Knopf, Jahr bei der Auflösung, Editionsname und Kartennummer auf dem Ticket. Bei schlechtem Kontrast zum Hintergrund automatisch aufhellen oder abdunkeln.
 - Schriften: „Big Shoulders Display" für Kartennummer und Jahr, „Atkinson Hyperlegible" für Text (Google Fonts mit Fallbacks).
-- Das Ticket mit der riesigen Kartennummer ist das eine laute Element. Alles andere bleibt ruhig.
+- Das Ticket mit der riesigen Kartennummer (in der Editionsfarbe, darüber klein der Editionsname) ist das eine laute Element. Das Jahr gehört nicht aufs Ticket, es erscheint erst beim Auflösen darunter. Alles andere bleibt ruhig.
 - Einzige Daueranimation: Equalizer-Balken im Ticket-Abriss, nur während Musik läuft. `prefers-reduced-motion` respektieren.
 - Gut bedienbar mit einer Hand und in dunkler Umgebung. Große Touch-Ziele, sichtbarer Tastaturfokus.
 

@@ -29,7 +29,7 @@ const errText = (err) => {
 
 const el = {
   connect: $("#connectBtn"), notice: $("#notice"),
-  cardCode: $("#cardCode"), cardNo: $("#cardNo"), cardStatus: $("#cardStatus"),
+  cardEdition: $("#cardEdition"), cardNo: $("#cardNo"), cardStatus: $("#cardStatus"),
   play: $("#playBtn"), restart: $("#restartBtn"), reveal: $("#revealBtn"),
   revealBox: $("#reveal"), revYear: $("#revYear"), revArt: $("#revArt"), revBody: $("#revBody"),
   revTitle: $("#revTitle"), revArtist: $("#revArtist"), revAlbum: $("#revAlbum"),
@@ -162,16 +162,17 @@ function applyAccent(color) {
   root.setProperty("--edition", color);
   root.setProperty("--accent", Ed.ensureContrast(color, DARK_BACKGROUNDS, 4.5, "#E8B04A"));
   root.setProperty("--accent-ticket", Ed.ensureContrast(color, [TICKET_PAPER], 4.5, "#7A4A3A"));
+  root.setProperty("--accent-ticket-big", Ed.ensureContrast(color, [TICKET_PAPER], 3, "#9A6A1A"));
 }
 
 // Ohne Edition (mehrere aktiv, noch keine Karte geladen) bleibt das Ticket neutral.
 function showEdition(edition) {
-  el.cardCode.textContent = edition ? edition.code : "";
-  el.cardCode.hidden = !edition;
+  el.cardEdition.textContent = edition ? edition.name : "Karte";
   if (edition) applyAccent(edition.color);
 }
 
-function cardLabel(edition, card) { return `${edition.code}-${pad(card)}`; }
+// Für Menschen: Editionsname und Nummer. Das Kürzel (KS) dient nur der Eingabe und steht nirgends in der Anzeige.
+function cardLabel(edition, card) { return `${edition.name} · ${pad(card)}`; }
 
 /* ---------- Start ---------- */
 
@@ -408,7 +409,7 @@ function askEdition(card, slugs) {
     const swatch = document.createElement("span");
     swatch.className = "edition-swatch";
     swatch.setAttribute("aria-hidden", "true");
-    btn.append(swatch, `${cardLabel(edition, card)} · ${edition.name}`);
+    btn.append(swatch, cardLabel(edition, card));
     btn.addEventListener("click", () => {
       el.ask.close();
       loadCard(slug, card);
@@ -544,7 +545,7 @@ async function loadCard(slug, number) {
   const song = edition.cards.get(number);
   if (!song) {
     setState("idle");
-    setStatus(`Die Karte ${cardLabel(edition, number)} gibt es nicht.`);
+    setStatus(`Die Karte ${pad(number)} gibt es in „${edition.name}“ nicht.`);
     return;
   }
 
@@ -710,7 +711,7 @@ function logPlayStart() {
 // MusicKit setzt die Daten selbst, deshalb kurz danach überschreiben. Klappt nicht auf jedem iOS-Stand.
 function maskNowPlaying() {
   if (!("mediaSession" in navigator) || !state.current || !state.edition) return;
-  const title = "Karte " + cardLabel(state.edition, state.current.card);
+  const title = cardLabel(state.edition, state.current.card);
   const set = () => {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -1005,7 +1006,7 @@ async function resetTrack() {
   const song = state.current;
   const edition = state.edition;
   if (!song || !edition) return;
-  if (!confirm(`Gespeicherte Zuordnung für ${cardLabel(edition, song.card)} entfernen?`)) return;
+  if (!confirm(`Gespeicherte Zuordnung für Karte ${cardLabel(edition, song.card)} entfernen?`)) return;
   try {
     const res = await sendJson("DELETE", appleIdUrl(edition.slug, song.card), null, { askPin: true });
     if (!res.ok) {
