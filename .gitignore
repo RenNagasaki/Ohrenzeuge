@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+*.user
+.localdata/
+*.p8
+.claude/verify-results/

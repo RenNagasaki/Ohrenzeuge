@@ -1,0 +1,32 @@
+namespace Ohrenzeuge.Web.Configuration;
+
+/// <summary>Abschnitt "App" der Konfiguration (siehe docs/SPEC.md, Abschnitt 6).</summary>
+public sealed class AppOptions
+{
+    public const string Section = "App";
+
+    /// <summary>Semikolon-getrennte Origins für den origin-Claim im MusicKit-Token.</summary>
+    public string AllowedOrigins { get; set; } = "";
+
+    /// <summary>Basis-URL, die in die QR-Codes gedruckt wird.</summary>
+    public string PublicBaseUrl { get; set; } = "";
+
+    /// <summary>Ordner mit den Editionsdateien; relativ zum Content-Root.</summary>
+    public string EditionsPath { get; set; } = "data/editions";
+
+    /// <summary>Ordner für veränderliche Daten (overrides.json); relativ zum Content-Root.</summary>
+    public string DataPath { get; set; } = "/data";
+
+    /// <summary>Optional; schützt Schreibzugriffe.</summary>
+    public string? AdminPin { get; set; }
+
+    /// <summary>Apple-Music-Land.</summary>
+    public string Storefront { get; set; } = "de";
+
+    public IReadOnlyList<string> GetAllowedOrigins() =>
+        AllowedOrigins
+            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(o => o.TrimEnd('/'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+}

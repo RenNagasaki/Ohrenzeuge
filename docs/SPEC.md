@@ -1,0 +1,329 @@
+# Ohrenzeuge – Spezifikation
+
+Diese Datei beschreibt vollständig, was gebaut werden soll. Sie ist die verbindliche Grundlage für die Umsetzung. Wo etwas unklar ist oder sich als technisch unmöglich herausstellt: nachfragen, statt eigenmächtig den Umfang zu ändern.
+
+## 1. Worum es geht
+
+**Ohrenzeuge** ist ein eigenes Musik-Ratespiel: Song hören, Jahr raten, Zeitleiste bauen.
+
+Spielprinzip: Auf jeder gedruckten Karte ist vorne nur ein QR-Code. Ein Spieler scannt die Karte mit der App, die App spielt den Song über **Apple Music** ab, **ohne** anzuzeigen, welcher Song läuft. Die Mitspieler raten, aus welchem Jahr der Song ist, und ordnen die Karte auf ihrer Zeitleiste ein. Ein Tipp auf „Auflösen" zeigt Jahr, Titel, Interpret und Details samt Cover von Apple Music an. Die Rückseite der gedruckten Karte zeigt dieselben Infos.
+
+Die Songs sind in **Editionen** organisiert (Abschnitt 4). Die erste Edition ist **„Kino & Serie"** mit Soundtracks, Titelmelodien und Cartoon-Intros. Später kommen weitere dazu, zum Beispiel Weihnachten, Anime oder K-Pop. Eine neue Edition hinzuzufügen darf **keine Codeänderung** erfordern, nur eine neue Datei.
+
+Hauptzielgerät ist das **iPhone** (als installierte PWA). Zusätzlich soll die App im **Desktop-Browser auf Windows** laufen.
+
+## 2. Rahmenbedingungen und feste Entscheidungen
+
+Diese Punkte sind entschieden und sollen nicht neu diskutiert werden.
+
+- **Name:** Ohrenzeuge. Überall verwenden: App-Titel, Manifest, Karten-PDF, Projektnamen (`Ohrenzeuge.Web` usw.). Im Prototyp steht noch „HittingStar". Das ist überall zu ersetzen, auch bei `localStorage`-Schlüsseln (Präfix `oz-`).
+- **Wiedergabe ausschließlich über MusicKit JS v3** (`https://js-cdn.music.apple.com/musickit/v3/musickit.js`). Der Nutzer hat ein Apple-Music-Abo und ein Apple-Developer-Konto (bezahlte Mitgliedschaft) für den MusicKit-Schlüssel.
+- **Kein Spotify, kein YouTube.**
+- **Ohne Anmeldung bei Apple Music** spielt MusicKit nur 30-Sekunden-Vorschauen. Die App muss das erkennen, dem Nutzer anzeigen und trotzdem funktionieren.
+- **Windows-PC:** Die installierte Apple-Music-App für Windows lässt sich aus einer Web-App heraus **nicht** steuern. Auf dem PC läuft die Wiedergabe deshalb ebenfalls über MusicKit JS im Browser (Edge oder Chrome). Bitte keine Versuche, die Windows-App fernzusteuern.
+- **Backend: ASP.NET Core (C#)**, Minimal API. Der Nutzer programmiert hauptsächlich in C#. Ziel-Framework: aktuelle .NET-LTS-Version. Vorher mit `dotnet --list-sdks` prüfen, welche SDKs installiert sind, und den Nutzer informieren, falls ein SDK fehlt.
+- **Frontend: Vanilla HTML, CSS und JavaScript ohne Build-Schritt**, ausgeliefert als statische Dateien aus `wwwroot` des Backends. Kein React, kein Bundler. Bibliotheken nur per `<script>` mit fest gepinnter Version.
+- **Sprache:** Oberfläche komplett auf Deutsch. Code, Bezeichner und Commit-Nachrichten auf Englisch. Kommentare dürfen deutsch sein.
+- **Betrieb:** Docker-Container auf einem eigenen Server **hinter Cloudflare**. Cloudflare terminiert TLS, der Container spricht nur HTTP.
+- **Lokal testbar ohne Docker und ohne Cloudflare** per `dotnet run`.
+
+## 3. Ausgangsmaterial im Repository
+
+- `data/editions/kino-serie.json`: die erste Edition mit 1.028 Karten. Maßgebliche Datenquelle.
+- `data/Film_Serien_Soundtracks.xlsx`: dieselben Daten als Excel, nur zur Information für den Menschen. Die App liest die Excel nicht.
+- `reference/prototype/`: ein funktionierender Frontend-Prototyp (HTML, CSS, JS, Service Worker, Manifest, Icons). Er enthält bereits Spiellogik, MusicKit-Anbindung, QR-Scanner, Trefferbewertung und das visuelle Design. **Als Grundlage übernehmen und weiterentwickeln, nicht von Null neu bauen.** Der Prototyp kennt noch keine Editionen, lädt eine flache `songs.json` und hat den Developer-Token statisch in `config.js`. Beides wird ersetzt (Abschnitte 4 und 7).
+- `reference/MusicKitToken.Program.cs`: funktionierende Logik zum Signieren des Developer-Tokens (ES256-JWT). Für den Token-Dienst im Backend wiederverwenden.
+
+## 4. Editionen
+
+### 4.1 Dateiformat
+
+Jede Edition ist eine JSON-Datei in `data/editions/`. Das Backend lädt beim Start alle `*.json` aus diesem Ordner.
+
+```json
+{
+  "slug": "kino-serie",
+  "code": "KS",
+  "name": "Kino & Serie",
+  "description": "Soundtracks, Titelmelodien und Cartoon-Intros aus Filmen und Serien von 1960 bis heute.",
+  "color": "#E8B04A",
+  "cards": [
+    {
+      "card": 1,
+      "title": "End Title",
+      "artist": "Thomas Newman",
+      "work": "Die Verurteilten",
+      "type": "Film",
+      "workYear": 1994,
+      "year": 1994,
+      "cast": false,
+      "appleId": null
+    }
+  ]
+}
+```
+
+Edition:
+
+- `slug`: technischer Name, nur Kleinbuchstaben, Ziffern und Bindestriche. Wird in URLs verwendet.
+- `code`: Kürzel aus 2 bis 3 Großbuchstaben. Steht vor der Kartennummer, zum Beispiel `KS-0042`.
+- `name`, `description`: Anzeige in der App.
+- `color`: Akzentfarbe der Edition für App und gedruckte Karten.
+
+Karte:
+
+- `card`: Kartennummer, **eindeutig innerhalb der Edition**, angezeigt vierstellig mit führenden Nullen und Kürzel (`KS-0042`).
+- `year`: Das Jahr, das im Spiel zählt (Erscheinungsjahr des Songs). Immer dieses Jahr als „richtige" Antwort anzeigen, nicht das Veröffentlichungsdatum von Apple Music. Apple liefert bei Soundtrack-Alben und Remastern oft spätere Jahre.
+- `work`, `type`, `workYear`: **optional.** Bei „Kino & Serie" stehen hier Film oder Serie, Typ und Erscheinungsjahr. Andere Editionen können sie weglassen (Weihnachten oder K-Pop haben kein Werk). Die Oberfläche blendet fehlende Felder einfach aus.
+- `cast: true`: Interpret ist ein Ensemble oder eine Synchronfassung („Deutscher Film-Cast"). Die Suche läuft dann über Songtitel und Werktitel statt über den Interpreten.
+- `appleId`: optional fest hinterlegte Apple-Music-Song-ID. Ist sie leer, sucht die App selbst (Abschnitt 8.2).
+
+### 4.2 Validierung beim Start
+
+Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe. Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
+
+### 4.3 Neue Edition hinzufügen
+
+In `docs/EDITIONEN.md` beschreiben: Datei nach obigem Schema anlegen, in `data/editions/` legen, Container neu starten (bzw. Volume-Mount, siehe Abschnitt 10). Kein Code, kein Neubau nötig.
+
+## 5. Architektur
+
+```
+Browser / iPhone-PWA ──HTTPS──> Cloudflare ──HTTP──> Docker-Container (ASP.NET Core, Port 8080)
+                                                     ├─ wwwroot/        statisches Frontend (PWA)
+                                                     ├─ /api/...        kleine JSON-API
+                                                     ├─ editions/       Editionsdateien (im Image oder gemountet)
+                                                     └─ /data (Volume)  overrides.json
+Browser ──direkt──> Apple (MusicKit JS, Apple Music API, Audio-Streams)
+```
+
+Das Backend hat nur wenige Aufgaben:
+
+1. Frontend ausliefern.
+2. Den MusicKit-Developer-Token serverseitig erzeugen, damit der private Schlüssel nie im Frontend oder im Repository liegt.
+3. Editionen und Karten ausliefern, zusammengeführt mit den gespeicherten Song-Zuordnungen.
+4. Song-Zuordnungen speichern (Edition + Karte → Apple-ID), damit iPhone und PC dieselben Treffer und Korrekturen nutzen.
+5. Das druckfertige Karten-PDF erzeugen.
+
+Alle Aufrufe an Apple (Suche, Song-Details, Wiedergabe) macht der Browser direkt über MusicKit JS. Das Backend spricht nicht mit Apple, außer um den Token zu signieren (das passiert lokal ohne Netzwerk).
+
+### Vorgeschlagene Ordnerstruktur
+
+```
+Ohrenzeuge.sln
+nuget.config                    nur nuget.org (siehe Abschnitt 14)
+src/Ohrenzeuge.Web/             ASP.NET Core Minimal API + wwwroot
+src/Ohrenzeuge.Web/wwwroot/     Frontend (aus reference/prototype übernommen)
+tests/Ohrenzeuge.Tests/         xUnit-Tests
+data/editions/                  eine JSON-Datei pro Edition
+docker/Dockerfile
+docker/docker-compose.yml
+docs/SPEC.md                    diese Datei
+docs/EDITIONEN.md               Anleitung neue Edition (wird erstellt)
+docs/BETRIEB.md                 Anleitung Docker, Cloudflare, Apple-Schlüssel (wird erstellt)
+docs/TESTPLAN.md                manueller Testplan (wird erstellt)
+README.md                       Schnellstart lokal (wird erstellt)
+```
+
+## 6. Konfiguration
+
+Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (ASP.NET-Standard mit `__`). Lokal kommen Geheimnisse in `dotnet user-secrets`, im Container in Umgebungsvariablen bzw. ein gemountetes Secret.
+
+| Schlüssel | Bedeutung | Beispiel |
+|---|---|---|
+| `MusicKit:TeamId` | Apple Team ID | `ABCDE12345` |
+| `MusicKit:KeyId` | ID des MusicKit-Schlüssels | `XYZ987ABCD` |
+| `MusicKit:PrivateKeyPath` | Pfad zur `.p8`-Datei | `/run/secrets/musickit.p8` |
+| `MusicKit:TokenLifetimeDays` | Gültigkeit pro ausgegebenem Token | `7` |
+| `App:AllowedOrigins` | Origins für den `origin`-Claim im Token | `https://ohrenzeuge.example.de;http://localhost:5080` |
+| `App:PublicBaseUrl` | Basis-URL, die in die QR-Codes gedruckt wird | `https://ohrenzeuge.example.de` |
+| `App:EditionsPath` | Ordner mit den Editionsdateien | `data/editions` |
+| `App:DataPath` | Ordner für veränderliche Daten | `/data` |
+| `App:AdminPin` | optional; schützt Schreibzugriffe | `4711` |
+| `App:Storefront` | Apple-Music-Land | `de` |
+
+Fehlt der Schlüssel oder ist er ungültig, startet die App trotzdem. `/api/musickit/token` liefert dann einen verständlichen Fehler, und das Frontend zeigt einen Hinweis statt abzustürzen.
+
+## 7. Backend-API
+
+Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit passendem Statuscode.
+
+| Methode und Pfad | Zweck |
+|---|---|
+| `GET /api/musickit/token` | Liefert `{ token, expiresAt, storefront }`. Der Token wird im Speicher zwischengespeichert und erst neu signiert, wenn er weniger als 24 h gültig ist. Header `Cache-Control: no-store`. |
+| `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, Kartenanzahl. Ohne Karten. |
+| `GET /api/editions/{slug}/cards` | Alle Karten einer Edition, zusammengeführt mit `overrides.json`: Gibt es eine Zuordnung, steht sie in `appleId`, zusätzlich `appleIdSource: "auto" \| "manual"`. |
+| `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. |
+| `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
+| `GET /api/editions/{slug}/cards.pdf?from=&to=` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11). |
+| `GET /healthz` | `200 OK` mit `{ status: "ok", editions: n }`, für Docker-Healthcheck. |
+
+`overrides.json` liegt unter `App:DataPath`, gegliedert nach Edition (`{ "kino-serie": { "42": { "appleId": "...", "source": "manual" } } }`). Schreibzugriffe atomar (in temporäre Datei schreiben, dann umbenennen) und per Lock gegen gleichzeitige Zugriffe schützen. Fehlt die Datei, wird sie angelegt.
+
+**Token-Erzeugung:** ES256-JWT mit Header `{ alg: "ES256", kid: KeyId }` und Payload `{ iss: TeamId, iat, exp, origin: [...] }`. Höchstgültigkeit laut Apple 15.777.000 Sekunden; hier kürzer (Standard 7 Tage), weil der Token ohnehin dynamisch ausgegeben wird. `origin` enthält die Einträge aus `App:AllowedOrigins`. Logik aus `reference/MusicKitToken.Program.cs` übernehmen (`ECDsa.ImportPkcs8PrivateKey`, `SignData` liefert bereits das für JWT nötige IEEE-P1363-Format). Keine externen JWT-Bibliotheken nötig.
+
+## 8. Frontend: Funktionen
+
+Grundlage ist `reference/prototype/`. Was dort schon funktioniert, bleibt erhalten. Folgende Anforderungen gelten:
+
+### 8.1 Spielablauf
+
+1. **Editionen wählen:** Auf dem Startbildschirm alle Editionen mit Name, Farbe und Kartenanzahl. Eine oder mehrere lassen sich aktivieren, die Auswahl wird pro Gerät gespeichert. Ist nur eine Edition vorhanden, wird sie automatisch aktiviert und die Auswahl dezent gehalten.
+2. **Karte laden** per In-App-QR-Scanner, Eingabe einer Kartennummer oder „Zufällige Karte ziehen". Der Zufall zieht aus allen aktivierten Editionen und bevorzugt noch nicht gespielte Karten. Gespielte Karten werden pro Gerät und Edition in `localStorage` gemerkt, mit Möglichkeit zum Zurücksetzen.
+3. **Manuelle Eingabe:** akzeptiert `KS-42`, `KS42` oder nur `42`. Bei reiner Zahl gilt die zuletzt verwendete Edition, bei mehreren aktivierten Editionen fragt die App nach.
+4. Die App zeigt **nur Editionskürzel und Kartennummer** (`KS-0042`) in der Farbe der Edition. Titel, Interpret und Werk dürfen vor dem Auflösen **nirgends im DOM stehen**, auch nicht versteckt, nicht im `<title>` und nicht in `aria`-Attributen.
+5. Im Hintergrund: Apple-ID ermitteln (Reihenfolge: `appleId` aus der API, sonst Katalogsuche), dann `setQueue` ohne Abspielen.
+6. **Abspielen** erst auf Tipp (iOS erlaubt Ton nur nach Nutzeraktion). Knöpfe: Abspielen/Pause, von vorn, Auflösen.
+7. **Auflösen** zeigt groß das `year` aus der Edition, dazu Titel, Interpret, Album, Cover und Veröffentlichungsjahr von Apple Music sowie, falls vorhanden, Werk, Typ und Werkjahr. Die Musik läuft dabei weiter.
+8. **„Falscher Song? Anderen Treffer wählen"** öffnet eine Katalogsuche mit vorbelegtem Suchbegriff. Die Auswahl wird per `PUT … source: "manual"` gespeichert und gilt danach auf allen Geräten.
+9. **Nächste Karte** stoppt die Wiedergabe und setzt die Ansicht zurück.
+
+### 8.2 Automatische Trefferbewertung
+
+Ohne gespeicherte `appleId` sucht die App im Apple-Music-Katalog (`/v1/catalog/{storefront}/search`, `types=songs`). Bewertungslogik wie im Prototyp (`scoreCandidate`):
+
+- Titelähnlichkeit nach Normalisierung (Kleinschreibung, Klammerzusätze und „ - Remastered"-Anhänge entfernen, Diakritika entfernen): exakt 1,0; Anfang gleich 0,9; enthalten 0,8; sonst Jaccard der Wörter. Unter 0,6 verwerfen.
+- Interpretenähnlichkeit, mehrere Interpreten getrennt bei `,`, `&`, `feat.`, `ft.`, `and`, `vs.`. Bei `cast: true` zählt alternativ die Ähnlichkeit von Werktitel und Albumname.
+- Gesamt: normal 0,6 × Titel + 0,4 × Interpret; bei `cast` 0,7 × Titel + 0,3 × Interpret/Album. Plus 0,1, wenn das Apple-Jahr höchstens 1 Jahr vom `year` abweicht. Minus 0,5 für Karaoke-, Tribute-, Cover-, Remix-, Spieluhr- und ähnliche Versionen, sofern das Gesuchte diese Wörter nicht selbst enthält.
+- Mindestens 0,6, sonst „kein Treffer".
+- Suchreihenfolge: „Titel + erster Interpret" (bzw. „Titel + Werk" bei `cast`), danach nur „Titel".
+- Gefundene Treffer per `PUT … source: "auto"` speichern, damit nicht jedes Gerät neu sucht.
+- Die Logik muss auch für Editionen ohne `work` funktionieren (dann gibt es bei `cast` keinen Werktitel-Abgleich).
+
+Die Bewertungslogik zusätzlich in C# implementieren und mit Unit-Tests absichern (Abschnitt 13), damit beide Seiten gleich bewerten. Alternativ nur in JS mit einem kleinen JS-Testlauf, falls das sinnvoller erscheint. Entscheidung begründen.
+
+### 8.3 Spoiler-Schutz
+
+- Media Session: nach jedem Wechsel des Wiedergabestatus `navigator.mediaSession.metadata` auf „Karte KS-0042 / Ohrenzeuge" setzen, damit Sperrbildschirm und Kontrollzentrum möglichst nicht den Songtitel zeigen. MusicKit überschreibt das teilweise. Best-effort, kein Muss.
+- Keine MusicKit-Web-Components verwenden, die Titel oder Cover anzeigen.
+- QR-Codes enthalten nur `{PublicBaseUrl}/c/{slug}/{card}` (Abschnitt 11), also keinen Songnamen.
+
+### 8.4 QR-Scanner und Kartenlinks
+
+- In-App-Scanner über `getUserMedia` (Rückkamera) und **jsQR** (gepinnte Version, wie im Prototyp).
+- QR-Inhalt `…/c/{slug}/{card}`: Edition und Nummer daraus lesen. Unbekannte Edition → klare Meldung.
+- Route **`/c/{slug}/{card}`**: lädt die App direkt mit dieser Karte. Damit funktioniert auch das Scannen mit der normalen iPhone-Kamera (öffnet dann Safari statt der PWA, was als Ausweg genügt). Das Backend liefert für `/c/*` die `index.html` aus.
+- Am PC funktioniert der Scanner mit Webcam. Die Nummerneingabe ist dort der Normalfall.
+
+### 8.5 Anmeldung bei Apple Music
+
+- Knopf „Apple Music verbinden" ruft `music.authorize()` auf. Zustand sichtbar anzeigen (verbunden / nur Vorschau).
+- **Bekanntes Risiko:** In einer installierten iOS-PWA (Standalone-Modus) kann das Anmelde-Popup von Apple fehlschlagen. Das ist früh zu testen (Meilenstein 2). Falls es nicht funktioniert: Ursache beschreiben und Alternativen vorschlagen, zum Beispiel einmalige Anmeldung in Safari, Anmeldung über einen eigenen Weiterleitungs-Flow oder Nutzung der App in Safari statt als PWA. Nicht still auf Vorschau-Modus ausweichen, ohne es zu melden.
+
+### 8.6 PWA
+
+- `manifest.webmanifest` (Name „Ohrenzeuge"), Icons und Apple-Meta-Tags wie im Prototyp. Neues Icon passend zum Namen (Ohr bzw. Schallwellen kombiniert mit dem Ticket-Motiv), als PNG in 180, 192 und 512 px.
+- Service Worker: App-Dateien network-first mit Cache-Fallback; jsQR und Schriften cache-first; **alle Anfragen an Apple-Domains und `/api/*` nie cachen**. Cache-Version bei jeder Änderung hochzählen.
+- Offline ohne Netz ist keine Anforderung (MusicKit braucht ohnehin Netz). Die App soll offline aber sauber starten und einen klaren Hinweis zeigen.
+
+### 8.7 Desktop (Windows, Edge oder Chrome)
+
+- Responsives Layout: auf breiten Bildschirmen Ticket links, Auflösung rechts nebeneinander. Maximalbreite begrenzen.
+- Tastaturkürzel: Leertaste = Abspielen/Pause, `R` = von vorn, `A` = Auflösen, `N` = nächste/zufällige Karte, Eingabe + Enter = Karte laden, `Esc` = Scanner/Dialog schließen. Kurze Legende einblendbar.
+- Kürzel nicht auslösen, während ein Eingabefeld den Fokus hat.
+
+### 8.8 Design
+
+Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit Gold-Akzent. Das Ticket passt auch für andere Editionen (Eintrittskarte zum Konzert, zur Weihnachtsfeier usw.).
+
+- Grundfarben: `--velvet #3A0F1A`, `--velvet-deep #22070F`, `--ticket #F1E3C8`, `--ink #2B1410`, `--rose #C98A93`.
+- **Akzentfarbe kommt aus der Edition** (`color`, bei „Kino & Serie" `#E8B04A`): Play-Knopf, Jahr bei der Auflösung, Kürzel auf dem Ticket. Bei schlechtem Kontrast zum Hintergrund automatisch aufhellen oder abdunkeln.
+- Schriften: „Big Shoulders Display" für Kartennummer und Jahr, „Atkinson Hyperlegible" für Text (Google Fonts mit Fallbacks).
+- Das Ticket mit der riesigen Kartennummer ist das eine laute Element. Alles andere bleibt ruhig.
+- Einzige Daueranimation: Equalizer-Balken im Ticket-Abriss, nur während Musik läuft. `prefers-reduced-motion` respektieren.
+- Gut bedienbar mit einer Hand und in dunkler Umgebung. Große Touch-Ziele, sichtbarer Tastaturfokus.
+
+## 9. Lokale Entwicklung (ohne Docker, ohne Cloudflare)
+
+- `dotnet run --project src/Ohrenzeuge.Web` startet auf `http://localhost:5080`. `localhost` gilt im Browser als sicherer Kontext; MusicKit, Kamera und Service Worker funktionieren dort am PC.
+- Geheimnisse lokal per `dotnet user-secrets` (TeamId, KeyId, PrivateKeyPath). `App:AllowedOrigins` enthält standardmäßig `http://localhost:5080`.
+- `App:DataPath` lokal standardmäßig `./.localdata` (in `.gitignore`).
+- **Test auf dem iPhone im WLAN ohne Cloudflare:** Das iPhone braucht HTTPS. In `README.md` eine Anleitung mit **mkcert** beschreiben: lokales Zertifikat für die LAN-IP erzeugen, Kestrel zusätzlich auf HTTPS lauschen lassen (nur in Development, per Konfiguration), Root-Zertifikat von mkcert auf dem iPhone installieren und unter Einstellungen > Allgemein > Info > Zertifikatsvertrauenseinstellungen aktivieren. Die LAN-Origin muss dann in `App:AllowedOrigins` stehen.
+- Optional als Alternative erwähnen: `cloudflared tunnel --url http://localhost:5080` (Quick Tunnel, kein Cloudflare-Konto nötig). Das ist nur ein Hinweis, kein Muss.
+
+## 10. Betrieb mit Docker hinter Cloudflare
+
+### Container
+
+- Multi-Stage-`Dockerfile` (SDK-Image zum Bauen, ASP.NET-Runtime-Image zum Ausführen). Läuft als Nicht-Root-Benutzer (Standardbenutzer `app` der .NET-Images). Lauscht auf Port **8080** über HTTP.
+- `HEALTHCHECK` gegen `/healthz`.
+- `docker-compose.yml` mit:
+  - Volume für `/data` (Song-Zuordnungen bleiben bei Updates erhalten),
+  - Bind-Mount für `data/editions` (schreibgeschützt), damit neue Editionen ohne Neubau des Images hinzukommen; die mitgelieferten Editionen liegen zusätzlich im Image als Standard,
+  - der `.p8`-Datei als Docker-Secret oder schreibgeschütztem Bind-Mount nach `/run/secrets/musickit.p8`,
+  - Umgebungsvariablen für alle Werte aus Abschnitt 6,
+  - `restart: unless-stopped`.
+
+### Hinter Cloudflare
+
+- Kein HTTPS-Redirect und kein HSTS im Container. Das übernimmt Cloudflare.
+- `UseForwardedHeaders` für `X-Forwarded-For` und `X-Forwarded-Proto` aktivieren. Bekannte Proxys/Netze so konfigurieren, dass die Header akzeptiert werden. Die echte Client-IP steht zusätzlich in `CF-Connecting-IP` und darf fürs Logging genutzt werden.
+- Cache-Header setzen:
+  - `/api/*`, `sw.js`, `index.html`, `manifest.webmanifest`: `Cache-Control: no-store` bzw. `no-cache`,
+  - versionierte statische Dateien (CSS, JS, Icons): lange Cachezeit ist erlaubt, wenn Dateinamen oder Query-Strings bei Änderungen wechseln. Sonst kurze Cachezeit.
+- `docs/BETRIEB.md` muss beschreiben:
+  - DNS-Eintrag über Cloudflare-Proxy oder Cloudflare Tunnel (beides kurz, der Nutzer entscheidet),
+  - SSL-Modus „Full" bzw. „Full (strict)" je nach Setup,
+  - **Rocket Loader ausschalten** (bricht sonst MusicKit und den Service Worker),
+  - Cache-Regel: `/api/*` und `sw.js` umgehen den Cache,
+  - Erneuern der Apple-Schlüssel (der `.p8`-Schlüssel selbst läuft nicht ab, nur die daraus erzeugten Tokens, und die erneuert das Backend automatisch),
+  - neue Edition auf dem Server hinzufügen.
+
+## 11. Karten-PDF
+
+`GET /api/editions/{slug}/cards.pdf?from=&to=` erzeugt ein druckfertiges A4-PDF mit **QuestPDF** (Community-Lizenz im Code aktivieren) und **QRCoder**.
+
+- Kartengröße konfigurierbar, Standard 60 × 60 mm, 3 × 4 Karten pro A4-Seite, mit dünnen Schnittmarken.
+- Abwechselnd Vorderseiten-Seite und Rückseiten-Seite für **beidseitigen Druck über die lange Kante**. Die Spalten der Rückseiten-Seite sind dafür horizontal gespiegelt, damit Vorder- und Rückseite übereinanderliegen.
+- **Vorderseite:** QR-Code mit `{PublicBaseUrl}/c/{slug}/{card}`, darunter klein `KS-0042` und der Schriftzug „Ohrenzeuge", ein schmaler Rand in der Editionsfarbe. Kein Songname. So erkennt man auf dem Tisch sofort, aus welcher Edition eine Karte stammt.
+- **Rückseite:** Jahr groß, darunter Titel, Interpret und, falls vorhanden, Werk mit Typ. Hintergrundtönung nach Jahrzehnt (dezent, gut lesbar beim Druck auf Weiß), Editionskürzel klein in einer Ecke.
+- Schrift im PDF: dieselben Schriften wie im Frontend einbetten (beide unter SIL Open Font License), sonst ein Standard-Font.
+- Optional eine Seite mit Spielregeln am Anfang.
+- In der App einen Bereich „Karten drucken" mit Editionsauswahl und Nummernbereich, der das PDF öffnet.
+
+## 12. Nicht Teil von Version 1
+
+Nur notieren, nicht bauen: Mehrspieler-Modus mit Punkten oder Zeitleiste in der App, Benutzerkonten, Bearbeiten von Editionen in der Oberfläche, Import aus Excel, Spotify oder YouTube, native App.
+
+Die Editionen Weihnachten, Anime und K-Pop werden später vom Nutzer als Dateien geliefert. Bitte keine eigenen Songlisten dafür erfinden.
+
+## 13. Qualität und Tests
+
+- xUnit-Tests für: Token-Erzeugung (mit einem im Test erzeugten EC-Schlüssel, Signatur prüfen), Laden und Validieren von Editionen (doppelte Slugs, Codes und Kartennummern, fehlende Pflichtfelder, Edition ohne `work`), Zusammenführen von Karten und Zuordnungen, Vorrang `manual` vor `auto`, PIN-Schutz, Trefferbewertung mit konkreten Beispielen aus `kino-serie.json` (u. a. ein Karaoke-Treffer, der verlieren muss, und ein `cast`-Fall).
+- Eine kleine Test-Edition (2 bis 3 Karten, ohne `work`) in den Testdaten, um das Mehr-Editionen-Verhalten zu prüfen.
+- Ein kurzer manueller Testplan in `docs/TESTPLAN.md`: iPhone-PWA installieren, Apple Music verbinden, Edition wählen, Karte scannen, abspielen, auflösen, falschen Treffer korrigieren, Sperrbildschirm prüfen, PC mit Tastaturkürzeln, Container-Neustart behält Zuordnungen, neue Edition per Datei hinzufügen.
+- Keine Geheimnisse ins Repository. `.gitignore` für `*.p8`, `.localdata/`, `bin/`, `obj/`.
+
+## 14. Bekannte Stolperfallen
+
+- **NuGet 401:** Auf dem Rechner des Nutzers ist eine NuGet-Quelle mit Anmeldung eingetragen, die den Restore abbricht. Im Repository-Root eine `nuget.config` mit `<clear />` und nur `https://api.nuget.org/v3/index.json` anlegen.
+- **iOS spielt Ton nur nach Nutzeraktion.** `setQueue` darf vorbereiten, `play()` muss direkt im Tipp-Handler laufen.
+- **Anmelde-Popup in der iOS-PWA** (siehe 8.5).
+- **Token-Origin:** Jede Adresse, unter der die App aufgerufen wird, muss in `App:AllowedOrigins` stehen. Sonst lehnt Apple den Token ab. Die Fehlermeldung im Frontend soll genau darauf hinweisen.
+- **Cloudflare Rocket Loader** und aggressives Caching (siehe 10).
+- **Apple-Jahr ≠ Spiel-Jahr** (siehe 4.1).
+- **Kartennummern sind nur innerhalb einer Edition eindeutig.** Überall, wo Karten gespeichert oder verlinkt werden, gehört die Edition dazu.
+
+## 15. Vorgehen in Meilensteinen
+
+Nach jedem Meilenstein kurz zusammenfassen, was fertig ist, wie man es testet und was offen ist. Dann auf Freigabe warten.
+
+1. **Grundgerüst:** Solution, `nuget.config`, ASP.NET-Projekt, Konfiguration, Laden und Validieren der Editionen, `/healthz`, `/api/editions`, `/api/editions/{slug}/cards`, `/api/musickit/token`, Prototyp nach `wwwroot` übernehmen, auf Ohrenzeuge umbenennen und auf die neuen Endpunkte umstellen. Lokal mit `dotnet run` lauffähig.
+2. **Wiedergabe-Durchstich:** Anmeldung, Karte laden, abspielen, auflösen am PC und auf dem iPhone (Safari und installierte PWA). Ergebnis zur Anmeldung in der PWA berichten.
+3. **Zuordnungen:** `overrides.json`, PUT/DELETE, PIN, Trefferauswahl im Frontend, automatische Treffer speichern.
+4. **Editionen im Frontend:** Editionsauswahl, Kürzel und Farbe, Eingabe mit Kürzel, Zufall über mehrere Editionen, gespielte Karten pro Edition.
+5. **Scanner und Kartenlinks:** `/c/{slug}/{card}`, Scanner-Feinschliff.
+6. **Desktop:** Layout für breite Bildschirme und Tastaturkürzel.
+7. **Karten-PDF** inklusive „Karten drucken" in der App.
+8. **Docker und Cloudflare:** Dockerfile, Compose, Forwarded Headers, Cache-Header, `docs/BETRIEB.md`.
+9. **Tests und Doku:** Unit-Tests, `README.md`, `docs/EDITIONEN.md`, `docs/TESTPLAN.md`.
+
+## 16. Vorbereitung durch den Nutzer (nicht Aufgabe von Claude)
+
+Im Apple-Developer-Portal unter „Certificates, IDs & Profiles":
+
+1. Unter **Identifiers** eine neue **Media ID** anlegen.
+2. Unter **Keys** einen neuen Schlüssel mit **MusicKit** erstellen und mit der Media ID verknüpfen. Die `.p8`-Datei herunterladen (nur einmal möglich) und die **Key ID** notieren.
+3. Die **Team ID** steht unter „Membership".
+
+Die `.p8`-Datei gehört **nicht** ins Repository.
