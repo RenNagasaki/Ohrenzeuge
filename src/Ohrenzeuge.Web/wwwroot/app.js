@@ -9,7 +9,8 @@ const pad = (n) => String(n).padStart(4, "0");
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
   UNAUTHORIZED_ERROR: ORIGIN_HINT,
-  CONTENT_EQUIVALENT: "Das Land deines Apple-Music-Kontos passt nicht zum Land der App (App:Storefront).",
+  CONTENT_EQUIVALENT: () => "Das Land deines Apple-Music-Kontos passt nicht zum Land der App " +
+    `(Konto: ${(state.music && state.music.storefrontCountryCode) || "?"}, App:Storefront: ${state.storefront}).`,
   CONTENT_UNAVAILABLE: "Dieser Song ist bei Apple Music in diesem Land nicht verfügbar.",
   CONTENT_RESTRICTED: "Dieser Song ist durch Einschränkungen (z. B. Bildschirmzeit) gesperrt.",
   SUBSCRIPTION_ERROR: "Für ganze Songs ist ein aktives Apple-Music-Abo nötig.",
@@ -20,7 +21,8 @@ const MK_ERRORS = {
 };
 const errText = (err) => {
   const code = err && (err.errorCode || err.reason);
-  if (code && MK_ERRORS[code]) return `${MK_ERRORS[code]} (${code})`;
+  const text = code && MK_ERRORS[code];
+  if (text) return `${typeof text === "function" ? text() : text} (${code})`;
   return err && err.message ? err.message : String(err);
 };
 
@@ -185,8 +187,13 @@ async function init() {
     state.music.addEventListener("playbackStateDidChange", onPlaybackChange);
     state.music.addEventListener("nowPlayingItemDidChange", maskNowPlaying);
     state.music.addEventListener("playbackTimeDidChange", logPlayStart);
-    state.music.addEventListener("authorizationStatusDidChange", () => { syncAuthorization(); requeueCurrent(); });
+    state.music.addEventListener("authorizationStatusDidChange", async () => {
+      syncAuthorization();
+      await checkUserStorefront();
+      requeueCurrent();
+    });
     syncAuthorization();
+    checkUserStorefront();
   } catch (err) {
     // Häufigste Ursache: Die aufgerufene Adresse fehlt im origin-Claim des Tokens.
     notice(`Apple Music konnte nicht gestartet werden: ${errText(err)}. ${ORIGIN_HINT}`);
@@ -450,12 +457,38 @@ function randomCard() {
 
 /* ---------- Wiedergabe ---------- */
 
+// MusicKit hält das Land des Kontos für "us", solange es das echte noch nicht von Apple geholt hat; dann
+// wirft setQueue CONTENT_EQUIVALENT. Nachladen über die (nicht dokumentierte) StoreKit-Instanz.
+// Liefert true, wenn sich das Land dadurch geändert hat und ein neuer Versuch lohnt.
+async function refreshUserStorefront() {
+  const music = state.music;
+  const storekit = music && music.isAuthorized && music._services && music._services.apiManager &&
+    music._services.apiManager.store && music._services.apiManager.store.storekit;
+  if (!storekit || typeof storekit.requestStorefrontCountryCode !== "function") return false;
+  const before = music.storefrontCountryCode;
+  try { await storekit.requestStorefrontCountryCode(); } catch { return false; }
+  console.info(`Ohrenzeuge: Land des Kontos nachgeladen: ${before} → ${music.storefrontCountryCode}`);
+  syncAuthorization();
+  return music.storefrontCountryCode !== before;
+}
+
+// Passt das Land des Kontos nicht zur App, ist es oft nur noch nicht geladen. Dann gleich nachladen.
+async function checkUserStorefront() {
+  const music = state.music;
+  if (music && music.isAuthorized && music.storefrontCountryCode !== state.storefront) await refreshUserStorefront();
+}
+
 // Einreihen ohne Abspielen und den Song gleich vollständig vorbereiten (Stream-Adresse, DRM-Schlüssel, Puffer).
 // Sonst holt MusicKit das alles erst beim Tipp auf Abspielen, und der Start dauert Sekunden.
 // prepareToPlay ist nicht dokumentiert; MusicKit bereitet damit selbst den jeweils nächsten Titel vor.
 // Best-effort: Fehlt die Funktion oder scheitert sie, startet die Wiedergabe eben wie bisher erst beim Tipp.
 async function queueSong(id) {
-  await state.music.setQueue({ song: id, startPlaying: false });
+  try {
+    await state.music.setQueue({ song: id, startPlaying: false });
+  } catch (err) {
+    if (!err || err.reason !== "CONTENT_EQUIVALENT" || !(await refreshUserStorefront())) throw err;
+    await state.music.setQueue({ song: id, startPlaying: false });
+  }
   const music = state.music;
   const playback = music._services && music._services.mediaItemPlayback;
   const item = music.queue && music.queue.items[0];
