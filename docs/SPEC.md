@@ -18,7 +18,7 @@ Diese Punkte sind entschieden und sollen nicht neu diskutiert werden.
 
 - **Name:** Ohrenzeuge. Überall verwenden: App-Titel, Manifest, Karten-PDF, Projektnamen (`Ohrenzeuge.Web` usw.). Im Prototyp steht noch „HittingStar". Das ist überall zu ersetzen, auch bei `localStorage`-Schlüsseln (Präfix `oz-`).
 - **Wiedergabe ausschließlich über MusicKit JS v3** (`https://js-cdn.music.apple.com/musickit/v3/musickit.js`). Der Nutzer hat ein Apple-Music-Abo und ein Apple-Developer-Konto (bezahlte Mitgliedschaft) für den MusicKit-Schlüssel.
-- **Kein Spotify, kein YouTube.**
+- **Kein Spotify, kein YouTube** (entschieden am 14.10.2026, auch für den Multiplayer). Spotify verbietet Spiele und Quizspiele in seiner Developer Policy, spielt im Browser nur mit Premium, liefert für neue Apps keine 30-Sekunden-Vorschauen mehr und verlangt im Entwicklungsmodus eine Freischaltliste je Nutzer. YouTube verbietet verstecktes Video bzw. reine Tonwiedergabe, der sichtbare Player würde den Song verraten. Apple Music ist die einzige Quelle: Ohne Abo laufen die 30-Sekunden-Vorschauen für jeden, ohne Konto und ohne installierte App.
 - **Ohne Anmeldung bei Apple Music** spielt MusicKit nur 30-Sekunden-Vorschauen. Die App muss das erkennen, dem Nutzer anzeigen und trotzdem funktionieren.
 - **Windows-PC:** Die installierte Apple-Music-App für Windows lässt sich aus einer Web-App heraus **nicht** steuern. Auf dem PC läuft die Wiedergabe deshalb ebenfalls über MusicKit JS im Browser (Edge oder Chrome). Bitte keine Versuche, die Windows-App fernzusteuern.
 - **Backend: ASP.NET Core (C#)**, Minimal API. Der Nutzer programmiert hauptsächlich in C#. Ziel-Framework: aktuelle .NET-LTS-Version. Vorher mit `dotnet --list-sdks` prüfen, welche SDKs installiert sind, und den Nutzer informieren, falls ein SDK fehlt.
@@ -283,7 +283,9 @@ Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit 
 
 ## 12. Nicht Teil von Version 1
 
-Nur notieren, nicht bauen: Mehrspieler-Modus mit Punkten oder Zeitleiste in der App, Benutzerkonten, Bearbeiten von Editionen in der Oberfläche, Import aus Excel, Spotify oder YouTube, native App.
+Nur notieren, nicht bauen: Benutzerkonten, Bearbeiten von Editionen in der Oberfläche, Import aus Excel, native App. Spotify und YouTube sind endgültig verworfen (Abschnitt 2).
+
+Der **Online-Multiplayer** ist ebenfalls nicht Teil von Version 1, kommt aber als Meilenstein 10 danach (Abschnitt 17).
 
 Die Editionen Weihnachten, Anime und K-Pop werden später vom Nutzer als Dateien geliefert. Bitte keine eigenen Songlisten dafür erfinden.
 
@@ -318,6 +320,10 @@ Nach jedem Meilenstein kurz zusammenfassen, was fertig ist, wie man es testet un
 8. **Docker und Cloudflare:** Dockerfile, Compose, Forwarded Headers, Cache-Header, `docs/BETRIEB.md`.
 9. **Tests und Doku:** Unit-Tests, `README.md`, `docs/EDITIONEN.md`, `docs/TESTPLAN.md`.
 
+Damit ist Version 1 (die App für gedruckte Karten) fertig. Erst danach:
+
+10. **Online-Multiplayer** nach Abschnitt 17. Vor Beginn die offenen Punkte dort mit dem Nutzer klären und den Meilenstein in kleinere Schritte teilen.
+
 ## 16. Vorbereitung durch den Nutzer (nicht Aufgabe von Claude)
 
 Im Apple-Developer-Portal unter „Certificates, IDs & Profiles":
@@ -327,3 +333,52 @@ Im Apple-Developer-Portal unter „Certificates, IDs & Profiles":
 3. Die **Team ID** steht unter „Membership".
 
 Die `.p8`-Datei gehört **nicht** ins Repository.
+
+## 17. Ausblick: Online-Multiplayer (Meilenstein 10, nach Version 1)
+
+Planungsstand, kein Auftrag für Version 1. Vor der Umsetzung mit dem Nutzer verfeinern.
+
+### 17.1 Ziel
+
+Mehrere Spieler an verschiedenen Orten spielen eine Runde Ohrenzeuge gemeinsam, jeder an seinem eigenen Gerät (iPhone, Android, PC). Gedruckte Karten sind dafür nicht nötig. Der bisherige Modus mit gedruckten Karten bleibt unverändert.
+
+### 17.2 Ton
+
+- Jedes Gerät spielt selbst über MusicKit JS. **Spieler mit Apple-Music-Abo** hören den ganzen Song, **alle anderen die 30-Sekunden-Vorschau** (kein Konto, keine App nötig). Das Gerät zeigt an, was es spielt.
+- Der Server schickt nur das Startsignal, keine Audiodaten und keine Weiterleitung von Streams.
+- Genaue Gleichzeitigkeit ist nicht nötig, weil jeder für sich hört. Ein grober Start (Signal mit Serverzeit) genügt.
+- Vorschauen sind ein Ausschnitt aus der Songmitte. Das ist im Spiel in Ordnung.
+
+### 17.3 Raum und Teilnahme
+
+- Ein Spieler eröffnet einen **Raum** und wird Spielleiter. Er wählt die Editionen und das Ziel (Standard: 10 Karten in der Zeitleiste).
+- Beitritt über einen kurzen **Raumcode**, einen Link `{PublicBaseUrl}/r/{code}` oder einen QR-Code. Nur ein Anzeigename, keine Benutzerkonten.
+- 2 bis 8 Spieler. Wer die Verbindung verliert, kommt über einen im Gerät gespeicherten Wiederbeitritts-Schlüssel auf seinen Platz zurück.
+- Räume leben nur im Speicher des Servers und verschwinden nach Spielende, nach längerer Inaktivität oder beim Neustart des Containers.
+
+### 17.4 Spielablauf
+
+1. Jeder Spieler bekommt eine aufgedeckte Startkarte (Jahr sichtbar) als Beginn seiner Zeitleiste.
+2. Reihum ist ein Spieler **am Zug**. Der Server zieht eine Karte aus den gewählten Editionen (gespielte Karten nicht doppelt). Alle hören den Song.
+3. Der Spieler am Zug legt die verdeckte Karte in seiner Zeitleiste an die Stelle, an der er das Jahr vermutet.
+4. Die anderen können innerhalb einer kurzen Frist **anzweifeln** (kostet einen Chip, Startbestand z. B. 2) und selbst eine Stelle in der Zeitleiste des Spielers am Zug wählen.
+5. **Auflösen** zeigt allen Jahr, Titel, Interpret und Cover. Richtig gelegt → Karte bleibt beim Spieler am Zug. Falsch gelegt → sie geht an den ersten Anzweifler mit richtiger Stelle, sonst ist sie weg.
+6. Optional: Wer Titel und Interpret nennt, bekommt einen Chip. Das läuft mündlich; der Spielleiter bestätigt per Tipp.
+7. Wer zuerst die Zielzahl an Karten hat, gewinnt.
+
+Die genauen Regeln (Fristen, Chips, Bonus) sind Einstellungen des Raums und vor der Umsetzung festzulegen.
+
+### 17.5 Technik
+
+- **Echtzeit über SignalR** im bestehenden ASP.NET-Core-Backend, im selben Container. Cloudflare leitet WebSockets durch.
+- Der Server hält den Spielstand und entscheidet über richtig und falsch. Die Geräte zeigen nur an.
+- **Spoiler-Schutz:** Titel, Interpret und Jahr gehen erst beim Auflösen an die Geräte. Vorher bekommen sie nur die Apple-ID zum Abspielen. Wer schummeln will, kann die ID nachschlagen; für private Runden ist das hinnehmbar.
+- Die Song-Zuordnungen (`overrides.json`) und die Trefferbewertung werden wiederverwendet. Karten ohne Apple-ID werden vor dem Ziehen aufgelöst oder übersprungen.
+
+### 17.6 Offene Punkte (vor Meilenstein 10 klären)
+
+- Genaue Regeln und Standardwerte (17.4).
+- Ob es auch einen Modus „alle in einem Raum, ein Gerät spielt den Ton“ geben soll.
+- Ob der Spielleiter Spieler entfernen und Runden abbrechen kann.
+- Missbrauchsschutz für öffentlich erreichbare Räume (Rate-Limit, Raumcode-Länge).
+- Anzeige auf dem PC als gemeinsamer Bildschirm (Tisch-Ansicht) zusätzlich zur Handy-Ansicht.

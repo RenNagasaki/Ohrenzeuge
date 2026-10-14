@@ -5,7 +5,24 @@
 const APP_NAME = "Ohrenzeuge";
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(4, "0");
-const errText = (err) => (err && err.message ? err.message : String(err));
+// MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
+const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
+const MK_ERRORS = {
+  UNAUTHORIZED_ERROR: ORIGIN_HINT,
+  CONTENT_EQUIVALENT: "Das Land deines Apple-Music-Kontos passt nicht zum Land der App (App:Storefront).",
+  CONTENT_UNAVAILABLE: "Dieser Song ist bei Apple Music in diesem Land nicht verfügbar.",
+  CONTENT_RESTRICTED: "Dieser Song ist durch Einschränkungen (z. B. Bildschirmzeit) gesperrt.",
+  SUBSCRIPTION_ERROR: "Für ganze Songs ist ein aktives Apple-Music-Abo nötig.",
+  AUTHORIZATION_ERROR: "Die Anmeldung bei Apple Music ist fehlgeschlagen.",
+  TOKEN_EXPIRED: "Der Apple-Music-Zugang ist abgelaufen. Bitte die Seite neu laden.",
+  USER_INTERACTION_REQUIRED: "Bitte noch einmal auf Abspielen tippen.",
+  UNSUPPORTED_ERROR: "Dieser Browser kann Apple Music nicht abspielen.",
+};
+const errText = (err) => {
+  const code = err && (err.errorCode || err.reason);
+  if (code && MK_ERRORS[code]) return `${MK_ERRORS[code]} (${code})`;
+  return err && err.message ? err.message : String(err);
+};
 
 const el = {
   connect: $("#connectBtn"), notice: $("#notice"),
@@ -28,6 +45,9 @@ const state = {
   current: null,        // aktuelle Karte aus der API
   appleId: null,        // aufgelöste Apple-Music-ID der aktuellen Karte
   loadToken: 0,         // verhindert, dass alte Ladevorgänge neue überschreiben
+  stopping: false,      // eigenes stop() läuft (kein "Song zu Ende")
+  playRequestedAt: 0,   // Zeitpunkt des Tipps auf Abspielen (Messung in der Konsole)
+  hasPlayed: false,     // aktuelle Karte lief seit dem Laden bzw. seit dem letzten Ende
 };
 
 /* ---------- Lokaler Speicher (gespielte Karten, Admin-PIN) ---------- */
@@ -68,8 +88,49 @@ function setStatus(text) { el.cardStatus.textContent = text; }
 
 function updateConnectChip() {
   const ok = state.music && state.music.isAuthorized;
-  el.connect.textContent = ok ? "Apple Music verbunden" : "Apple Music verbinden";
+  el.connect.textContent = ok ? "Apple Music verbunden" : "Nur Vorschau · Verbinden";
   el.connect.classList.toggle("is-ok", !!ok);
+}
+
+const PREVIEW_NOTICE = "Nicht verbunden: Es laufen nur 30-Sekunden-Vorschauen. Für ganze Songs oben auf „Verbinden“ tippen.";
+
+// Ohne Anmeldung kennt MusicKit das Land des Nutzers nicht (Standard "us") und verweigert setQueue für den
+// deutschen Katalog mit CONTENT_EQUIVALENT. Im Vorschau-Modus entfällt diese Prüfung.
+function syncAuthorization() {
+  const music = state.music;
+  if (!music) return;
+  music.previewOnly = !music.isAuthorized;
+  updateConnectChip();
+  if (!music.isAuthorized) {
+    notice(PREVIEW_NOTICE);
+  } else if (music.storefrontCountryCode && music.storefrontCountryCode !== state.storefront) {
+    notice(`Dein Apple-Music-Konto gehört zum Land „${music.storefrontCountryCode}“, die App sucht im Katalog „${state.storefront}“. ` +
+      "Songs können deshalb fehlen. Auf dem Server App:Storefront anpassen.");
+  } else {
+    notice("");
+  }
+}
+
+// Geladene Karte neu einreihen: nach einem Wechsel des Anmeldestatus (richtiger Modus) und nach dem Ende
+// des Songs (sonst steht die Warteschlange hinter dem Titel und der nächste Tipp spielt nichts).
+async function requeueCurrent(statusText) {
+  if (!state.music || !state.appleId || state.music.isPlaying) return;
+  const myLoad = state.loadToken;
+  try {
+    await queueSong(state.appleId);
+    if (myLoad !== state.loadToken) return;
+    setState("ready");
+    setStatus(statusText || readyText());
+    enableControls(true);
+  } catch (err) {
+    setStatus("Fehler beim Laden: " + errText(err));
+  }
+}
+
+function readyText() {
+  return state.music && state.music.previewOnly
+    ? "Bereit (30-Sekunden-Vorschau). Handy umdrehen und abspielen."
+    : "Bereit. Handy umdrehen und abspielen.";
 }
 
 function enableControls(on) {
@@ -123,15 +184,20 @@ async function init() {
     state.music = MK.getInstance();
     state.music.addEventListener("playbackStateDidChange", onPlaybackChange);
     state.music.addEventListener("nowPlayingItemDidChange", maskNowPlaying);
-    state.music.addEventListener("authorizationStatusDidChange", updateConnectChip);
-    updateConnectChip();
-    if (!state.music.isAuthorized) {
-      notice("Nicht verbunden: Es laufen nur 30-Sekunden-Vorschauen. Für ganze Songs oben auf „Apple Music verbinden“ tippen.");
-    }
+    state.music.addEventListener("playbackTimeDidChange", logPlayStart);
+    state.music.addEventListener("authorizationStatusDidChange", () => { syncAuthorization(); requeueCurrent(); });
+    syncAuthorization();
   } catch (err) {
     // Häufigste Ursache: Die aufgerufene Adresse fehlt im origin-Claim des Tokens.
-    notice(`Apple Music konnte nicht gestartet werden: ${errText(err)}. ` +
-      `Prüfen, ob diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins eingetragen ist.`);
+    notice(`Apple Music konnte nicht gestartet werden: ${errText(err)}. ${ORIGIN_HINT}`);
+    return;
+  }
+
+  // configure() klappt auch mit falscher Origin; Apple lehnt erst die Katalogaufrufe ab. Deshalb gleich prüfen.
+  try {
+    await state.music.api.music(`/v1/catalog/${state.storefront}/genres`, { limit: 1 });
+  } catch (err) {
+    notice("Apple Music antwortet nicht wie erwartet: " + errText(err));
   }
 }
 
@@ -241,19 +307,43 @@ function bindEvents() {
   });
 }
 
+const isStandalone = () =>
+  navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+
+// authorize() öffnet Apples Anmeldefenster und muss deshalb direkt im Tipp-Handler starten (kein await davor).
+// Bekanntes Risiko (SPEC 8.5): In der installierten iOS-PWA kommt das Ergebnis oft nicht zurück, das Promise
+// bleibt dann einfach offen. Deshalb nach der Rückkehr in die App nachsehen und es klar melden.
 async function connect() {
   if (!state.music) return;
   if (state.music.isAuthorized) {
     if (confirm("Verbindung zu Apple Music trennen?")) await state.music.unauthorize();
-  } else {
-    try {
-      await state.music.authorize();
-      notice("");
-    } catch {
-      notice("Anmeldung abgebrochen. Ohne Anmeldung laufen nur 30-Sekunden-Vorschauen.");
-    }
+    syncAuthorization();
+    return;
   }
-  updateConnectChip();
+  const pending = state.music.authorize();
+  notice("Anmeldefenster von Apple geöffnet …");
+  let watchdog = 0;
+  const onReturn = () => {
+    if (document.visibilityState !== "visible") return;
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      if (state.music.isAuthorized) return;
+      notice("Die Anmeldung ist nicht in der App angekommen" + (isStandalone() ? " (installierte App)" : "") +
+        ". Es laufen weiter nur 30-Sekunden-Vorschauen. Bitte melde dieses Ergebnis.");
+    }, 4000);
+  };
+  document.addEventListener("visibilitychange", onReturn);
+  try {
+    await pending;
+    syncAuthorization();
+    if (!state.music.isAuthorized) notice("Anmeldung abgebrochen. Ohne Anmeldung laufen nur 30-Sekunden-Vorschauen.");
+  } catch (err) {
+    syncAuthorization();
+    notice(`Anmeldung fehlgeschlagen: ${errText(err)}. Ohne Anmeldung laufen nur 30-Sekunden-Vorschauen.`);
+  } finally {
+    clearTimeout(watchdog);
+    document.removeEventListener("visibilitychange", onReturn);
+  }
 }
 
 /* ---------- Karten laden ---------- */
@@ -284,6 +374,7 @@ async function loadCard(slug, number) {
   clearReveal();
   state.current = null;
   state.appleId = null;
+  state.hasPlayed = false;
   enableControls(false);
 
   if (!edition) {
@@ -329,10 +420,10 @@ async function loadCard(slug, number) {
     }
     state.appleId = id;
 
-    await state.music.setQueue({ song: id, startPlaying: false });
+    await queueSong(id);
     if (myLoad !== state.loadToken) return;
     setState("ready");
-    setStatus("Bereit. Handy umdrehen und abspielen.");
+    setStatus(readyText());
     enableControls(true);
   } catch (err) {
     setState("idle");
@@ -359,12 +450,32 @@ function randomCard() {
 
 /* ---------- Wiedergabe ---------- */
 
+// Einreihen ohne Abspielen und den Song gleich vollständig vorbereiten (Stream-Adresse, DRM-Schlüssel, Puffer).
+// Sonst holt MusicKit das alles erst beim Tipp auf Abspielen, und der Start dauert Sekunden.
+// prepareToPlay ist nicht dokumentiert; MusicKit bereitet damit selbst den jeweils nächsten Titel vor.
+// Best-effort: Fehlt die Funktion oder scheitert sie, startet die Wiedergabe eben wie bisher erst beim Tipp.
+async function queueSong(id) {
+  await state.music.setQueue({ song: id, startPlaying: false });
+  const music = state.music;
+  const playback = music._services && music._services.mediaItemPlayback;
+  const item = music.queue && music.queue.items[0];
+  if (music.previewOnly || !item || item.isPreparedToPlay || !playback || typeof playback.prepareToPlay !== "function") return;
+  const t0 = performance.now();
+  try {
+    await Promise.race([playback.prepareToPlay(item), new Promise((r) => setTimeout(r, 8000))]);
+    console.info(`Ohrenzeuge: Song vorbereitet in ${Math.round(performance.now() - t0)} ms (bereit: ${item.isPreparedToPlay})`);
+  } catch (err) {
+    console.warn("Ohrenzeuge: Vorbereiten fehlgeschlagen, Start dauert länger.", err);
+  }
+}
+
 async function togglePlay() {
   if (!state.music || !state.appleId) return;
   try {
     if (state.music.isPlaying) {
       await state.music.pause();
     } else {
+      state.playRequestedAt = performance.now();
       await state.music.play();
     }
   } catch (err) {
@@ -372,29 +483,52 @@ async function togglePlay() {
   }
 }
 
+// iOS erlaubt Ton nur direkt aus der Nutzeraktion: play() deshalb ohne vorheriges await aufrufen.
 async function restart() {
   if (!state.music || !state.appleId) return;
   try {
-    await state.music.seekToTime(0);
+    const seek = state.music.seekToTime(0);
     if (!state.music.isPlaying) await state.music.play();
-  } catch { /* ignorieren */ }
+    await seek;
+  } catch (err) {
+    setStatus("Wiedergabe nicht möglich: " + errText(err));
+  }
 }
 
 async function stopPlayback() {
   if (!state.music) return;
-  try { await state.music.stop(); } catch { /* nichts geladen */ }
+  state.stopping = true;
+  try { await state.music.stop(); } catch { /* nichts geladen */ } finally { state.stopping = false; }
 }
 
 function onPlaybackChange() {
   if (!state.current) return;
+  const PS = window.MusicKit && MusicKit.PlaybackStates;
+  // Am Ende einer Vorschau meldet MusicKit "stopped", sonst "ended"/"completed". Das eigene stop() beim
+  // Kartenwechsel zählt nicht.
+  const ended = PS && !state.stopping && [PS.completed, PS.ended, PS.stopped].includes(state.music.playbackState);
   if (state.music.isPlaying) {
+    state.hasPlayed = true;
     setState("playing");
-    setStatus("Läuft …");
+    setStatus(state.music.previewOnly ? "Läuft … (30-Sekunden-Vorschau)" : "Läuft …");
+  } else if (ended && state.hasPlayed) {
+    state.hasPlayed = false;
+    setState("ready");
+    requeueCurrent(state.music.previewOnly
+      ? "Vorschau zu Ende. Noch einmal abspielen oder auflösen."
+      : "Zu Ende. Noch einmal abspielen oder auflösen.");
   } else if (document.body.dataset.state === "playing") {
     setState("ready");
     setStatus("Pausiert.");
   }
   maskNowPlaying();
+}
+
+// "isPlaying" kommt sofort; hörbar ist der Song erst, wenn die Abspielzeit läuft. Das messen (Konsole).
+function logPlayStart() {
+  if (!state.playRequestedAt || !(state.music.currentPlaybackTime > 0)) return;
+  console.info(`Ohrenzeuge: Ton nach ${Math.round(performance.now() - state.playRequestedAt)} ms`);
+  state.playRequestedAt = 0;
 }
 
 // Sperrbildschirm und Kontrollzentrum: statt des Songtitels nur die Kartennummer zeigen.

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Ohrenzeuge.Web.Configuration;
 
@@ -44,6 +45,21 @@ public sealed class LocalSettingsTests : IDisposable
         var config = Build("""{ "MusicKit": { "KeyId": "lokal" } }""");
 
         Assert.Equal("aus-env", config["MusicKit:KeyId"]);
+    }
+
+    // Regression: WebApplicationBuilder hat vorn schon DOTNET_-/ASPNETCORE_-Quellen. Die lokale Datei
+    // muss trotzdem nach appsettings.json landen, sonst überschreiben dessen leere Werte sie.
+    [Fact]
+    public void LocalFile_OverridesAppSettings_InRealWebApplicationBuilder()
+    {
+        File.WriteAllText(Path.Combine(_dir, "appsettings.json"), """{ "MusicKit": { "TeamId": "" } }""");
+        File.WriteAllText(Path.Combine(_dir, LocalSettings.FileName), """{ "MusicKit": { "TeamId": "lokal" } }""");
+
+        var builder = WebApplication.CreateBuilder(
+            new WebApplicationOptions { ContentRootPath = _dir });
+        builder.Configuration.AddLocalSettings();
+
+        Assert.Equal("lokal", builder.Configuration["MusicKit:TeamId"]);
     }
 
     [Fact]
