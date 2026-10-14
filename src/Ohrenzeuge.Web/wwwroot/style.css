@@ -235,6 +235,21 @@ label.edition-toggle { cursor: pointer; }
 .editions.is-single .edition { background: none; padding: 0; }
 .editions.is-single .edition-toggle { min-height: 0; }
 
+/* Karten drucken */
+.print-form { display: flex; flex-direction: column; gap: 14px; }
+.print-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--rose); }
+.print-field select, .print-field input {
+  border-radius: 12px; border: 1.5px solid rgba(241,227,200,.3);
+  background: rgba(0,0,0,.25); color: var(--ticket); padding: 12px 14px; font: inherit; font-size: 17px; width: 100%; min-width: 0;
+}
+.print-field select option { background: var(--velvet-deep); }
+.print-range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.print-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.print-check input { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--gold); }
+.print-open { text-align: center; text-decoration: none; }
+.print-open[aria-disabled="true"] { opacity: .35; pointer-events: none; }
+#printInfo.is-warn { color: var(--ticket); font-weight: 700; }
+
 /* Rückfrage: aus welcher Edition? */
 .ask-list { display: flex; flex-direction: column; gap: 10px; }
 .ask-option { display: flex; align-items: center; gap: 12px; text-align: left; }

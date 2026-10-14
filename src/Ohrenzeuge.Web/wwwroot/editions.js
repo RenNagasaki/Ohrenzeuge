@@ -132,7 +132,37 @@
     return rgbToHex([target, target, target]);
   }
 
-  const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast };
+  /* ---------- Karten drucken (SPEC 11) ---------- */
+
+  // Nummernbereich für das Karten-PDF. Leere Felder = ab der ersten bzw. bis zur letzten Karte der Edition.
+  //   cards: Map|Set|Array mit den Kartennummern der Edition
+  // Liefert { from, to, count } (from/to null = nicht eingeschränkt) oder { error } mit deutschem Text.
+  function printSelection(cards, fromText, toText) {
+    const parse = (text) => {
+      const t = String(text == null ? "" : text).trim();
+      if (t === "") return { value: null };
+      return /^\d{1,5}$/.test(t) ? { value: parseInt(t, 10) } : { error: true };
+    };
+    const from = parse(fromText), to = parse(toText);
+    if (from.error || to.error) return { error: "Bitte nur Kartennummern eintragen." };
+    if (from.value != null && to.value != null && from.value > to.value) return { error: "„Von“ ist größer als „bis“." };
+    const numbers = [...(cards instanceof Map ? cards.keys() : cards)];
+    const count = numbers.filter((n) => (from.value == null || n >= from.value) && (to.value == null || n <= to.value)).length;
+    if (count === 0) return { error: "In diesem Bereich gibt es keine Karten." };
+    return { from: from.value, to: to.value, count };
+  }
+
+  // Adresse des PDFs (relativ zur Wurzel, wie die übrigen API-Aufrufe).
+  function printUrl(slug, selection, rules) {
+    const query = new URLSearchParams();
+    if (selection.from != null) query.set("from", selection.from);
+    if (selection.to != null) query.set("to", selection.to);
+    if (rules) query.set("rules", "1");
+    const qs = query.toString();
+    return `api/editions/${encodeURIComponent(slug)}/cards.pdf${qs ? "?" + qs : ""}`;
+  }
+
+  const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast, printSelection, printUrl };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzEditions = api;
 })(this);

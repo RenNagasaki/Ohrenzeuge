@@ -2,6 +2,7 @@ using Ohrenzeuge.Web.Configuration;
 using Ohrenzeuge.Web.Editions;
 using Ohrenzeuge.Web.MusicKit;
 using Ohrenzeuge.Web.Overrides;
+using Ohrenzeuge.Web.Print;
 using Ohrenzeuge.Web.WorkImages;
 using Microsoft.Extensions.FileProviders;
 
@@ -14,6 +15,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IEditionCatalog, EditionCatalog>();
 builder.Services.AddSingleton<IMusicKitTokenService, MusicKitTokenService>();
 builder.Services.AddSingleton<IOverrideStore, JsonFileOverrideStore>();
+builder.Services.AddSingleton<ICardPdfRenderer, CardPdfRenderer>();
 
 // Titelbilder der Werke: Suche auf Wikipedia im Hintergrund, Ablage unter App:DataPath/work-images.
 builder.Services.AddSingleton<IWorkImageStore, FileWorkImageStore>();
@@ -58,6 +60,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok", editions = catalog.Editions.Count }));
 app.MapEditionEndpoints();
 app.MapOverrideEndpoints();
+app.MapPrintEndpoints();
 app.MapMusicKitEndpoints();
 
 // Kartenlinks aus den QR-Codes (SPEC 8.4): /c/{slug}/{card} öffnet die App, die Karte liest das Frontend aus

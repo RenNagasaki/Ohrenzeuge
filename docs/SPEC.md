@@ -155,6 +155,7 @@ Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (
 | `App:AdminPin` | optional; schützt Schreibzugriffe | `4711` |
 | `App:Storefront` | Apple-Music-Land | `de` |
 | `App:WorkImageLookup` | Titelbilder beim Start auf Wikipedia suchen (Abschnitt 4.4) | `true` |
+| `App:CardSizeMm` | Kantenlänge der gedruckten Karten in mm (Abschnitt 11) | `60` |
 
 Fehlt der Schlüssel oder ist er ungültig, startet die App trotzdem. `/api/musickit/token` liefert dann einen verständlichen Fehler, und das Frontend zeigt einen Hinweis statt abzustürzen.
 
@@ -169,7 +170,7 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | `GET /api/editions/{slug}/cards` | Alle Karten einer Edition, zusammengeführt mit `overrides.json`: Gibt es eine Zuordnung, steht sie in `appleId`, zusätzlich `appleIdSource: "auto" \| "manual"`. |
 | `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. |
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
-| `GET /api/editions/{slug}/cards.pdf?from=&to=` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11). |
+| `GET /api/editions/{slug}/cards.pdf?from=&to=&rules=1` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11), `inline` ausgeliefert. |
 | `GET /work-images/{datei}` | Abgelegte Titelbilder (Abschnitt 4.4). In `/cards` steht die Adresse samt Version (`?v=…`) in `workImage`, solange kein Bild da ist `null`. |
 | `GET /healthz` | `200 OK` mit `{ status: "ok", editions: n }`, für Docker-Healthcheck. |
 
@@ -287,15 +288,16 @@ Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit 
 
 ## 11. Karten-PDF
 
-`GET /api/editions/{slug}/cards.pdf?from=&to=` erzeugt ein druckfertiges A4-PDF mit **QuestPDF** (Community-Lizenz im Code aktivieren) und **QRCoder**.
+`GET /api/editions/{slug}/cards.pdf?from=&to=&rules=1` erzeugt ein druckfertiges A4-PDF mit **QuestPDF** (Community-Lizenz im Code aktivieren) und **QRCoder**. `from`/`to` begrenzen die Kartennummern (beide optional, Lücken in der Nummerierung sind egal), `rules=1` stellt die Spielregeln voran.
 
-- Kartengröße konfigurierbar, Standard 60 × 60 mm, 3 × 4 Karten pro A4-Seite, mit dünnen Schnittmarken.
-- Abwechselnd Vorderseiten-Seite und Rückseiten-Seite für **beidseitigen Druck über die lange Kante**. Die Spalten der Rückseiten-Seite sind dafür horizontal gespiegelt, damit Vorder- und Rückseite übereinanderliegen.
-- **Vorderseite:** QR-Code mit `{PublicBaseUrl}/c/{slug}/{card}`, darunter klein `KS-0042` und der Schriftzug „Ohrenzeuge", ein schmaler Rand in der Editionsfarbe. Kein Songname. So erkennt man auf dem Tisch sofort, aus welcher Edition eine Karte stammt.
-- **Rückseite:** Jahr groß, darunter Titel, Interpret und, falls vorhanden, Werk mit Typ. Hintergrundtönung nach Jahrzehnt (dezent, gut lesbar beim Druck auf Weiß), Editionskürzel klein in einer Ecke.
-- Schrift im PDF: dieselben Schriften wie im Frontend einbetten (beide unter SIL Open Font License), sonst ein Standard-Font.
-- Optional eine Seite mit Spielregeln am Anfang.
-- In der App einen Bereich „Karten drucken" mit Editionsauswahl und Nummernbereich, der das PDF öffnet.
+- Kartengröße konfigurierbar (`App:CardSizeMm`), Standard 60 × 60 mm, 3 × 4 Karten pro A4-Seite, mit dünnen Schnittmarken. Kleinere Karten ergeben automatisch mehr pro Seite (8 mm Mindestrand).
+- Abwechselnd Vorderseiten-Seite und Rückseiten-Seite für **beidseitigen Druck über die lange Kante**. Die Spalten der Rückseiten-Seite sind dafür horizontal gespiegelt, damit Vorder- und Rückseite übereinanderliegen; das Raster steht dazu horizontal mittig.
+- **Vorderseite:** QR-Code mit `{PublicBaseUrl}/c/{slug}/{card}`, darunter wie auf dem Ticket der App klein der Editionsname und groß die Nummer (`0042`), beides in der Editionsfarbe (für weißes Papier auf lesbaren Kontrast abgedunkelt), darunter klein der Schriftzug „Ohrenzeuge", ein schmaler Rand in der Editionsfarbe. Kein Songname, kein Kürzel (entschieden am 15.10.2026, wie in der App). So erkennt man auf dem Tisch sofort, aus welcher Edition eine Karte stammt.
+- **Rückseite:** Jahr groß, darunter Titel, Interpret und, falls vorhanden, Werk mit Typ und Werkjahr. Hintergrundtönung nach Jahrzehnt (dezent, gut lesbar beim Druck auf Weiß), Editionskürzel und Nummer (`KS 0042`) klein in einer Ecke, damit sich lose Karten zuordnen lassen.
+- Schrift im PDF: dieselben Schriften wie im Frontend, als TTF im Projekt eingebettet (beide unter SIL Open Font License, Lizenztexte daneben). Keine Systemschriften; Zeichen, die die Schriften nicht kennen, erscheinen als Ersatzzeichen statt eines Fehlers.
+- Optional eine Seite mit Spielregeln am Anfang, gefolgt von einer leeren Rückseite.
+- Ist `App:PublicBaseUrl` leer, gilt die Adresse, unter der das PDF abgerufen wird.
+- In der App einen Bereich „Karten drucken" (unter der Editionsliste) mit Editionsauswahl, Nummernbereich und Spielregeln, der das PDF in einem neuen Tab öffnet.
 
 ## 12. Nicht Teil von Version 1
 

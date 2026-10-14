@@ -126,3 +126,26 @@ test("parseCardLink verwirft fremde Codes und kaputte Links", () => {
     assert.equal(Ed.parseCardLink(bad), null, String(bad));
   }
 });
+
+test("printSelection: leere Felder drucken die ganze Edition", () => {
+  assert.deepEqual(Ed.printSelection(ks.cards, "", " "), { from: null, to: null, count: 4 });
+  assert.deepEqual(Ed.printSelection(new Map([[1, {}], [5, {}]]), null, undefined), { from: null, to: null, count: 2 });
+});
+
+test("printSelection zählt nur vorhandene Karten im Bereich", () => {
+  assert.deepEqual(Ed.printSelection(ks.cards, "2", "99"), { from: 2, to: 99, count: 2 });
+  assert.deepEqual(Ed.printSelection(ks.cards, "0042", ""), { from: 42, to: null, count: 2 });
+});
+
+test("printSelection meldet Unsinn, verdrehte und leere Bereiche", () => {
+  assert.match(Ed.printSelection(ks.cards, "abc", "").error, /Kartennummern/);
+  assert.match(Ed.printSelection(ks.cards, "-1", "").error, /Kartennummern/);
+  assert.match(Ed.printSelection(ks.cards, "50", "10").error, /größer/);
+  assert.match(Ed.printSelection(ks.cards, "3", "41").error, /keine Karten/);
+});
+
+test("printUrl lässt leere Grenzen weg und hängt die Spielregeln an", () => {
+  assert.equal(Ed.printUrl("kino-serie", { from: null, to: null }, false), "api/editions/kino-serie/cards.pdf");
+  assert.equal(Ed.printUrl("kino-serie", { from: 1, to: 120 }, true), "api/editions/kino-serie/cards.pdf?from=1&to=120&rules=1");
+  assert.equal(Ed.printUrl("kino-serie", { from: null, to: 12 }, false), "api/editions/kino-serie/cards.pdf?to=12");
+});

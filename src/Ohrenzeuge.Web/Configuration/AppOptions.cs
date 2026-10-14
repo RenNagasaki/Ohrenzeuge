@@ -23,6 +23,9 @@ public sealed class AppOptions
     /// <summary>Titelbilder der Werke beim Start auf Wikipedia suchen und unter DataPath/work-images ablegen.</summary>
     public bool WorkImageLookup { get; set; } = true;
 
+    /// <summary>Kantenlänge der gedruckten Karten in mm (quadratisch); bestimmt, wie viele auf einen A4-Bogen passen.</summary>
+    public double CardSizeMm { get; set; } = 60;
+
     /// <summary>Apple-Music-Land.</summary>
     public string Storefront { get; set; } = "de";
 

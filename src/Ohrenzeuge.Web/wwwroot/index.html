@@ -97,6 +97,7 @@
     <section class="editions" id="editions" aria-labelledby="editionsHead" hidden>
       <h2 id="editionsHead" class="editions-head">Editionen</h2>
       <ul id="editionList" class="edition-list"></ul>
+      <button id="printBtn" class="link" type="button">Karten drucken</button>
     </section>
   </main>
 
@@ -131,6 +132,36 @@
       <dt><kbd>?</kbd></dt><dd>Diese Übersicht</dd>
     </dl>
     <p class="picker-info">Im Eingabefeld gelten die Kürzel nicht.</p>
+  </dialog>
+
+  <dialog id="printDialog" class="picker" aria-labelledby="printTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="printTitle">Karten drucken</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <form id="printForm" class="print-form" autocomplete="off" novalidate>
+      <label class="print-field" id="printEditionField">
+        <span>Edition</span>
+        <select id="printEdition"></select>
+      </label>
+      <div class="print-range">
+        <label class="print-field">
+          <span>Von Nummer</span>
+          <input id="printFrom" inputmode="numeric" maxlength="5" spellcheck="false">
+        </label>
+        <label class="print-field">
+          <span>Bis Nummer</span>
+          <input id="printTo" inputmode="numeric" maxlength="5" spellcheck="false">
+        </label>
+      </div>
+      <label class="print-check">
+        <input id="printRules" type="checkbox">
+        <span>Spielregeln als erste Seite</span>
+      </label>
+      <p id="printInfo" class="picker-info" aria-live="polite"></p>
+      <a id="printLink" class="btn btn-primary print-open" target="_blank" rel="noopener">PDF öffnen</a>
+      <p class="picker-info">Beidseitig drucken mit Wenden an der langen Kante, in Originalgröße (100 %). Danach an den Schnittmarken schneiden.</p>
+    </form>
   </dialog>
 
   <dialog id="picker" class="picker">

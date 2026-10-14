@@ -43,6 +43,9 @@ const el = {
   editionsBox: $("#editions"), editionsHead: $("#editionsHead"), editionList: $("#editionList"),
   ask: $("#editionAsk"), askTitle: $("#askTitle"), askList: $("#askList"),
   keysBtn: $("#keysBtn"), keysHelp: $("#keysHelp"),
+  printBtn: $("#printBtn"), printDialog: $("#printDialog"), printForm: $("#printForm"), printEditionField: $("#printEditionField"),
+  printEdition: $("#printEdition"), printFrom: $("#printFrom"), printTo: $("#printTo"), printRules: $("#printRules"),
+  printInfo: $("#printInfo"), printLink: $("#printLink"),
 };
 
 const state = {
@@ -477,6 +480,25 @@ function bindEvents() {
   el.scanBtn.addEventListener("click", openScanner);
   el.scanClose.addEventListener("click", closeScanner);
   el.keysBtn.addEventListener("click", toggleKeysHelp);
+  el.printBtn.addEventListener("click", openPrint);
+  el.printForm.addEventListener("input", updatePrint);
+  el.printEdition.addEventListener("change", () => {
+    // Andere Edition, anderer Nummernbereich: die Grenzen der vorigen gelten nicht mehr.
+    el.printFrom.value = "";
+    el.printTo.value = "";
+    updatePrint();
+  });
+  el.printForm.addEventListener("submit", (e) => e.preventDefault());
+  // Enter in einem Nummernfeld öffnet das PDF wie ein Klick auf den Link (ohne Submit-Knopf sendet der Browser
+  // ein Formular mit zwei Feldern nicht von selbst ab).
+  for (const input of [el.printFrom, el.printTo]) {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && el.printLink.getAttribute("aria-disabled") !== "true") {
+        e.preventDefault();
+        el.printLink.click();
+      }
+    });
+  }
   document.addEventListener("keydown", onShortcut);
   // Im Hintergrund die Kamera freigeben; iOS hält den Strom dort ohnehin an und zeigt danach nur Schwarz.
   document.addEventListener("visibilitychange", () => {
@@ -539,6 +561,38 @@ function onShortcut(e) {
 function toggleKeysHelp() {
   if (el.keysHelp.open) el.keysHelp.close();
   else el.keysHelp.showModal();
+}
+
+/* ---------- Karten drucken (SPEC 11) ---------- */
+
+// Das PDF erzeugt der Server; hier nur Edition, Nummernbereich und Spielregeln wählen. Der Link öffnet es in einem
+// neuen Tab (bzw. auf dem iPhone im PDF-Viewer), gedruckt wird von dort.
+function openPrint() {
+  const editions = [...state.editions.values()];
+  el.printEdition.replaceChildren(...editions.map((e) => new Option(`${e.name} (${e.code})`, e.slug)));
+  el.printEdition.value = (state.edition || editions[0]).slug;
+  el.printEditionField.hidden = editions.length === 1;
+  updatePrint();
+  el.printDialog.showModal();
+}
+
+function updatePrint() {
+  const edition = state.editions.get(el.printEdition.value);
+  if (!edition) return;
+  const numbers = [...edition.cards.keys()];
+  el.printFrom.placeholder = String(Math.min(...numbers));
+  el.printTo.placeholder = String(Math.max(...numbers));
+  const selection = Ed.printSelection(edition.cards, el.printFrom.value, el.printTo.value);
+  el.printInfo.classList.toggle("is-warn", Boolean(selection.error));
+  if (selection.error) {
+    el.printInfo.textContent = selection.error;
+    el.printLink.removeAttribute("href");
+    el.printLink.setAttribute("aria-disabled", "true");
+    return;
+  }
+  el.printInfo.textContent = selection.count === 1 ? "1 Karte" : `${fmtCount(selection.count)} Karten`;
+  el.printLink.href = Ed.printUrl(edition.slug, selection, el.printRules.checked);
+  el.printLink.removeAttribute("aria-disabled");
 }
 
 const isStandalone = () =>

@@ -12,5 +12,14 @@
   <ItemGroup>
     <Content Update="appsettings.Local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
+  <!-- Schriften für das Karten-PDF (SIL OFL, Lizenztexte im selben Ordner). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Print\Fonts\*.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.8.1" />
+    <PackageReference Include="QuestPDF" Version="2026.9.1" />
+  </ItemGroup>
 
 </Project>
