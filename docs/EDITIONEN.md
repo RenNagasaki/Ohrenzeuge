@@ -1,0 +1,121 @@
+# Neue Edition anlegen
+
+Eine Edition ist eine einzelne JSON-Datei in `data/editions/`. Für eine neue Edition braucht es weder eine Codeänderung noch einen Neubau des Images: Datei ablegen, Server neu starten, fertig. Das Format ist in SPEC 4.1 festgelegt; diese Anleitung erklärt es für die Praxis.
+
+## 1. Die Datei
+
+Dateiname beliebig, Endung `.json`, Kodierung UTF-8. Am einfachsten heißt die Datei wie der `slug` (`weihnachten.json`). Der Server liest beim Start alle `*.json` des Ordners in alphabetischer Reihenfolge.
+
+```json
+{
+  "slug": "beispiel",
+  "code": "BSP",
+  "name": "Beispiel-Edition",
+  "description": "Ein Satz, der in der Editionsliste der App unter dem Namen steht.",
+  "color": "#4A90E2",
+  "cards": [
+    { "card": 1, "title": "Erster Song", "artist": "Erste Band", "year": 1985 },
+    { "card": 2, "title": "Zweiter Song", "artist": "Chor & Ensemble", "year": 1999, "cast": true },
+    {
+      "card": 3,
+      "title": "Dritter Song",
+      "artist": "Dritte Band feat. Gast",
+      "year": 2012,
+      "work": "Ein Film",
+      "type": "Film",
+      "workYear": 2011,
+      "appleId": "1440833098"
+    }
+  ]
+}
+```
+
+Die Feldnamen sind unabhängig von Groß- und Kleinschreibung. Kommentare (`//`, `/* */`) und ein Komma nach dem letzten Eintrag werden toleriert, sind aber kein gültiges JSON für andere Werkzeuge. Besser weglassen.
+
+## 2. Felder der Edition
+
+| Feld | Pflicht | Regel | Wofür |
+|---|---|---|---|
+| `slug` | ja | nur `a-z`, `0-9` und einzelne Bindestriche (`kino-serie`), über alle Editionen eindeutig | steht in den URLs und QR-Codes (`/c/{slug}/{card}`) und in den gespeicherten Zuordnungen |
+| `code` | ja | 2 bis 3 Großbuchstaben (`KS`), über alle Editionen eindeutig | Eingabe in der App (`KS-42`), Ecke der Kartenrückseite im PDF (`KS 0042`) |
+| `name` | ja | frei | Editionsliste, Ticket in der App, Vorderseite der Karte |
+| `description` | nein | frei | Editionsliste |
+| `color` | ja | `#RRGGBB` oder `#RGB` | Akzentfarbe (siehe Abschnitt 5) |
+| `cards` | ja | mindestens eine Karte | |
+
+## 3. Felder der Karte
+
+| Feld | Pflicht | Regel | Wofür |
+|---|---|---|---|
+| `card` | ja | ganze Zahl größer 0, **innerhalb der Edition eindeutig** | Kartennummer, angezeigt vierstellig (`0042`). Lücken sind erlaubt. Andere Editionen dürfen dieselben Nummern haben. |
+| `title` | ja | | Songtitel, Grundlage der Apple-Music-Suche |
+| `artist` | ja | mehrere Interpreten mit `,`, `&`, `feat.`, `ft.`, `and` oder `vs.` trennen | Interpret; für die Suche zählt der erste |
+| `year` | ja | ganze Zahl | **das Jahr, das im Spiel zählt** (Erscheinungsjahr des Songs). Apple Music nennt bei Soundtracks und Remastern oft spätere Jahre; die App zeigt immer dieses hier. |
+| `work` | nein | | Film, Serie, Spiel … zum Song. Editionen ohne Werk (Weihnachten, K-Pop) lassen es weg, die App blendet den Werkblock dann aus. |
+| `type` | nein | z. B. `Film`, `Serie`, `Anime`, `Spiel` | steht über dem Werknamen; hilft der Titelbild-Suche (Abschnitt 4) |
+| `workYear` | nein | ganze Zahl | Erscheinungsjahr des Werks, kann vom Songjahr abweichen |
+| `cast` | nein | `true`/`false`, Standard `false` | `true`, wenn der Interpret ein Ensemble oder eine Synchronfassung ist („Deutscher Film-Cast“). Die Suche nutzt dann Titel + Werk statt Titel + Interpret und vergleicht den Werktitel mit dem Albumnamen. |
+| `appleId` | nein | Apple-Music-Song-ID als Text | fester Treffer, die App sucht dann nicht selbst |
+| `workImage` | nein | nur `https://…` | eigenes Titelbild für das Werk (Abschnitt 4) |
+
+**`appleId` meist weglassen.** Ohne sie sucht die App beim ersten Laden einer Karte selbst im Katalog und speichert den Treffer auf dem Server; alle Geräte nutzen ihn danach. Falsche Treffer korrigiert man in der App mit „Falscher Song? Anderen Treffer wählen“. Eine `appleId` der Datei schlägt einen automatischen Treffer; eine in der App von Hand gewählte Zuordnung schlägt beides. Die ID steht in der Adresse eines Songs bei music.apple.com (`…?i=1440833098`).
+
+## 4. Titelbilder (`workImage`)
+
+Karten mit `work` zeigen beim Auflösen ein Titelbild des Werks. Normalerweise sucht der Server die Bilder selbst: beim Start im Hintergrund auf Wikipedia, je Werk einmal (gleicher Werkname, Typ und Werkjahr gilt als dasselbe Werk, auch über Editionen hinweg). Gefundene Bilder werden nie neu gesucht. Damit die Suche trifft:
+
+- `work` so schreiben, wie der deutsche Wikipedia-Artikel heißt (deutscher Verleihtitel).
+- `type` und `workYear` angeben. Ein Artikel zählt nur, wenn seine Kurzbeschreibung zum Typ passt und das Jahr höchstens 1 Jahr abweicht. Erkannte Typen: `Film`/`Kinofilm`/`Spielfilm`, `Serie`/`Fernsehserie`/`Miniserie`/`Anime`/`Cartoon`, `Spiel`/`Videospiel`/`Computerspiel`. Andere Typen werden ganz normal angezeigt; die Suche prüft dann nur, ob der Artikel überhaupt ein Werk beschreibt, und das Jahr.
+
+`workImage` braucht man nur, wenn die Suche nichts oder das Falsche findet. Der Server lädt das Bild von dieser Adresse herunter und legt es im Datenordner ab. Nur `https://` ist erlaubt, eine andere Adresse ist ein Fehler und die ganze Edition wird übersprungen. Steht dasselbe Werk auf mehreren Karten, genügt `workImage` auf einer davon. Weitere Wege, ein falsches Bild zu ersetzen: `docs/BETRIEB.md`, Abschnitt 6.
+
+## 5. Farbe und Kürzel
+
+- **`color`** färbt in der App das Ticket (Rand, Editionsname, große Kartennummer), den Abspielknopf und das Jahr beim Auflösen, im PDF den Kartenrand sowie Name und Nummer auf der Vorderseite. Die App hellt die Farbe vor dem dunklen Samtrot auf bzw. dunkelt sie auf dem hellen Ticketpapier ab, bis der Kontrast reicht; im PDF wird sie für weißes Papier abgedunkelt. Jede Farbe funktioniert also, aber kräftige, mittelhelle Töne bleiben am nächsten am Original. Fast-Weiß oder Fast-Schwarz verlieren ihren Charakter.
+- Die Farbe sollte sich von den anderen Editionen deutlich unterscheiden, damit man gemischte Karten auf dem Tisch auseinanderhält. Bisher vergeben: „Kino & Serie“ `#E8B04A` (Gold).
+- **`code`** ist nur zum Tippen und zum Zuordnen loser Karten da (Ecke der Rückseite). Es soll kurz und eindeutig sein; in der App steht es nur in der Eingabe und in der Editionsliste. Bisher vergeben: `KS`.
+
+## 6. Was man später nicht mehr ändern sollte
+
+Sobald Karten gedruckt sind oder die App Treffer gespeichert hat:
+
+- **`slug` nie ändern.** Er steht in jedem gedruckten QR-Code und ist der Schlüssel der gespeicherten Zuordnungen und der gespielten Karten auf den Geräten.
+- **Kartennummern nie neu vergeben.** Eine gedruckte Karte zeigt auf ihre Nummer; eine gespeicherte Zuordnung gehört zur Nummer, nicht zum Song. Neue Songs bekommen neue Nummern, entfernte hinterlassen eine Lücke.
+- Wird der Song einer Karte ausgetauscht, die alte Zuordnung in der App über „Anderen Treffer wählen“ › „Gespeicherte Zuordnung entfernen“ löschen, sonst spielt weiter der alte Song.
+- `code`, `name`, `color` und `description` dürfen sich ändern. Ein neuer `code` gilt aber nicht für schon gedruckte Rückseiten.
+
+## 7. Prüfen
+
+Der Server prüft beim Start jede Datei und schreibt verständliche Fehler ins Log. Eine fehlerhafte Edition wird **komplett übersprungen**, die anderen laden trotzdem. Geprüft wird:
+
+- gültiges JSON, Pflichtfelder der Edition (`slug`, `code`, `name`, `color`) und mindestens eine Karte,
+- Format von `slug`, `code` und `color`,
+- `slug` und `code` über alle Editionen eindeutig (die alphabetisch spätere Datei wird übersprungen),
+- Pflichtfelder jeder Karte (`card`, `title`, `artist`, `year`), Kartennummer größer 0 und nicht doppelt,
+- `workImage` nur mit `https://`.
+
+Lokal testen, bevor die Datei auf den Server geht:
+
+1. Datei nach `data/editions/` legen.
+2. `dotnet run --project src/Ohrenzeuge.Web` starten. Im Log steht je Edition `Edition geladen: beispiel (BSP) mit 3 Karten` oder `Edition: beispiel.json: …` mit dem Fehler.
+3. http://localhost:5080 öffnen: Die Edition steht in der Liste. Einige Karten laden, abspielen und auflösen, dabei falsche Treffer gleich korrigieren. Für schnelle Stichproben die Nummer eintippen (`BSP-3`).
+4. Optional das PDF prüfen: „Karten drucken“ in der App oder http://localhost:5080/api/editions/beispiel/cards.pdf?from=1&to=12.
+
+## 8. Auf den Server bringen
+
+Der Container liest die Editionen aus einem schreibgeschützt eingebundenen Ordner des Servers (`OZ_EDITIONS_DIR`, Standard: `data/editions/` im ausgecheckten Repository). Zwei Wege:
+
+- **Über das Repository** (empfohlen, dann ist die Datei auch gesichert): Datei committen und pushen, auf dem Server `git pull` im Repository.
+- **Direkt:** Datei per `scp` in den Editionsordner des Servers kopieren.
+
+Danach:
+
+```sh
+cd ohrenzeuge/docker
+docker compose restart ohrenzeuge
+docker compose logs ohrenzeuge | grep -i edition
+```
+
+`curl http://127.0.0.1:8080/healthz` zählt die geladenen Editionen. Die Titelbilder der neuen Werke sucht der Server danach im Hintergrund (je Werk etwa 3 bis 6 Sekunden). Die Geräte sehen die neue Edition beim nächsten Öffnen der App; sie ist dort zunächst nicht aktiviert, wenn schon eine Auswahl gespeichert ist.
+
+Achtung: Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig. Zeigt `OZ_EDITIONS_DIR` auf einen eigenen Ordner, gehört `kino-serie.json` dort mit hinein. Mehr zum Betrieb: [`BETRIEB.md`](BETRIEB.md), Abschnitt 7.

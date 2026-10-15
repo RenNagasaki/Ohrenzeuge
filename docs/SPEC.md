@@ -133,9 +133,9 @@ docker/Dockerfile
 docker/docker-compose.yml
 .gitlab-ci.yml                  Pipeline: Tests, Image bauen und prüfen, in die Registry
 docs/SPEC.md                    diese Datei
-docs/EDITIONEN.md               Anleitung neue Edition (wird erstellt)
-docs/BETRIEB.md                 Anleitung Docker, Reverse Proxy, Apple-Schlüssel (wird erstellt)
-docs/TESTPLAN.md                manueller Testplan (wird erstellt)
+docs/EDITIONEN.md               Anleitung neue Edition
+docs/BETRIEB.md                 Anleitung Docker, Reverse Proxy, Apple-Schlüssel
+docs/TESTPLAN.md                manueller Testplan
 README.md                       Schnellstart lokal, iPhone-Test (mkcert), Tests, Verweis auf BETRIEB.md
 ```
 
@@ -208,7 +208,15 @@ Ohne gespeicherte `appleId` sucht die App im Apple-Music-Katalog (`/v1/catalog/{
 - Gefundene Treffer per `PUT … source: "auto"` speichern, damit nicht jedes Gerät neu sucht.
 - Die Logik muss auch für Editionen ohne `work` funktionieren (dann gibt es bei `cast` keinen Werktitel-Abgleich).
 
-Die Bewertungslogik zusätzlich in C# implementieren und mit Unit-Tests absichern (Abschnitt 13), damit beide Seiten gleich bewerten. Alternativ nur in JS mit einem kleinen JS-Testlauf, falls das sinnvoller erscheint. Entscheidung begründen.
+Außerdem gilt: Ohne `cast` muss auch der Interpret mindestens 0,5 erreichen, sonst scheidet der Kandidat aus. Die Abzugswörter zählen nur am Wortanfang („Covers“ ja, „Discovery“ nein).
+
+**Entschieden am 15.10.2026 (Meilenstein 9): Die Bewertung gibt es nur in JS** (`wwwroot/matching.js`, ohne DOM), getestet mit node:test (`tests/js/matching.test.js`, echte Karten aus `kino-serie.json`, u. a. ein Karaoke-Treffer, der verliert, und `cast`-Fälle). Begründung:
+
+- Bewertet wird ausschließlich im Browser, denn nur der spricht mit Apple (Abschnitt 5). Eine C#-Kopie würde nie ausgeführt; ihre Tests prüften Code, der nicht läuft, und sagten über die echte Bewertung nichts.
+- Zwei Fassungen müssten dauerhaft gleich gehalten werden. Jede Abweichung bliebe unbemerkt, weil die C#-Seite keine Folgen hätte.
+- node:test läuft ohne Pakete in `verify.js` und in der Pipeline mit, wie schon die Editions- und Tastaturlogik.
+
+Sollte der Server später selbst bewerten müssen (Multiplayer, Abschnitt 17.5), wird die Logik dann portiert und die Testfälle beider Seiten aus einer gemeinsamen Datei gespeist.
 
 ### 8.3 Spoiler-Schutz
 
@@ -316,7 +324,7 @@ Die Editionen Weihnachten, Anime und K-Pop werden später vom Nutzer als Dateien
 
 ## 13. Qualität und Tests
 
-- xUnit-Tests für: Token-Erzeugung (mit einem im Test erzeugten EC-Schlüssel, Signatur prüfen), Laden und Validieren von Editionen (doppelte Slugs, Codes und Kartennummern, fehlende Pflichtfelder, Edition ohne `work`), Zusammenführen von Karten und Zuordnungen, Vorrang `manual` vor `auto`, PIN-Schutz, Trefferbewertung mit konkreten Beispielen aus `kino-serie.json` (u. a. ein Karaoke-Treffer, der verlieren muss, und ein `cast`-Fall).
+- xUnit-Tests für: Token-Erzeugung (mit einem im Test erzeugten EC-Schlüssel, Signatur prüfen), Laden und Validieren von Editionen (doppelte Slugs, Codes und Kartennummern, fehlende Pflichtfelder, Edition ohne `work`), Zusammenführen von Karten und Zuordnungen, Vorrang `manual` vor `auto`, PIN-Schutz. Die Trefferbewertung mit konkreten Beispielen aus `kino-serie.json` (u. a. ein Karaoke-Treffer, der verlieren muss, und ein `cast`-Fall) wird mit node:test geprüft (Entscheidung in Abschnitt 8.2).
 - Eine kleine Test-Edition (2 bis 3 Karten, ohne `work`) in den Testdaten, um das Mehr-Editionen-Verhalten zu prüfen.
 - Ein kurzer manueller Testplan in `docs/TESTPLAN.md`: iPhone-PWA installieren, Apple Music verbinden, Edition wählen, Karte scannen, abspielen, auflösen, falschen Treffer korrigieren, Sperrbildschirm prüfen, PC mit Tastaturkürzeln, Container-Neustart behält Zuordnungen, neue Edition per Datei hinzufügen.
 - Keine Geheimnisse ins Repository. `.gitignore` für `*.p8`, `.localdata/`, `bin/`, `obj/`.

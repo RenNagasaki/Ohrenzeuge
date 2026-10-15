@@ -8,6 +8,8 @@ Die Songs sind in Editionen organisiert (`data/editions/*.json`, zurzeit „Kino
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | vollständige Spezifikation (Funktionen, API, Konfiguration, Meilensteine) |
 | [`docs/BETRIEB.md`](docs/BETRIEB.md) | Betrieb auf einem Server mit Docker, GitLab-Pipeline, Updates, Sicherung |
+| [`docs/EDITIONEN.md`](docs/EDITIONEN.md) | neue Edition anlegen: Dateiformat, Pflichtfelder, Titelbilder, Farbe, Weg auf den Server |
+| [`docs/TESTPLAN.md`](docs/TESTPLAN.md) | manueller Testplan für iPhone, PC, Drucker und Server |
 
 ## Voraussetzungen
 
@@ -78,6 +80,17 @@ Das iPhone verlangt HTTPS. Mit [mkcert](https://github.com/FiloSottile/mkcert) b
 
 Gedruckte Testkarten zeigen per QR-Code auf `App:PublicBaseUrl`. Für Karten, die im WLAN funktionieren sollen, zusätzlich `$env:App__PublicBaseUrl = "https://192.0.2.1:5443"` setzen.
 
+## Projektaufbau
+
+| Ordner | Inhalt |
+|---|---|
+| `src/Ohrenzeuge.Web/` | ASP.NET-Core-Server (Minimal API): Editionen, Song-Zuordnungen, MusicKit-Token, Titelbilder, Karten-PDF |
+| `src/Ohrenzeuge.Web/wwwroot/` | Frontend ohne Build-Schritt: `app.js` (Oberfläche), reine Logik in `editions.js`, `keys.js` und `matching.js` (Trefferbewertung) |
+| `data/editions/` | eine JSON-Datei je Edition |
+| `tests/Ohrenzeuge.Tests/` | xUnit-Tests für den Server |
+| `tests/js/` | node:test-Tests für die reine Frontend-Logik |
+| `docker/`, `.gitlab-ci.yml` | Image, Compose-Datei, Pipeline (siehe BETRIEB.md) |
+
 ## Tests
 
 ```sh
@@ -85,6 +98,8 @@ node .claude/verify.js
 ```
 
 Das ist das einzige Prüfkommando. Es baut die Solution, führt die xUnit-Tests (`tests/Ohrenzeuge.Tests`) aus, prüft die Frontend-Skripte mit `node --check` und führt die node:test-Tests aus `tests/js/` aus. Grün heißt Exit-Code 0. Die GitLab-Pipeline führt dieselben Prüfungen aus.
+
+Einzeln: `dotnet test` für den Server, `node --test tests/js/*.test.js` für das Frontend. Was sich nur von Hand prüfen lässt (Apple Music, Kamera, Druck, Container), steht in [`docs/TESTPLAN.md`](docs/TESTPLAN.md).
 
 ## Betrieb auf dem Server
 

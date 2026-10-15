@@ -7,6 +7,7 @@ const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(4, "0");
 const Ed = window.OzEditions;     // reine Editionslogik aus editions.js
 const Keys = window.OzKeys;       // Tastaturkürzel aus keys.js
+const Match = window.OzMatching;   // Trefferbewertung aus matching.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -970,87 +971,11 @@ async function getCatalogSong(id) {
 }
 
 async function findAppleId(song) {
-  const firstArtist = splitArtists(song.artist)[0] || song.artist;
-  const work = song.work ? song.work.replace(/\s[–-]\s.*$/, "") : "";
-  const terms = song.cast && work ? [`${song.title} ${work}`, song.title] : [`${song.title} ${firstArtist}`, song.title];
-  for (const term of terms) {
-    const items = await catalogSearch(term);
-    let best = null, bestScore = -1;
-    for (const item of items) {
-      const s = scoreCandidate(song, item);
-      if (s > bestScore) { bestScore = s; best = item; }
-    }
-    if (best && bestScore >= 0.6) return best.id;
+  for (const term of Match.searchTerms(song)) {
+    const hit = Match.pickBest(song, await catalogSearch(term));
+    if (hit) return hit.item.id;
   }
   return null;
-}
-
-/* ---------- Trefferbewertung (entspricht dem C#-Tool) ---------- */
-
-const JUNK = ["karaoke", "tribute", "made famous", "originally performed", "in the style of",
-  "cover", "lullaby", "8-bit", "8 bit", "piano version", "music box", "workout", "remix"];
-
-function norm(s) {
-  return (s || "").toLowerCase()
-    .replace(/\(.*?\)|\[.*?\]/g, " ")
-    .replace(/\s[-–]\s.*$/, " ")
-    .replace(/&/g, " and ")
-    .normalize("NFD").replace(/[̀-ͯ]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
-function jaccard(a, b) {
-  if (!a || !b) return 0;
-  const x = new Set(a.split(" ")), y = new Set(b.split(" "));
-  let inter = 0;
-  x.forEach((w) => { if (y.has(w)) inter++; });
-  return inter / (x.size + y.size - inter);
-}
-
-function titleScore(want, got) {
-  const a = norm(want), b = norm(got);
-  if (!a || !b) return 0;
-  if (a === b) return 1;
-  if (b.startsWith(a) || a.startsWith(b)) return 0.9;
-  if (b.includes(a) || a.includes(b)) return 0.8;
-  return jaccard(a, b);
-}
-
-function splitArtists(a) {
-  return (a || "").split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\band\b|\bvs\.?)\s*/i).map((s) => s.trim()).filter((s) => s.length > 1);
-}
-
-function artistScore(want, got) {
-  const g = norm(got), full = norm(want);
-  if (!g || !full) return 0;
-  if (full === g || g.includes(full) || full.includes(g)) return 1;
-  for (const part of splitArtists(want)) {
-    const n = norm(part);
-    if (n.length > 2 && (g.includes(n) || n.includes(g))) return 0.9;
-  }
-  return jaccard(full, g);
-}
-
-function scoreCandidate(song, item) {
-  const a = item.attributes || {};
-  const t = titleScore(song.title, a.name);
-  if (t < 0.6) return -1;
-  let ar = artistScore(song.artist, a.artistName);
-  let s;
-  if (song.cast) {
-    if (song.work) ar = Math.max(ar, jaccard(norm(song.work), norm(a.albumName)));
-    s = 0.7 * t + 0.3 * ar;
-  } else {
-    if (ar < 0.5) return -1;
-    s = 0.6 * t + 0.4 * ar;
-  }
-  const y = parseInt((a.releaseDate || "").slice(0, 4), 10);
-  if (song.year && y && Math.abs(song.year - y) <= 1) s += 0.1;
-  const hay = `${a.name} ${a.artistName} ${a.albumName}`.toLowerCase();
-  const want = `${song.title} ${song.artist}`.toLowerCase();
-  if (JUNK.some((j) => hay.includes(j) && !want.includes(j))) s -= 0.5;
-  return s;
 }
 
 /* ---------- Anderen Treffer wählen ---------- */
@@ -1058,9 +983,7 @@ function scoreCandidate(song, item) {
 function openPicker() {
   const song = state.current;
   if (!song || !state.music) return;
-  el.pickerInput.value = song.cast && song.work
-    ? `${song.title} ${song.work}`
-    : `${song.title} ${splitArtists(song.artist)[0] || ""}`;
+  el.pickerInput.value = Match.searchTerms(song)[0];
   el.pickerList.innerHTML = "";
   updatePickerInfo(song);
   el.picker.showModal();
