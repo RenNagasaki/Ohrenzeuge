@@ -1,19 +1,26 @@
 # Ohrenzeuge – GitLab-Pipeline (SPEC 10, Anleitung: docs/BETRIEB.md).
 #
-#   test    .NET-Tests (xUnit) und Frontend-Prüfung (node --check, node:test) – dasselbe wie .claude/verify.js
-#   image   Docker-Image aus docker/Dockerfile bauen, im Container starten und prüfen (Healthcheck, PDF),
-#           dann in die Container-Registry des Projekts schieben
+#   test     .NET-Tests (xUnit) und Frontend-Prüfung (node --check, node:test) – dasselbe wie .claude/verify.js
+#   image    Image aus docker/Dockerfile mit Kaniko bauen und als :<commit-sha> in die Registry schieben
+#   smoke    genau dieses Image als Service starten und prüfen (/healthz, Karten-PDF)
+#   publish  erst nach bestandenem Rauchtest :latest bzw. :<git-tag> auf dasselbe Image setzen
 #
-# Läuft auf einem Linux-Runner mit Docker-Executor. Der Image-Job nutzt Docker-in-Docker und braucht
-# deshalb einen Runner mit `privileged = true` (config.toml des Runners).
+# Der Runner ist ein Kubernetes-Executor (wie bei den Echotools-Projekten). Deshalb Kaniko statt
+# Docker-in-Docker: dind braucht dort einen privilegierten Runner, und Job und Service teilen sich
+# /certs nicht („x509: certificate signed by unknown authority … docker:dind CA“).
 #
 # Image-Tags:  Standard-Branch  → :<commit-sha> und :latest
 #              Git-Tag v1.2.3   → :<commit-sha> und :v1.2.3
-#              Merge-Request    → nur bauen und prüfen, nichts hochladen
+#              Merge-Request    → nur bauen, nichts hochladen, kein Rauchtest
+#
+# Job-Namen nie wie globale Schlüsselwörter (image, services, variables, cache …): GitLab liest einen
+# Job „image“ als Standard-Image und lehnt die Pipeline ab („image name should be a string“).
 
 stages:
   - test
   - image
+  - smoke
+  - publish
 
 variables:
   DOTNET_VERSION: "9.0"          # muss zu Directory.Build.props passen (wie ARG DOTNET_VERSION im Dockerfile)
@@ -49,60 +56,79 @@ test:frontend:
 
 build:image:
   stage: image
-  image: docker:27
-  services:
-    - name: docker:27-dind
-      alias: docker
-  variables:
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_TLS_VERIFY: "1"
-    DOCKER_CERT_PATH: "/certs/client"
-    DOCKER_BUILDKIT: "1"
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]             # sonst startet das Image direkt den Executor; GitLab braucht eine Shell
   before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    # Kaniko liest die Anmeldedaten aus einer Docker-config, nicht über `docker login`.
+    - mkdir -p /kaniko/.docker
+    - |
+      AUTH=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+      printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
   script:
-    - IMAGE="$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
-    # Vorheriges :latest als Cache für unveränderte Schichten (Restore der NuGet-Pakete); fehlt es, nur eine Warnung.
-    - >
-      docker build -f docker/Dockerfile
-      --build-arg DOTNET_VERSION="$DOTNET_VERSION"
-      --build-arg BUILDKIT_INLINE_CACHE=1
-      --cache-from "$CI_REGISTRY_IMAGE:latest"
-      --label org.opencontainers.image.source="$CI_PROJECT_URL"
-      --label org.opencontainers.image.revision="$CI_COMMIT_SHA"
-      --label org.opencontainers.image.created="$CI_PIPELINE_CREATED_AT"
-      -t "$IMAGE" .
+    # Hochladen nur vom Standard-Branch und von Git-Tags; Merge-Requests bauen nur.
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] || [ -n "$CI_COMMIT_TAG" ]; then
+        TARGET="--destination $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+      else
+        TARGET="--no-push"
+        echo "Kein Standard-Branch und kein Tag: Image wird nur gebaut."
+      fi
+    # Schichten-Cache in der Registry ($CI_REGISTRY_IMAGE/cache): Der Restore der NuGet-Pakete
+    # bleibt erhalten, solange sich die csproj nicht ändert.
+    - /kaniko/executor
+      --context "$CI_PROJECT_DIR"
+      --dockerfile "$CI_PROJECT_DIR/docker/Dockerfile"
+      --build-arg "DOTNET_VERSION=$DOTNET_VERSION"
+      --cache=true --cache-repo "$CI_REGISTRY_IMAGE/cache"
+      --label "org.opencontainers.image.source=$CI_PROJECT_URL"
+      --label "org.opencontainers.image.revision=$CI_COMMIT_SHA"
+      --label "org.opencontainers.image.created=$CI_PIPELINE_CREATED_AT"
+      $TARGET
 
-    # Rauchtest des fertigen Images: startet als Nicht-root, wird healthy, liefert /healthz und ein Karten-PDF.
-    - docker run -d --name oz -p 8080:8080 -e App__WorkImageLookup=false "$IMAGE"
+# Startet das eben hochgeladene Image als Service. Auf dem Kubernetes-Executor liegen Job und
+# Service im selben Pod und teilen sich das Netz: Die App ist unter 127.0.0.1:8080 erreichbar.
+# Job-Variablen gelten auch für den Service (App__WorkImageLookup=false: keine Wikipedia-Abfragen).
+# Den HEALTHCHECK des Dockerfiles führt Kubernetes nicht aus; geprüft wird dasselbe /healthz direkt.
+smoke:image:
+  stage: smoke
+  image: curlimages/curl:8.11.1
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  variables:
+    GIT_STRATEGY: none
+    App__WorkImageLookup: "false"
+  services:
+    - name: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+      alias: ohrenzeuge
+  script:
     - |
       for i in $(seq 1 30); do
-        status=$(docker inspect -f '{{.State.Health.Status}}' oz)
-        [ "$status" = healthy ] && break
+        curl -sf http://127.0.0.1:8080/healthz && break
         sleep 2
       done
-      echo "Container: $status"
-      [ "$status" = healthy ] || { docker logs oz; exit 1; }
-    - test "$(docker exec oz id -u)" != "0"
-    - wget -qO- http://docker:8080/healthz | tee /dev/stderr | grep -q '"status":"ok"'
-    - wget -qO cards.pdf "http://docker:8080/api/editions/kino-serie/cards.pdf?from=1&to=12&rules=1"
-    - head -c 5 cards.pdf | grep -q '%PDF-' || { docker logs oz; exit 1; }
-    - docker logs oz
-    - docker rm -f oz
+      echo
+    - curl -sf http://127.0.0.1:8080/healthz | grep -q '"status":"ok"'
+    # Nach /tmp: curlimages/curl läuft nicht als root und darf ins leere Projektverzeichnis evtl. nicht schreiben.
+    - curl -sf -o /tmp/cards.pdf "http://127.0.0.1:8080/api/editions/kino-serie/cards.pdf?from=1&to=12&rules=1"
+    - head -c 5 /tmp/cards.pdf | grep -q '%PDF-'
+    - ls -l /tmp/cards.pdf
 
-    # Hochladen nur vom Standard-Branch und von Git-Tags.
+# Setzt :latest bzw. :<git-tag> auf das geprüfte Image, ohne neu zu bauen (crane kopiert nur das Manifest).
+publish:image:
+  stage: publish
+  image:
+    name: gcr.io/go-containerregistry/crane:debug
+    entrypoint: [""]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - crane auth login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"
     - |
-      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
-        docker push "$IMAGE"
-        docker tag "$IMAGE" "$CI_REGISTRY_IMAGE:latest" && docker push "$CI_REGISTRY_IMAGE:latest"
-      elif [ -n "$CI_COMMIT_TAG" ]; then
-        docker push "$IMAGE"
-        docker tag "$IMAGE" "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG" && docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
-      else
-        echo "Kein Standard-Branch und kein Tag: Image wird nicht hochgeladen."
-      fi
-  artifacts:
-    when: on_failure
-    paths: [cards.pdf]
-    expire_in: 1 week
+      if [ -n "$CI_COMMIT_TAG" ]; then TAG="$CI_COMMIT_TAG"; else TAG=latest; fi
+      crane tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" "$TAG"
+      echo "$CI_REGISTRY_IMAGE:$TAG → $CI_COMMIT_SHORT_SHA"

@@ -12,19 +12,21 @@ Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Co
 
 ## 0. GitLab-Pipeline
 
-`.gitlab-ci.yml` im Wurzelverzeichnis, drei Jobs:
+`.gitlab-ci.yml` im Wurzelverzeichnis, fünf Jobs:
 
 | Job | Stufe | Was er tut |
 |---|---|---|
 | `test:dotnet` | test | `dotnet build` und alle xUnit-Tests (Image `mcr.microsoft.com/dotnet/sdk`) |
 | `test:frontend` | test | `node --check` für die Frontend-Skripte und `node --test tests/js` (Image `node:24-alpine`) |
-| `build:image` | image | baut `docker/Dockerfile`, startet das Image, wartet auf „healthy“, prüft Nicht-root, `/healthz` und ein Karten-PDF; lädt es dann hoch |
+| `build:image` | image | baut `docker/Dockerfile` mit Kaniko und lädt es als `:<commit-sha>` hoch (Merge-Requests: nur bauen) |
+| `smoke:image` | smoke | startet genau dieses Image als Service, wartet auf `/healthz` und lädt ein Karten-PDF |
+| `publish:image` | publish | setzt `:latest` bzw. `:<tag>` erst nach bestandenem Rauchtest auf dasselbe Image (crane, ohne neu zu bauen) |
 
-Hochgeladen wird nur vom Standard-Branch (`:<commit-sha>` und `:latest`) und von Git-Tags (`:<commit-sha>` und `:<tag>`, z. B. `:v1.0.0`). Merge-Requests bauen und prüfen nur.
+Hochgeladen wird nur vom Standard-Branch (`:<commit-sha>` und `:latest`) und von Git-Tags (`:<commit-sha>` und `:<tag>`, z. B. `:v1.0.0`). Merge-Requests bauen nur. Fällt der Rauchtest durch, bleibt `:latest` auf dem alten Stand; nur der `:<commit-sha>` liegt dann ungeprüft in der Registry.
 
 Voraussetzungen in GitLab:
 
-- Ein **Linux-Runner mit Docker-Executor**. Der Job `build:image` nutzt Docker-in-Docker (`docker:27-dind`); der Runner braucht dafür in seiner `config.toml` unter `[runners.docker]` die Einstellung `privileged = true`. Ohne das scheitert der Job mit „Cannot connect to the Docker daemon“.
+- Ein **Linux-Runner mit Kubernetes-Executor** (wie bei den Echotools-Projekten). Kaniko baut ohne Docker-Daemon und ohne `privileged`. Der Rauchtest erreicht den Service unter `127.0.0.1:8080`, weil Job und Service im selben Pod liegen; auf einem Docker-Executor müsste dort der Alias `ohrenzeuge` stehen.
 - Die **Container-Registry** muss für das Projekt aktiv sein (**Settings** > **General** > **Visibility** > **Container registry**). Anmeldedaten bekommt der Job automatisch (`CI_REGISTRY_*`), es sind keine eigenen CI-Variablen nötig.
 - Die .NET-Version steht in der Pipeline als `DOTNET_VERSION` und im Dockerfile als `ARG DOTNET_VERSION`; beide müssen zu `Directory.Build.props` passen.
 
@@ -192,6 +194,7 @@ Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig
 | Auf dem iPhone keine Wiedergabe, kein Scanner, keine Installation | Seite läuft nicht über HTTPS (Abschnitt 1). |
 | Nach einem Update alte Oberfläche | App einmal schließen und neu öffnen; der Service Worker übernimmt die neue Version beim nächsten Start. Bleibt es dabei: Cacht der Proxy selbst? (Abschnitt 4) |
 | Gedruckte QR-Codes zeigen `http://…` oder eine interne Adresse | `OZ_PUBLIC_BASE_URL` setzen. |
-| Pipeline-Job `build:image`: „Cannot connect to the Docker daemon“ | Runner nicht `privileged` oder kein Docker-Executor (Abschnitt 0). |
-| Pipeline-Job `build:image` wartet und bricht mit „Container: starting“ ab | Log des Containers steht im Job-Protokoll; meist ein Startfehler der App. |
+| Pipeline wird abgelehnt: „image name should be a string“ | Ein Job heißt wie ein globales Schlüsselwort (`image`, `services` …). Job umbenennen. |
+| Pipeline-Job `build:image`: „UNAUTHORIZED“ beim Hochladen | Container-Registry im Projekt nicht aktiv (Abschnitt 0). |
+| Pipeline-Job `smoke:image`: `curl` scheitert nach 60 s | Die App startet im Image nicht. Das Service-Log steht im Job-Protokoll (bei Kubernetes: `CI_DEBUG_SERVICES: "true"` als Variable setzen). |
 | `docker compose pull`: „unauthorized“ / „denied“ | `docker login <registry>` mit Deploy-Token (`read_registry`) fehlt oder ist abgelaufen. |

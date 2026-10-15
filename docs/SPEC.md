@@ -276,10 +276,12 @@ Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit 
 
 ### GitLab-Pipeline
 
-Entschieden am 15.10.2026: Das Image baut eine GitLab-Pipeline (`.gitlab-ci.yml`) auf einem Linux-Runner mit Docker-Executor.
+Entschieden am 15.10.2026: Das Image baut eine GitLab-Pipeline (`.gitlab-ci.yml`) auf einem Linux-Runner mit Kubernetes-Executor.
 
 - Stufe `test`: `dotnet build` + `dotnet test` im SDK-Image, `node --check` + `node --test` im Node-Image.
-- Stufe `image` (Job `build:image`): Image per Docker-in-Docker bauen (Runner mit `privileged = true`), starten, auf „healthy“ warten, Nicht-root, `/healthz` und ein Karten-PDF prüfen. Danach in die Registry des Projekts: vom Standard-Branch als `:<commit-sha>` und `:latest`, von Git-Tags als `:<commit-sha>` und `:<tag>`. Merge-Requests bauen und prüfen nur.
+- Stufe `image` (Job `build:image`): Image mit Kaniko bauen (kein Docker-Daemon, kein privilegierter Runner) und als `:<commit-sha>` in die Registry des Projekts schieben. Merge-Requests bauen nur.
+- Stufe `smoke`: genau dieses Image als Service starten, `/healthz` und ein Karten-PDF prüfen.
+- Stufe `publish`: erst danach `:latest` (Standard-Branch) bzw. `:<tag>` (Git-Tag) auf dasselbe Image setzen, ohne neu zu bauen.
 
 ### Hinter einem Reverse Proxy
 
