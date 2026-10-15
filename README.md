@@ -1,93 +1,97 @@
 # Ohrenzeuge
 
+Ein eigenes Musik-Ratespiel: Song hören, Jahr raten, Zeitleiste bauen. Auf jeder gedruckten Karte ist vorne nur ein QR-Code. Die App scannt ihn und spielt den Song über **Apple Music** ab, ohne zu verraten, welcher es ist. Alle raten das Jahr; „Auflösen“ zeigt Jahr, Titel, Interpret und Werk.
 
+Die Songs sind in Editionen organisiert (`data/editions/*.json`, zurzeit „Kino & Serie“). Eine neue Edition ist nur eine neue Datei, keine Codeänderung. Die App läuft als PWA auf dem iPhone und im Desktop-Browser. Der Server (ASP.NET Core) liefert Editionen, Song-Zuordnungen, MusicKit-Token und das Karten-PDF zum Drucken.
 
-## Getting started
+| Datei | Inhalt |
+|---|---|
+| [`docs/SPEC.md`](docs/SPEC.md) | vollständige Spezifikation (Funktionen, API, Konfiguration, Meilensteine) |
+| [`docs/BETRIEB.md`](docs/BETRIEB.md) | Betrieb auf einem Server mit Docker, GitLab-Pipeline, Updates, Sicherung |
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Voraussetzungen
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- **.NET-SDK 9** (`dotnet --version`; Ziel-Framework in `Directory.Build.props`).
+- **Node.js** ab Version 22, nur für die Tests (`node --version`).
+- **Apple-Developer-Konto** mit einem MusicKit-Schlüssel (`AuthKey_XXXXXXXXXX.p8`), dessen **Key ID** und der **Team ID**. Anlegen: SPEC Abschnitt 16. Ohne Schlüssel startet die App auch, kann aber nichts abspielen.
 
-## Add your files
+## Lokal starten
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+Die Apple-Zugangsdaten gehören nicht ins Repository. Am einfachsten über `dotnet user-secrets`, einmalig:
 
+```sh
+dotnet user-secrets --project src/Ohrenzeuge.Web set "MusicKit:TeamId" "ABCDE12345"
+dotnet user-secrets --project src/Ohrenzeuge.Web set "MusicKit:KeyId" "XYZ987ABCD"
+dotnet user-secrets --project src/Ohrenzeuge.Web set "MusicKit:PrivateKeyPath" "C:/Pfad/zu/AuthKey_XYZ987ABCD.p8"
 ```
-cd existing_repo
-git remote add origin https://gitlab.example.org/game-projects/ohrenzeuge.git
-git branch -M main
-git push -uf origin main
+
+Die `.p8` am besten außerhalb des Repositorys ablegen. Ein relativer Pfad gilt ab dem Projektordner `src/Ohrenzeuge.Web`. `*.p8` ist gitignored, aber nur außerhalb ist sie sicher vor einem versehentlichen `git add -f`.
+
+Statt `user-secrets` geht auch die gitignorte Datei `src/Ohrenzeuge.Web/appsettings.Local.json`. Sie wird weder gebaut noch veröffentlicht:
+
+```json
+{
+  "MusicKit": { "TeamId": "ABCDE12345", "KeyId": "XYZ987ABCD", "PrivateKeyPath": "C:/Pfad/zu/AuthKey_XYZ987ABCD.p8" },
+  "App": { "AdminPin": "4711" }
+}
 ```
 
-## Integrate with your tools
+Starten:
 
-* [Set up project integrations](https://gitlab.example.org/game-projects/ohrenzeuge/-/settings/integrations)
+```sh
+dotnet run --project src/Ohrenzeuge.Web
+```
 
-## Collaborate with your team
+Die App läuft dann auf **http://localhost:5080**. `localhost` gilt im Browser als sicher; MusicKit, Kamera und Service Worker funktionieren dort ohne HTTPS. Die Editionen kommen aus `data/editions/`, veränderliche Daten (Song-Zuordnungen, Titelbilder) landen in `src/Ohrenzeuge.Web/.localdata/` (gitignored).
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+Alle Einstellungen stehen in SPEC Abschnitt 6. Jede lässt sich als Umgebungsvariable mit `__` statt `:` überschreiben, z. B. `App__AdminPin`.
 
-## Test and Deploy
+## Auf dem iPhone im WLAN testen
 
-Use the built-in continuous integration in GitLab.
+Das iPhone verlangt HTTPS. Mit [mkcert](https://github.com/FiloSottile/mkcert) bekommt der Entwicklungsrechner ein Zertifikat, dem das iPhone vertraut.
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+1. **Zertifikat erzeugen** (einmalig; LAN-IP des Rechners mit `ipconfig` nachsehen, hier `192.0.2.1`):
 
-***
+   ```sh
+   mkcert -install
+   mkcert -cert-file ohrenzeuge-lan.pem -key-file ohrenzeuge-lan-key.pem 192.0.2.1 localhost
+   ```
 
-# Editing this README
+   Beide Dateien außerhalb des Repositorys ablegen.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+2. **Root-Zertifikat aufs iPhone:** `mkcert -CAROOT` zeigt den Ordner mit `rootCA.pem`. Die Datei per AirDrop oder Mail aufs iPhone schicken und öffnen. Dann unter **Einstellungen › Profil geladen** installieren und unter **Einstellungen › Allgemein › Info › Zertifikatsvertrauenseinstellungen** für mkcert einschalten.
 
-## Suggestions for a good README
+3. **App mit HTTPS starten** (PowerShell, im Repository-Wurzelverzeichnis). Sobald Endpunkte konfiguriert sind, gilt die Adresse aus dem Startprofil nicht mehr. Deshalb steht `localhost:5080` hier noch einmal:
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+   ```powershell
+   $env:Kestrel__Endpoints__Http__Url = "http://localhost:5080"
+   $env:Kestrel__Endpoints__Https__Url = "https://0.0.0.0:5443"
+   $env:Kestrel__Endpoints__Https__Certificate__Path = "C:\Pfad\zu\ohrenzeuge-lan.pem"
+   $env:Kestrel__Endpoints__Https__Certificate__KeyPath = "C:\Pfad\zu\ohrenzeuge-lan-key.pem"
+   $env:App__AllowedOrigins = "http://localhost:5080;https://192.0.2.1:5443"
+   dotnet run --project src/Ohrenzeuge.Web
+   ```
 
-## Name
-Choose a self-explaining name for your project.
+   `App__AllowedOrigins` muss die Adresse enthalten, die das iPhone aufruft. Sonst lehnt Apple das Token ab (`UNAUTHORIZED_ERROR`). Die Windows-Firewall fragt beim ersten Start, ob die App im privaten Netz erreichbar sein darf.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+4. Auf dem iPhone in Safari **https://192.0.2.1:5443** öffnen.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+Gedruckte Testkarten zeigen per QR-Code auf `App:PublicBaseUrl`. Für Karten, die im WLAN funktionieren sollen, zusätzlich `$env:App__PublicBaseUrl = "https://192.0.2.1:5443"` setzen.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+## Tests
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```sh
+node .claude/verify.js
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Das ist das einzige Prüfkommando. Es baut die Solution, führt die xUnit-Tests (`tests/Ohrenzeuge.Tests`) aus, prüft die Frontend-Skripte mit `node --check` und führt die node:test-Tests aus `tests/js/` aus. Grün heißt Exit-Code 0. Die GitLab-Pipeline führt dieselben Prüfungen aus.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+## Betrieb auf dem Server
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Kurz: Jeder Push auf den Standard-Branch lässt die GitLab-Pipeline testen, das Image bauen, einen Rauchtest fahren und das Image als `:latest` in die Container-Registry des Projekts legen. Der Server zieht es per `docker compose pull` und läuft hinter einem Reverse Proxy, der HTTPS übernimmt. Der MusicKit-Schlüssel kommt als Secret dazu und steckt nie im Image.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+Die vollständige Anleitung steht in [`docs/BETRIEB.md`](docs/BETRIEB.md): Runner und Registry, Deploy-Token, `.env`, Schlüssel, Reverse Proxy, Sicherung, Updates, Schlüsselwechsel, Fehlersuche.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+## Lizenz
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+[GNU Affero General Public License v3.0](LICENSE.md)

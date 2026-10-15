@@ -136,7 +136,7 @@ docs/SPEC.md                    diese Datei
 docs/EDITIONEN.md               Anleitung neue Edition (wird erstellt)
 docs/BETRIEB.md                 Anleitung Docker, Reverse Proxy, Apple-Schlüssel (wird erstellt)
 docs/TESTPLAN.md                manueller Testplan (wird erstellt)
-README.md                       Schnellstart lokal (wird erstellt)
+README.md                       Schnellstart lokal, iPhone-Test (mkcert), Tests, Verweis auf BETRIEB.md
 ```
 
 ## 6. Konfiguration
