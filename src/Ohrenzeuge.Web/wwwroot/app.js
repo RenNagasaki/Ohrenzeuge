@@ -8,6 +8,7 @@ const pad = (n) => String(n).padStart(4, "0");
 const Ed = window.OzEditions;     // reine Editionslogik aus editions.js
 const Keys = window.OzKeys;       // Tastaturkürzel aus keys.js
 const Match = window.OzMatching;   // Trefferbewertung aus matching.js
+const Prep = window.OzPrepare;     // „Karten vorbereiten“ aus prepare.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -47,6 +48,9 @@ const el = {
   printBtn: $("#printBtn"), printDialog: $("#printDialog"), printForm: $("#printForm"), printEditionField: $("#printEditionField"),
   printEdition: $("#printEdition"), printFrom: $("#printFrom"), printTo: $("#printTo"), printRules: $("#printRules"),
   printInfo: $("#printInfo"), printLink: $("#printLink"),
+  prepareBtn: $("#prepareBtn"), prepareDialog: $("#prepareDialog"), prepareEditionField: $("#prepareEditionField"),
+  prepareEdition: $("#prepareEdition"), prepareCount: $("#prepareCount"), prepareProgress: $("#prepareProgress"),
+  prepareInfo: $("#prepareInfo"), prepareStart: $("#prepareStart"), prepareMissing: $("#prepareMissing"),
 };
 
 const state = {
@@ -63,6 +67,7 @@ const state = {
   playFrom: 0,          // Abspielzeit beim Tipp; erst wenn sie darüber hinausläuft, ist Ton zu hören
   audible: false,       // Ton kommt wirklich (isPlaying meldet MusicKit schon vorher)
   hasPlayed: false,     // aktuelle Karte lief seit dem Laden bzw. seit dem letzten Ende
+  preparing: null,      // AbortController, solange „Karten vorbereiten“ läuft
 };
 
 /* ---------- Lokaler Speicher (aktive Editionen, gespielte Karten, Admin-PIN) ---------- */
@@ -321,9 +326,15 @@ async function saveAutoMatch(edition, song, id) {
   song.appleId = id;
   song.appleIdSource = "auto";
   try {
-    const res = await sendJson("PUT", appleIdUrl(edition.slug, song.card), { appleId: id, source: "auto" });
-    if (res.ok || res.status === 409) applyAppleId(song, res.data);
+    await putAutoMatch(edition, song, id);
   } catch { /* offline o. ä. */ }
+}
+
+// PUT … source "auto"; übernimmt bei Erfolg (oder 409: es gibt schon eine manuelle Zuordnung) den gültigen Stand.
+async function putAutoMatch(edition, song, id, options) {
+  const res = await sendJson("PUT", appleIdUrl(edition.slug, song.card), { appleId: id, source: "auto" }, options);
+  if (res.ok || res.status === 409) applyAppleId(song, res.data);
+  return res;
 }
 
 async function loadEditions() {
@@ -492,6 +503,10 @@ function bindEvents() {
     updatePrint();
   });
   el.printForm.addEventListener("submit", (e) => e.preventDefault());
+  el.prepareBtn.addEventListener("click", openPrepare);
+  el.prepareEdition.addEventListener("change", updatePrepare);
+  el.prepareStart.addEventListener("click", togglePrepare);
+  el.prepareDialog.addEventListener("close", () => { if (state.preparing) state.preparing.abort(); });
   // Enter in einem Nummernfeld öffnet das PDF wie ein Klick auf den Link (ohne Submit-Knopf sendet der Browser
   // ein Formular mit zwei Feldern nicht von selbst ab).
   for (const input of [el.printFrom, el.printTo]) {
@@ -596,6 +611,97 @@ function updatePrint() {
   el.printInfo.textContent = selection.count === 1 ? "1 Karte" : `${fmtCount(selection.count)} Karten`;
   el.printLink.href = Ed.printUrl(edition.slug, selection, el.printRules.checked);
   el.printLink.removeAttribute("aria-disabled");
+}
+
+/* ---------- Karten vorbereiten (SPEC 17.6) ---------- */
+
+// Sucht für alle Karten einer Edition ohne Apple-ID einen Treffer (wie beim Laden einer Karte) und speichert ihn
+// per PUT auto. Danach kann der Multiplayer sie ziehen. Zeigt bewusst nur Zahlen und Nummern, keine Titel.
+function openPrepare() {
+  if (!state.preparing) {
+    const editions = [...state.editions.values()];
+    el.prepareEdition.replaceChildren(...editions.map((e) => new Option(`${e.name} (${e.code})`, e.slug)));
+    el.prepareEdition.value = (state.edition || editions[0]).slug;
+    el.prepareEditionField.hidden = editions.length === 1;
+    el.prepareProgress.hidden = true;
+    el.prepareMissing.hidden = true;
+    setPrepareInfo("");
+    updatePrepare();
+  }
+  el.prepareDialog.showModal();
+}
+
+function setPrepareInfo(text, warn = false) {
+  el.prepareInfo.textContent = text;
+  el.prepareInfo.classList.toggle("is-warn", warn);
+}
+
+function updatePrepare() {
+  const edition = state.editions.get(el.prepareEdition.value);
+  if (!edition) return;
+  const total = edition.cards.size;
+  const missing = Prep.missingCards(edition.cards.values()).length;
+  el.prepareCount.textContent = `${fmtCount(total - missing)} von ${fmtCount(total)} Karten haben einen Treffer`;
+  el.prepareStart.textContent = state.preparing ? "Abbrechen" : "Vorbereiten";
+  el.prepareStart.disabled = !state.preparing && (missing === 0 || !state.music);
+  el.prepareEdition.disabled = Boolean(state.preparing);
+  if (!state.preparing && !state.music) setPrepareInfo("Apple Music ist nicht bereit. Hinweis oben beachten.", true);
+  else if (!state.preparing && missing === 0 && !el.prepareInfo.textContent) setPrepareInfo("Alle Karten dieser Edition sind vorbereitet.");
+}
+
+async function togglePrepare() {
+  if (state.preparing) {
+    state.preparing.abort();
+    return;
+  }
+  const edition = state.editions.get(el.prepareEdition.value);
+  if (!edition || !state.music) return;
+  const cards = Prep.missingCards(edition.cards.values());
+  if (!cards.length) return;
+
+  state.preparing = new AbortController();
+  el.prepareProgress.hidden = false;
+  el.prepareProgress.max = cards.length;
+  el.prepareProgress.value = 0;
+  el.prepareMissing.hidden = true;
+  setPrepareInfo(`0 von ${fmtCount(cards.length)} Karten durchsucht …`);
+  updatePrepare();
+
+  let result;
+  try {
+    result = await Prep.prepareCards(cards, {
+      signal: state.preparing.signal,
+      find: (song) => findAppleId(song),
+      save: async (song, id) => {
+        const res = await putAutoMatch(edition, song, id, { askPin: true });
+        if (res.ok || res.status === 409) return "ok";
+        return res.status === 401 || res.status === 429 ? "denied" : "error";
+      },
+      onProgress: (p) => {
+        el.prepareProgress.value = p.done;
+        setPrepareInfo(`${fmtCount(p.done)} von ${fmtCount(p.total)} Karten durchsucht · ${fmtCount(p.found)} gefunden` +
+          (p.notFound.length ? ` · ${fmtCount(p.notFound.length)} ohne Treffer` : "") +
+          (p.errors ? ` · ${fmtCount(p.errors)} Fehler` : ""));
+        updatePrepare();
+      },
+    });
+  } finally {
+    state.preparing = null;
+  }
+
+  const summary = result.done ? `${fmtCount(result.found)} von ${fmtCount(result.done)} durchsuchten Karten gefunden.` : "";
+  const stopped = {
+    cancel: ["Abgebrochen. ", false],
+    denied: ["Ohne gültige Admin-PIN lässt sich nichts speichern. ", true],
+    errors: ["Zu viele Fehler hintereinander (Netz oder Apple Music). Später noch einmal versuchen. ", true],
+  }[result.stopped];
+  setPrepareInfo((stopped ? stopped[0] : "Fertig. ") + summary, stopped ? stopped[1] : false);
+  if (result.notFound.length) {
+    el.prepareMissing.textContent = `Ohne Treffer (im Spiel über „Anderen Treffer wählen“ zuordnen): ` +
+      result.notFound.map((n) => `${edition.code}-${pad(n)}`).join(", ");
+    el.prepareMissing.hidden = false;
+  }
+  updatePrepare();
 }
 
 const isStandalone = () =>

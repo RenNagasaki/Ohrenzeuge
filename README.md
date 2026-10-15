@@ -85,7 +85,7 @@ Gedruckte Testkarten zeigen per QR-Code auf `App:PublicBaseUrl`. Für Karten, di
 | Ordner | Inhalt |
 |---|---|
 | `src/Ohrenzeuge.Web/` | ASP.NET-Core-Server (Minimal API): Editionen, Song-Zuordnungen, MusicKit-Token, Titelbilder, Karten-PDF |
-| `src/Ohrenzeuge.Web/wwwroot/` | Frontend ohne Build-Schritt: `app.js` (Oberfläche), reine Logik in `editions.js`, `keys.js` und `matching.js` (Trefferbewertung) |
+| `src/Ohrenzeuge.Web/wwwroot/` | Frontend ohne Build-Schritt: `app.js` (Oberfläche), reine Logik in `editions.js`, `keys.js`, `matching.js` (Trefferbewertung) und `prepare.js` (Karten vorbereiten) |
 | `data/editions/` | eine JSON-Datei je Edition |
 | `tests/Ohrenzeuge.Tests/` | xUnit-Tests für den Server |
 | `tests/js/` | node:test-Tests für die reine Frontend-Logik |

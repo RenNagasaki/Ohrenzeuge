@@ -21,6 +21,7 @@
   <script src="editions.js" defer></script>
   <script src="keys.js" defer></script>
   <script src="matching.js" defer></script>
+  <script src="prepare.js" defer></script>
   <script src="app.js" defer></script>
   <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
 </head>
@@ -98,7 +99,10 @@
     <section class="editions" id="editions" aria-labelledby="editionsHead" hidden>
       <h2 id="editionsHead" class="editions-head">Editionen</h2>
       <ul id="editionList" class="edition-list"></ul>
-      <button id="printBtn" class="link" type="button">Karten drucken</button>
+      <div class="editions-tools">
+        <button id="printBtn" class="link" type="button">Karten drucken</button>
+        <button id="prepareBtn" class="link" type="button">Karten vorbereiten</button>
+      </div>
     </section>
   </main>
 
@@ -163,6 +167,25 @@
       <a id="printLink" class="btn btn-primary print-open" target="_blank" rel="noopener">PDF öffnen</a>
       <p class="picker-info">Beidseitig drucken mit Wenden an der langen Kante, in Originalgröße (100 %). Danach an den Schnittmarken schneiden.</p>
     </form>
+  </dialog>
+
+  <dialog id="prepareDialog" class="picker" aria-labelledby="prepareTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="prepareTitle">Karten vorbereiten</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <div class="print-form">
+      <p class="picker-info">Sucht für alle Karten ohne gespeicherten Treffer den passenden Song bei Apple Music und speichert ihn für alle Geräte. Im Online-Spiel kommen nur solche Karten vor. Titel werden dabei nicht angezeigt. Das Fenster bis zum Ende offen lassen; Schließen bricht ab.</p>
+      <label class="print-field" id="prepareEditionField">
+        <span>Edition</span>
+        <select id="prepareEdition"></select>
+      </label>
+      <p id="prepareCount" class="prepare-count" aria-live="polite"></p>
+      <progress id="prepareProgress" class="prepare-progress" max="1" value="0" hidden></progress>
+      <p id="prepareInfo" class="picker-info" aria-live="polite"></p>
+      <button id="prepareStart" class="btn btn-primary" type="button">Vorbereiten</button>
+      <p id="prepareMissing" class="picker-info prepare-missing" hidden></p>
+    </div>
   </dialog>
 
   <dialog id="picker" class="picker">

@@ -202,3 +202,30 @@ public class AdminPinTests(PinProtectedFactory factory) : IClassFixture<PinProte
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }
+
+/// <summary>Eigene Fixture, weil die Zähler sonst von den Schreibtests der anderen Klassen abhängen.</summary>
+public class PlayableCountTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFactory>
+{
+    private readonly HttpClient _client = factory.CreateClient();
+
+    private async Task<int> Playable(string slug)
+    {
+        var json = await _client.GetFromJsonAsync<JsonElement>("/api/editions");
+        return json.EnumerateArray().Single(e => e.GetProperty("slug").GetString() == slug).GetProperty("playableCount").GetInt32();
+    }
+
+    [Fact]
+    public async Task CountsEditionIdsAndOverrides_NotRemovedOnes()
+    {
+        Assert.Equal(0, await Playable("kino-serie"));
+        Assert.Equal(1, await Playable("test-edition"));   // Karte 42 hat eine appleId in der Datei
+
+        await _client.PutAsJsonAsync("/api/editions/test-edition/cards/1/apple-id", new { appleId = "1", source = "auto" });
+        await _client.PutAsJsonAsync("/api/editions/test-edition/cards/42/apple-id", new { appleId = "2", source = "manual" });
+        Assert.Equal(2, await Playable("test-edition"));   // 42 zählt nur einmal
+
+        await _client.DeleteAsync("/api/editions/test-edition/cards/1/apple-id");
+        Assert.Equal(1, await Playable("test-edition"));
+        Assert.Equal(0, await Playable("kino-serie"));     // gleiche Nummer, andere Edition
+    }
+}

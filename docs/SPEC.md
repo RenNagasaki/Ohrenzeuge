@@ -168,7 +168,7 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | Methode und Pfad | Zweck |
 |---|---|
 | `GET /api/musickit/token` | Liefert `{ token, expiresAt, storefront }`. Der Token wird im Speicher zwischengespeichert und erst neu signiert, wenn er weniger als 24 h gültig ist. Header `Cache-Control: no-store`. |
-| `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, Kartenanzahl. Ohne Karten. |
+| `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, Kartenanzahl (`cardCount`) und Anzahl der Karten mit gültiger Apple-ID (`playableCount`, Abschnitt 17.6). Ohne Karten. |
 | `GET /api/editions/{slug}/cards` | Alle Karten einer Edition, zusammengeführt mit `overrides.json`: Gibt es eine Zuordnung, steht sie in `appleId`, zusätzlich `appleIdSource: "auto" \| "manual"`. |
 | `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. Nach 5 falschen PINs in 15 Minuten antwortet der Server dieser Besucher-IP bis zum Ende des Zeitfensters mit 429 und `Retry-After`. |
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
@@ -355,7 +355,7 @@ Nach jedem Meilenstein kurz zusammenfassen, was fertig ist, wie man es testet un
 
 Damit ist Version 1 (die App für gedruckte Karten) fertig. Erst danach:
 
-10. **Online-Multiplayer** nach Abschnitt 17. Vor Beginn die offenen Punkte dort mit dem Nutzer klären und den Meilenstein in kleinere Schritte teilen.
+10. **Online-Multiplayer** nach Abschnitt 17, in den Schritten 10a bis 10g aus 17.7. Jeder Schritt wird einzeln abgenommen.
 
 ## 16. Vorbereitung durch den Nutzer (nicht Aufgabe von Claude)
 
@@ -369,7 +369,7 @@ Die `.p8`-Datei gehört **nicht** ins Repository.
 
 ## 17. Ausblick: Online-Multiplayer (Meilenstein 10, nach Version 1)
 
-Planungsstand, kein Auftrag für Version 1. Vor der Umsetzung mit dem Nutzer verfeinern.
+Version 1 ist abgenommen (15.10.2026). Die offenen Punkte sind am 15.10.2026 entschieden (17.6), umgesetzt wird in den Schritten aus 17.7.
 
 ### 17.1 Ziel
 
@@ -391,27 +391,66 @@ Mehrere Spieler an verschiedenen Orten spielen eine Runde Ohrenzeuge gemeinsam, 
 
 ### 17.4 Spielablauf
 
-1. Jeder Spieler bekommt eine aufgedeckte Startkarte (Jahr sichtbar) als Beginn seiner Zeitleiste.
-2. Reihum ist ein Spieler **am Zug**. Der Server zieht eine Karte aus den gewählten Editionen (gespielte Karten nicht doppelt). Alle hören den Song.
-3. Der Spieler am Zug legt die verdeckte Karte in seiner Zeitleiste an die Stelle, an der er das Jahr vermutet.
-4. Die anderen können innerhalb einer kurzen Frist **anzweifeln** (kostet einen Chip, Startbestand z. B. 2) und selbst eine Stelle in der Zeitleiste des Spielers am Zug wählen.
-5. **Auflösen** zeigt allen Jahr, Titel, Interpret und Cover. Richtig gelegt → Karte bleibt beim Spieler am Zug. Falsch gelegt → sie geht an den ersten Anzweifler mit richtiger Stelle, sonst ist sie weg.
+1. Jeder Spieler bekommt eine aufgedeckte Startkarte (Jahr sichtbar) als Beginn seiner Zeitleiste. Die Reihenfolge der Spieler lost der Server beim Start aus.
+2. Reihum ist ein Spieler **am Zug**. Der Server zieht eine Karte aus den gewählten Editionen (gespielte Karten nicht doppelt, nur Karten mit Apple-ID, siehe 17.6). Alle hören den Song.
+3. Der Spieler am Zug legt die verdeckte Karte in seiner Zeitleiste an die Stelle, an der er das Jahr vermutet. Statt zu legen kann er 3 Chips abgeben („Karte kaufen“): Die Karte kommt dann ohne Anzweifeln an die richtige Stelle.
+4. Die anderen können innerhalb einer kurzen Frist **anzweifeln** (kostet einen Chip) und eine andere Lücke in der Zeitleiste des Spielers am Zug wählen. Jede Lücke kann nur einer wählen; wer zuerst zweifelt, wählt zuerst.
+5. **Auflösen** zeigt allen Jahr, Titel, Interpret und Cover. Richtig gelegt → Karte bleibt beim Spieler am Zug. Falsch gelegt → sie geht an den Anzweifler mit der richtigen Lücke (es kann nur einen geben), sonst ist sie weg.
 6. Optional: Wer Titel und Interpret nennt, bekommt einen Chip. Das läuft mündlich; der Spielleiter bestätigt per Tipp.
-7. Wer zuerst die Zielzahl an Karten hat, gewinnt.
+7. Wer zuerst die Zielzahl an Karten hat, gewinnt (geprüft am Ende jedes Zugs, auch für Anzweifler).
 
-Die genauen Regeln (Fristen, Chips, Bonus) sind Einstellungen des Raums und vor der Umsetzung festzulegen.
+Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards.
 
 ### 17.5 Technik
 
 - **Echtzeit über SignalR** im bestehenden ASP.NET-Core-Backend, im selben Container. Der Reverse Proxy davor muss WebSockets durchleiten.
-- Der Server hält den Spielstand und entscheidet über richtig und falsch. Die Geräte zeigen nur an.
+- Der Server hält den Spielstand und entscheidet über richtig und falsch. Die Geräte zeigen nur an. Die Spielregeln stecken in einer reinen C#-Klasse ohne SignalR (Zeit über `TimeProvider`), damit sie sich mit xUnit vollständig testen lassen; der Hub reicht nur weiter.
 - **Spoiler-Schutz:** Titel, Interpret und Jahr gehen erst beim Auflösen an die Geräte. Vorher bekommen sie nur die Apple-ID zum Abspielen. Wer schummeln will, kann die ID nachschlagen; für private Runden ist das hinnehmbar.
-- Die Song-Zuordnungen (`overrides.json`) und die Trefferbewertung werden wiederverwendet. Karten ohne Apple-ID werden vor dem Ziehen aufgelöst oder übersprungen.
+- Die Song-Zuordnungen (`overrides.json`, gültige ID über `EffectiveAppleId`) werden wiederverwendet. Der Server spricht weiterhin nie mit Apple, die Trefferbewertung bleibt nur in JS (8.2).
+- **Ton auf dem iPhone:** iOS spielt nur nach einem Tipp. Ob ein Startsignal vom Server nach dem ersten Tipp ohne neuen Tipp abspielen darf, hängt davon ab, ob MusicKit sein Audio-Element wiederverwendet (nicht dokumentiert). Das wird in 10c zuerst auf dem iPhone geprüft. Die Raumeinstellung „Sofort abspielen“ (17.6) steuert das Verhalten: an → das Gerät spielt beim Startsignal selbst los; aus → beim Startsignal ist der Song schon vorbereitet (`queueSong`), und jedes Gerät zeigt einen großen Knopf „Hören“. Verweigert ein Gerät den Start ohne Tipp, zeigt es denselben Knopf. Der Server wartet nicht auf das Gerät.
 
-### 17.6 Offene Punkte (vor Meilenstein 10 klären)
+### 17.6 Entscheidungen (15.10.2026)
 
-- Genaue Regeln und Standardwerte (17.4).
-- Ob es auch einen Modus „alle in einem Raum, ein Gerät spielt den Ton“ geben soll.
-- Ob der Spielleiter Spieler entfernen und Runden abbrechen kann.
-- Missbrauchsschutz für öffentlich erreichbare Räume (Rate-Limit, Raumcode-Länge).
-- Anzeige auf dem PC als gemeinsamer Bildschirm (Tisch-Ansicht) zusätzlich zur Handy-Ansicht.
+**Regeln und Standardwerte** (alles Einstellungen des Raums):
+
+| Einstellung | Standard | Spielraum |
+|---|---|---|
+| Zielzahl (Startkarte zählt mit) | 10 | 5–15 |
+| Zugfrist ab Songstart; wer bis dahin nicht gelegt hat, verliert die Karte (sie ist weg) | 90 s | aus, 60, 90, 120 s |
+| Frist zum Anzweifeln nach dem Legen | 15 s | 10–30 s |
+| Chips zu Beginn / höchstens | 2 / 5 | 0–5 / 3–10 |
+| Anzweifeln | 1 Chip | — |
+| Song überspringen (Spieler am Zug, neue Karte, Zug bleibt) | 1 Chip | — |
+| Karte kaufen (Spieler am Zug, vor dem Legen) | 3 Chips | an/aus, Standard an |
+| Bonus für Titel + Interpret | an, +1 Chip | an/aus |
+| Sofort abspielen beim Startsignal (sonst Knopf „Hören“ auf jedem Gerät, 17.5) | an | an/aus |
+
+- **Gleiches Jahr:** Liegt eine Karte mit demselben Jahr daneben, zählen beide Seiten als richtig.
+- **Bonus:** Der Spieler am Zug tippt vor dem Auflösen „Ich kenne Titel und Interpret“, sagt es an, und nach dem Auflösen bestätigt der Spielleiter per Tipp. Ist der Spielleiter selbst am Zug, bestätigt er sich selbst. Keine Texteingabe, kein Textabgleich auf dem Server. Mehr als das Höchstmaß an Chips gibt es nicht.
+
+**Karten ohne Apple-ID:** Der Server zieht nur Karten, für die eine gültige Apple-ID feststeht; die anderen werden übersprungen. Neues Werkzeug „Karten vorbereiten“ im Einzelspiel (mit Admin-PIN, falls gesetzt): sucht für alle fehlenden Karten einer Edition mit `matching.js` und speichert Treffer per `PUT … source: "auto"`, gebremst, mit Fortschritt und Abbruch. Umgesetzt in 10a: Dialog „Karten vorbereiten“ unter der Editionsliste, Ablauf in `wwwroot/prepare.js` (300 ms Pause je Karte, nach Fehlern 5 s, nach 5 Fehlern in Folge Schluss; falsche oder fehlende PIN beendet den Lauf), Karten ohne Treffer werden als Kürzel-Nummer aufgelistet. Beim Eröffnen eines Raums steht je Edition „812 von 1.028 Karten spielbar“. Kein C#-Port der Bewertung; der Spielleiter bekommt keine Songdaten, und Zuordnungen entstehen weiterhin nur über die bestehenden, PIN-geschützten Endpunkte.
+
+**Spielleiter-Rechte:** Spieler entfernen (auch in der Lobby), Zug überspringen (z. B. Spieler abwesend), Karte verwerfen (der Song spielt nicht; neue Karte, derselbe Spieler, kein Chip), Spiel beenden. Ist der Spielleiter länger als 2 min getrennt, geht die Rolle an den nächsten verbundenen Spieler.
+
+**Missbrauchsschutz** (Grenzen per Konfiguration `App:Rooms:*`):
+
+- Raumcode aus 4 Zeichen, Alphabet ohne verwechselbare Zeichen (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, 32⁴ ≈ 1 Mio.). Groß- und Kleinschreibung egal.
+- Eröffnen kann jeder, ohne PIN. Höchstens 20 Räume gleichzeitig, 3 je IP.
+- Beitritt: nach 10 unbekannten Codes je Minute und IP antwortet der Server mit 429 (Muster wie `PinAttemptLimiter`).
+- Wiederbeitritts-Schlüssel mit 128 Bit Zufall, nur im Gerät (`localStorage`, Präfix `oz-`).
+- Anzeigename 1–20 Zeichen, eindeutig im Raum; 2 bis 8 Spieler.
+- Ein Raum endet nach 30 min ohne Aktivität, spätestens nach 6 h, sonst nach Spielende.
+
+**Tisch-Ansicht und Ton am Tisch:** Ja, als später Schritt (10f). Ein PC oder Fernseher tritt als „Tisch“ bei (kein Spieler, zählt nicht zu den 8): zeigt alle Zeitleisten groß, wer am Zug ist, Fristen und die Auflösung. Der Raum kann „Ton nur am Tisch“ einstellen; dann bleiben die Handys stumm und dienen nur zum Legen und Anzweifeln.
+
+### 17.7 Schritte (jeder einzeln abnehmbar)
+
+- **10a Karten vorbereiten:** Werkzeug im Einzelspiel (17.6), dazu `GET /api/editions` mit Anzahl der Karten mit Apple-ID. Unabhängig vom Multiplayer nützlich. Abnahme: Edition einmal vorbereiten, Zahl steigt, Einzelspiel unverändert.
+- **10b Raum und Beitritt:** SignalR-Hub, Raum eröffnen (Editionen, Einstellungen aus 17.6), Code, Link `/r/{code}` und QR-Code, Lobby mit Namen, Wiederbeitritt nach Verbindungsverlust, Spieler entfernen, Rolle wandert, Grenzen und Ablauf aus 17.6, WebSockets in `docs/BETRIEB.md`. Abnahme: zwei Browser am PC und ein iPhone in einer Lobby, Neuladen behält den Platz.
+- **10c Ziehen und Start:** Spiel starten, Startkarten, Reihenfolge, Server zieht (nur Karten mit Apple-ID, nicht doppelt), Startsignal, jedes Gerät bereitet vor und spielt; Raumeinstellung „Sofort abspielen“ (Standard an, sonst Knopf „Hören“; Rückfall auf den Knopf, wenn ein Gerät den Start verweigert), iPhone-Test zum Start ohne Tipp (17.5). Karte verwerfen. Abnahme: alle hören denselben Song, niemand sieht vorher Titel oder Jahr.
+- **10d Zeitleiste, Legen und Auflösen:** Zeitleiste je Spieler, Legen in eine Lücke, Zugfrist, Auflösen mit Jahr/Titel/Interpret/Cover, richtig/falsch, gleiches Jahr, nächster Zug, Zug überspringen, Sieg bei Zielzahl, Spiel beenden. Abnahme: ganzes Spiel ohne Chips bis zum Sieg.
+- **10e Chips:** Anzweifeln mit Frist und einmaligen Lücken, Karte an den richtigen Anzweifler, Song überspringen, Karte kaufen, Bonus mit Bestätigung, Höchstmaß. Abnahme: alle Chip-Fälle in einer Runde.
+- **10f Tisch-Ansicht:** Tisch-Gerät, Großanzeige am PC, „Ton nur am Tisch“.
+- **10g Abschluss:** `docs/TESTPLAN.md` um Multiplayer ergänzen, README und CLAUDE.md nachziehen, Testlauf auf dem Server hinter dem Reverse Proxy.
+
+Tests in jedem Schritt: Spielregeln und Raumverwaltung mit xUnit (ohne Netz), Hub mit einem echten SignalR-Client gegen `WebApplicationFactory`, reine Frontend-Logik als node:test.

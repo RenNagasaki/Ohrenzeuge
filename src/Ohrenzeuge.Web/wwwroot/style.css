@@ -249,6 +249,11 @@ label.edition-toggle { cursor: pointer; }
 .print-open { text-align: center; text-decoration: none; }
 .print-open[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 #printInfo.is-warn { color: var(--ticket); font-weight: 700; }
+.editions-tools { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.prepare-count { margin: 0; font-size: 18px; font-weight: 700; color: var(--ticket); }
+.prepare-progress { width: 100%; height: 10px; accent-color: var(--gold); }
+#prepareInfo.is-warn { color: var(--ticket); font-weight: 700; }
+.prepare-missing { overflow-wrap: anywhere; }
 
 /* Rückfrage: aus welcher Edition? */
 .ask-list { display: flex; flex-direction: column; gap: 10px; }

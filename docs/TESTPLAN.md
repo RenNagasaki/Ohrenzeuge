@@ -61,6 +61,8 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 - [ ] „Gespeicherte Zuordnung entfernen“ → die Karte nutzt wieder die automatische Suche.
 - [ ] Sechs falsche PINs hintereinander (auf einem Testgerät, `oz-admin-pin` vorher aus dem Speicher löschen oder in einem privaten Fenster) → ab dem sechsten Versuch „Zu viele falsche PINs“, nach 15 Minuten geht es wieder.
 
+- [ ] „Karten vorbereiten“ (unter der Editionsliste): Zähler „… von 1.028 Karten haben einen Treffer“, „Vorbereiten“ fragt einmal nach der PIN, Fortschritt läuft, kein Titel erscheint. Schließen bricht ab; ein neuer Lauf macht bei den noch fehlenden Karten weiter. Am Ende stehen Karten ohne Treffer als `KS-0042` da; eine davon laden und über „Anderen Treffer wählen“ zuordnen → Zähler steigt um eins.
+
 ## 8. Karten drucken
 
 - [ ] Am PC „Karten drucken“: Edition wählen, Bereich `1` bis `24`, Spielregeln an → PDF öffnet in einem neuen Tab.
