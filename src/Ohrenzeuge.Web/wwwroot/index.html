@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ohrenzeuge</title>
-  <!-- Kartenlinks /c/{slug}/{card} liefern diese Seite aus; relative Pfade gelten trotzdem ab der Wurzel. -->
+  <!-- Karten- und Raumlinks (/c/{slug}/{card}, /r/{code}) liefern diese Seite aus; relative Pfade gelten trotzdem ab der Wurzel. -->
   <base href="/">
   <meta name="theme-color" content="#22070F">
   <meta name="mobile-web-app-capable" content="yes">
@@ -18,10 +18,12 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@9.0.6/dist/browser/signalr.min.js" defer></script>
   <script src="editions.js" defer></script>
   <script src="keys.js" defer></script>
   <script src="matching.js" defer></script>
   <script src="prepare.js" defer></script>
+  <script src="rooms.js" defer></script>
   <script src="app.js" defer></script>
   <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
 </head>
@@ -34,7 +36,7 @@
     </div>
   </header>
 
-  <main class="stage">
+  <main class="stage" id="stage">
     <p id="notice" class="notice" hidden></p>
 
     <div class="ticket" id="ticket">
@@ -94,6 +96,7 @@
         <button class="btn btn-quiet" type="submit">Laden</button>
       </form>
       <button id="randomBtn" class="btn btn-quiet btn-wide" type="button" aria-keyshortcuts="N" title="Zufällige Karte (N)">Zufällige Karte ziehen</button>
+      <button id="roomBtn" class="btn btn-quiet btn-wide" type="button">Online mit anderen spielen</button>
     </div>
 
     <section class="editions" id="editions" aria-labelledby="editionsHead" hidden>
@@ -104,6 +107,42 @@
         <button id="prepareBtn" class="link" type="button">Karten vorbereiten</button>
       </div>
     </section>
+  </main>
+
+  <!-- Online-Raum (SPEC 17, Schritt 10b): ersetzt im Raum die Einzelspiel-Ansicht -->
+  <main class="room-stage" id="roomStage" hidden>
+    <div class="ticket room-ticket">
+      <div class="ticket-main">
+        <span class="ticket-label">Raumcode</span>
+        <span class="ticket-no room-code" id="roomCode">––––</span>
+        <span class="ticket-status" id="roomConn" aria-live="polite"></span>
+      </div>
+      <div class="ticket-stub" aria-hidden="true"></div>
+    </div>
+
+    <section class="room-share" aria-label="Mitspieler einladen">
+      <img id="roomQr" class="room-qr" alt="QR-Code zum Beitreten" width="168" height="168">
+      <div class="room-share-text">
+        <p class="picker-info">Mitspieler scannen den Code mit der Kamera oder öffnen den Link:</p>
+        <p id="roomLink" class="room-link"></p>
+        <button id="roomShare" class="btn btn-quiet" type="button">Link teilen</button>
+      </div>
+    </section>
+
+    <section class="room-block room-block-players" aria-labelledby="roomPlayersHead">
+      <h2 id="roomPlayersHead" class="editions-head">Spieler</h2>
+      <ul id="roomPlayers" class="room-players"></ul>
+      <p id="roomStatus" class="room-status" aria-live="polite"></p>
+    </section>
+
+    <section class="room-block" aria-labelledby="roomEditionsHead">
+      <h2 id="roomEditionsHead" class="editions-head">Editionen</h2>
+      <ul id="roomEditions" class="room-editions"></ul>
+      <h2 class="editions-head room-rules-head">Regeln</h2>
+      <ul id="roomRules" class="room-rules"></ul>
+    </section>
+
+    <button id="roomLeave" class="btn btn-quiet btn-wide room-leave" type="button">Raum verlassen</button>
   </main>
 
   <div class="scanner" id="scanner" role="dialog" aria-modal="true" aria-label="Karte scannen" hidden>
@@ -185,6 +224,39 @@
       <p id="prepareInfo" class="picker-info" aria-live="polite"></p>
       <button id="prepareStart" class="btn btn-primary" type="button">Vorbereiten</button>
       <p id="prepareMissing" class="picker-info prepare-missing" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog id="roomDialog" class="picker" aria-labelledby="roomTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="roomTitle">Online spielen</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <div class="print-form">
+      <p class="picker-info">Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen.</p>
+      <label class="print-field">
+        <span>Dein Name</span>
+        <input id="roomName" maxlength="40" autocomplete="nickname" spellcheck="false" enterkeyhint="next">
+      </label>
+      <form id="joinForm" class="room-section" autocomplete="off" novalidate>
+        <h4 class="editions-head">Raum beitreten</h4>
+        <div class="manual">
+          <label for="joinCode" class="sr-only">Raumcode</label>
+          <input id="joinCode" maxlength="40" autocapitalize="characters" spellcheck="false" placeholder="Raumcode, z. B. K7QX">
+          <button id="joinBtn" class="btn btn-primary" type="submit">Beitreten</button>
+        </div>
+        <p id="joinPreview" class="picker-info" aria-live="polite"></p>
+      </form>
+      <form id="createForm" class="room-section" autocomplete="off" novalidate>
+        <h4 class="editions-head">Neuen Raum eröffnen</h4>
+        <ul id="createEditions" class="edition-list"></ul>
+        <details class="room-details">
+          <summary>Regeln anpassen</summary>
+          <div id="createSettings" class="room-settings-form"></div>
+        </details>
+        <button id="createBtn" class="btn btn-primary" type="submit">Raum eröffnen</button>
+      </form>
+      <p id="roomInfo" class="picker-info" aria-live="polite"></p>
     </div>
   </dialog>
 

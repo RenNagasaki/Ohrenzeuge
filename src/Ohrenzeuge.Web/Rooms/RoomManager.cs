@@ -1,0 +1,355 @@
+using System.Buffers.Text;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.Options;
+
+namespace Ohrenzeuge.Web.Rooms;
+
+public interface IRoomManager
+{
+    /// <summary>Raum eröffnen; der Aufrufer wird Spielleiter. <paramref name="editions"/> prüft der Aufrufer gegen den Katalog.</summary>
+    RoomResult Create(string connectionId, string? clientIp, string? name, IReadOnlyList<string> editions, RoomSettings settings);
+
+    RoomResult Join(string connectionId, string? code, string? name);
+
+    /// <summary>Zurück auf den eigenen Platz, etwa nach Neuladen oder Verbindungsverlust.</summary>
+    RoomResult Rejoin(string connectionId, string? code, string? key);
+
+    /// <summary>Raum freiwillig verlassen; der Platz ist danach weg. Der letzte Spieler beendet den Raum.</summary>
+    RoomResult Leave(string connectionId);
+
+    /// <summary>Nur der Spielleiter: einen Spieler entfernen (auch einen getrennten).</summary>
+    RoomResult Kick(string connectionId, string? playerId);
+
+    /// <summary>Verbindung weg; der Platz bleibt für den Wiederbeitritt. Liefert den neuen Stand oder <c>null</c>.</summary>
+    RoomView? Disconnected(string connectionId);
+
+    /// <summary>Abgelaufene Räume beenden und die Leitung getrennter Spielleiter weitergeben.</summary>
+    SweepResult Sweep();
+
+    RoomPreview? Preview(string? code);
+
+    /// <summary>Raumcode der Verbindung, <c>null</c> = in keinem Raum.</summary>
+    string? CodeOf(string connectionId);
+
+    int Count { get; }
+}
+
+/// <summary>
+/// Räume und Plätze im Speicher (SPEC 17.3, 17.6). Ohne SignalR, Zeit über <see cref="TimeProvider"/>, damit sich alles
+/// mit xUnit testen lässt; <see cref="RoomHub"/> reicht nur weiter. Ein Lock für alles: Es gibt höchstens 20 Räume mit je
+/// 8 Spielern, und jede Aktion ist kurz.
+/// </summary>
+public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options) : IRoomManager
+{
+    public const int MinPlayers = 2;
+    public const int MaxPlayers = 8;
+    public const int MaxNameLength = 20;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Room> _rooms = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Room Room, Player Player)> _connections = new(StringComparer.Ordinal);
+
+    private RoomOptions Limits => options.Value;
+
+    private sealed class Room(string code, string? creatorIp, IReadOnlyList<string> editions, RoomSettings settings, DateTimeOffset now)
+    {
+        public string Code { get; } = code;
+        public string? CreatorIp { get; } = creatorIp;
+        public IReadOnlyList<string> Editions { get; } = editions;
+        public RoomSettings Settings { get; } = settings;
+        public DateTimeOffset CreatedAt { get; } = now;
+        public DateTimeOffset LastActivity { get; set; } = now;
+        public List<Player> Players { get; } = [];
+        public Player? Host { get; set; }
+    }
+
+    private sealed class Player(string id, string name, byte[] key)
+    {
+        public string Id { get; } = id;
+        public string Name { get; } = name;
+        public byte[] Key { get; } = key;
+        public string? ConnectionId { get; set; }
+        public DateTimeOffset? DisconnectedAt { get; set; }
+    }
+
+    public int Count
+    {
+        get { lock (_gate) return _rooms.Count; }
+    }
+
+    public RoomResult Create(string connectionId, string? clientIp, string? name, IReadOnlyList<string> editions, RoomSettings settings)
+    {
+        lock (_gate)
+        {
+            if (_connections.ContainsKey(connectionId))
+                return AlreadyInRoom();
+            if (NormalizeName(name) is not { } displayName)
+                return InvalidName();
+            if (editions.Count == 0)
+                return RoomResult.Fail(RoomErrors.InvalidEditions, "Bitte mindestens eine Edition wählen.");
+            if (settings.Validate() is { } invalid)
+                return RoomResult.Fail(RoomErrors.InvalidSettings, invalid);
+            if (_rooms.Count >= Limits.MaxRooms)
+                return RoomResult.Fail(RoomErrors.TooManyRooms, "Auf dem Server sind gerade zu viele Räume offen. Bitte später noch einmal versuchen.");
+            if (clientIp is not null && _rooms.Values.Count(r => r.CreatorIp == clientIp) >= Limits.MaxRoomsPerIp)
+                return RoomResult.Fail(RoomErrors.TooManyRoomsFromIp, $"Von deinem Anschluss sind schon {Limits.MaxRoomsPerIp} Räume offen. Erst einen davon beenden.");
+
+            var code = NewCode();
+            var room = new Room(code, clientIp, editions.Distinct().ToArray(), settings, time.GetUtcNow());
+            _rooms[code] = room;
+            var player = Seat(room, connectionId, displayName);
+            room.Host = player;
+            return Success(room, player);
+        }
+    }
+
+    public RoomResult Join(string connectionId, string? code, string? name)
+    {
+        lock (_gate)
+        {
+            if (_connections.ContainsKey(connectionId))
+                return AlreadyInRoom();
+            if (FindRoom(code) is not { } room)
+                return UnknownRoom();
+            if (NormalizeName(name) is not { } displayName)
+                return InvalidName();
+            if (room.Players.Count >= MaxPlayers)
+                return RoomResult.Fail(RoomErrors.RoomFull, $"Der Raum ist voll ({MaxPlayers} Spieler).");
+            if (room.Players.Any(p => string.Equals(p.Name, displayName, StringComparison.OrdinalIgnoreCase)))
+                return RoomResult.Fail(RoomErrors.NameTaken, $"Den Namen „{displayName}“ gibt es in diesem Raum schon. Bitte einen anderen wählen.");
+
+            var player = Seat(room, connectionId, displayName);
+            return Success(room, player);
+        }
+    }
+
+    public RoomResult Rejoin(string connectionId, string? code, string? key)
+    {
+        lock (_gate)
+        {
+            if (FindRoom(code) is not { } room)
+                return UnknownRoom();
+            var player = FindByKey(room, key);
+            if (player is null)
+                return RoomResult.Fail(RoomErrors.UnknownSeat, "Dein Platz in diesem Raum ist nicht mehr frei. Du kannst neu beitreten.");
+            if (_connections.TryGetValue(connectionId, out var current) && current.Player != player)
+                return AlreadyInRoom();
+
+            // Dasselbe Gerät in einem zweiten Fenster (gleicher Schlüssel): Das neue übernimmt den Platz.
+            var displaced = player.ConnectionId is { } old && old != connectionId ? old : null;
+            if (displaced is not null)
+                _connections.Remove(displaced);
+            player.ConnectionId = connectionId;
+            player.DisconnectedAt = null;
+            _connections[connectionId] = (room, player);
+            room.LastActivity = time.GetUtcNow();
+            return Success(room, player) with { Displaced = displaced, DisplacedReason = displaced is null ? null : RoomReasons.Elsewhere };
+        }
+    }
+
+    public RoomResult Leave(string connectionId)
+    {
+        lock (_gate)
+        {
+            if (!_connections.Remove(connectionId, out var seat))
+                return NotInRoom();
+            var (room, player) = seat;
+            RemovePlayer(room, player);
+            return new RoomResult(Room: _rooms.ContainsKey(room.Code) ? View(room) : null);
+        }
+    }
+
+    public RoomResult Kick(string connectionId, string? playerId)
+    {
+        lock (_gate)
+        {
+            if (!_connections.TryGetValue(connectionId, out var seat))
+                return NotInRoom();
+            var (room, caller) = seat;
+            if (room.Host != caller)
+                return RoomResult.Fail(RoomErrors.NotHost, "Nur der Spielleiter kann Spieler entfernen.");
+            var target = room.Players.FirstOrDefault(p => p.Id == playerId);
+            if (target is null || target == caller)
+                return RoomResult.Fail(RoomErrors.UnknownPlayer, "Diesen Spieler gibt es im Raum nicht (mehr).");
+
+            if (target.ConnectionId is { } targetConnection)
+                _connections.Remove(targetConnection);
+            RemovePlayer(room, target);
+            return new RoomResult(Room: View(room), Displaced: target.ConnectionId, DisplacedReason: RoomReasons.Kicked);
+        }
+    }
+
+    public RoomView? Disconnected(string connectionId)
+    {
+        lock (_gate)
+        {
+            if (!_connections.Remove(connectionId, out var seat))
+                return null;
+            var (room, player) = seat;
+            player.ConnectionId = null;
+            player.DisconnectedAt = time.GetUtcNow();
+            return View(room);
+        }
+    }
+
+    public SweepResult Sweep()
+    {
+        lock (_gate)
+        {
+            var now = time.GetUtcNow();
+            var closed = new List<ClosedRoom>();
+            var changed = new List<RoomView>();
+            foreach (var room in _rooms.Values.ToArray())
+            {
+                var reason = now - room.CreatedAt >= Limits.MaxLifetime ? RoomReasons.Lifetime
+                    : now - room.LastActivity >= Limits.IdleTimeout ? RoomReasons.Idle
+                    : null;
+                if (reason is not null)
+                {
+                    closed.Add(new ClosedRoom(room.Code, reason, CloseRoom(room)));
+                    continue;
+                }
+
+                if (room.Host is { ConnectionId: null, DisconnectedAt: { } since } host
+                    && now - since >= Limits.HostGrace
+                    && NextHost(room, host, connectedOnly: true) is { } next)
+                {
+                    room.Host = next;
+                    changed.Add(View(room));
+                }
+            }
+            return new SweepResult(closed, changed);
+        }
+    }
+
+    public RoomPreview? Preview(string? code)
+    {
+        lock (_gate)
+        {
+            return FindRoom(code) is { } room
+                ? new RoomPreview(room.Code, "lobby", room.Editions, room.Players.Count, MaxPlayers)
+                : null;
+        }
+    }
+
+    public string? CodeOf(string connectionId)
+    {
+        lock (_gate) return _connections.TryGetValue(connectionId, out var seat) ? seat.Room.Code : null;
+    }
+
+    // ---------- intern (immer unter _gate) ----------
+
+    private Player Seat(Room room, string connectionId, string name)
+    {
+        var player = new Player(NewPlayerId(room), name, RandomNumberGenerator.GetBytes(16)) { ConnectionId = connectionId };
+        room.Players.Add(player);
+        room.LastActivity = time.GetUtcNow();
+        _connections[connectionId] = (room, player);
+        return player;
+    }
+
+    private void RemovePlayer(Room room, Player player)
+    {
+        if (room.Host == player)
+            room.Host = NextHost(room, player, connectedOnly: true) ?? NextHost(room, player, connectedOnly: false);
+        room.Players.Remove(player);
+        room.LastActivity = time.GetUtcNow();
+        if (room.Players.Count == 0)
+            CloseRoom(room);
+    }
+
+    /// <summary>Der nächste Spieler nach <paramref name="current"/> in Beitrittsreihenfolge, ringsum.</summary>
+    private static Player? NextHost(Room room, Player current, bool connectedOnly)
+    {
+        var start = room.Players.IndexOf(current);
+        for (var i = 1; i < room.Players.Count; i++)
+        {
+            var candidate = room.Players[(start + i) % room.Players.Count];
+            if (!connectedOnly || candidate.ConnectionId is not null)
+                return candidate;
+        }
+        return null;
+    }
+
+    private List<string> CloseRoom(Room room)
+    {
+        var connections = room.Players.Select(p => p.ConnectionId).OfType<string>().ToList();
+        foreach (var connection in connections)
+            _connections.Remove(connection);
+        _rooms.Remove(room.Code);
+        return connections;
+    }
+
+    private Room? FindRoom(string? code) =>
+        RoomCode.Normalize(code) is { } normalized && _rooms.TryGetValue(normalized, out var room) ? room : null;
+
+    private static Player? FindByKey(Room room, string? key)
+    {
+        byte[] sent;
+        try
+        {
+            sent = key is { Length: > 0 } ? Base64Url.DecodeFromChars(key) : [];
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+        return sent.Length == 16 ? room.Players.FirstOrDefault(p => CryptographicOperations.FixedTimeEquals(p.Key, sent)) : null;
+    }
+
+    private string NewCode()
+    {
+        string code;
+        do code = RoomCode.Generate();
+        while (_rooms.ContainsKey(code));
+        return code;
+    }
+
+    private static string NewPlayerId(Room room)
+    {
+        string id;
+        do id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
+        while (room.Players.Any(p => p.Id == id));
+        return id;
+    }
+
+    /// <summary>1–20 Zeichen (Emoji zählen als eins), ohne Steuerzeichen, Leerraum innen auf ein Zeichen gekürzt.</summary>
+    internal static string? NormalizeName(string? name)
+    {
+        if (name is null)
+            return null;
+        var trimmed = string.Join(' ', name.Normalize(NormalizationForm.FormC)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        if (trimmed.Length == 0 || trimmed.Any(char.IsControl))
+            return null;
+        var length = new StringInfo(trimmed).LengthInTextElements;
+        return length <= MaxNameLength ? trimmed : null;
+    }
+
+    private RoomResult Success(Room room, Player player) =>
+        new(Room: View(room), You: new Seat(player.Id, Base64Url.EncodeToString(player.Key)));
+
+    private static RoomView View(Room room) => new(
+        room.Code,
+        "lobby",
+        room.Host?.Id ?? "",
+        room.Editions,
+        room.Settings,
+        room.Players.Select(p => new PlayerView(p.Id, p.Name, p.ConnectionId is not null, p == room.Host)).ToArray(),
+        MinPlayers,
+        MaxPlayers);
+
+    private static RoomResult InvalidName() =>
+        RoomResult.Fail(RoomErrors.InvalidName, $"Bitte einen Namen mit 1 bis {MaxNameLength} Zeichen eingeben.");
+
+    private static RoomResult UnknownRoom() =>
+        RoomResult.Fail(RoomErrors.UnknownRoom, "Einen Raum mit diesem Code gibt es nicht (mehr).");
+
+    private static RoomResult NotInRoom() =>
+        RoomResult.Fail(RoomErrors.NotInRoom, "Du bist in keinem Raum.");
+
+    private static RoomResult AlreadyInRoom() =>
+        RoomResult.Fail(RoomErrors.AlreadyInRoom, "Du bist schon in einem Raum. Erst verlassen, dann neu beitreten.");
+}

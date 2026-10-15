@@ -18,11 +18,7 @@ public static class EditionEndpoints
         var api = app.MapGroup("/api/editions");
 
         api.MapGet("/", (IEditionCatalog catalog, IOverrideStore overrides) => catalog.Editions.Select(e =>
-        {
-            var stored = overrides.GetForEdition(e.Slug);
-            var playable = e.Cards.Count(c => EffectiveAppleId.For(c, stored.GetValueOrDefault(c.Number)).AppleId is not null);
-            return new EditionSummaryDto(e.Slug, e.Code, e.Name, e.Description, e.Color, e.Cards.Count, playable);
-        }));
+            new EditionSummaryDto(e.Slug, e.Code, e.Name, e.Description, e.Color, e.Cards.Count, EffectiveAppleId.CountPlayable(e, overrides))));
 
         // Karten zusammengeführt mit overrides.json (Vorrang siehe EffectiveAppleId). workImage ist die Adresse des
         // abgelegten Titelbilds (nicht die Quelle aus der Editionsdatei); null, solange keins da ist.

@@ -18,4 +18,11 @@ public sealed record EffectiveAppleId(string? AppleId, string? Source)
         not null => new(stored.AppleId, AppleIdSources.Auto),
         _ => new(null, null),
     };
+
+    /// <summary>Karten der Edition mit gültiger Apple-ID; nur diese zieht der Multiplayer (SPEC 17.6).</summary>
+    public static int CountPlayable(Edition edition, IOverrideStore overrides)
+    {
+        var stored = overrides.GetForEdition(edition.Slug);
+        return edition.Cards.Count(c => For(c, stored.GetValueOrDefault(c.Number)).AppleId is not null);
+    }
 }

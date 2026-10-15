@@ -158,6 +158,7 @@ Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (
 | `App:Storefront` | Apple-Music-Land | `de` |
 | `App:WorkImageLookup` | Titelbilder beim Start auf Wikipedia suchen (Abschnitt 4.4) | `true` |
 | `App:CardSizeMm` | Kantenlänge der gedruckten Karten in mm (Abschnitt 11) | `60` |
+| `App:Rooms:*` | Grenzen des Online-Spiels (Abschnitt 17.6): `MaxRooms`, `MaxRoomsPerIp`, `MaxUnknownCodesPerMinute`, `IdleTimeout`, `MaxLifetime`, `HostGrace` | `20`, `3`, `10`, `00:30:00`, `06:00:00`, `00:02:00` |
 
 Fehlt der Schlüssel oder ist er ungültig, startet die App trotzdem. `/api/musickit/token` liefert dann einen verständlichen Fehler, und das Frontend zeigt einen Hinweis statt abzustürzen.
 
@@ -174,6 +175,9 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
 | `GET /api/editions/{slug}/cards.pdf?from=&to=&rules=1` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11), `inline` ausgeliefert. |
 | `GET /work-images/{datei}` | Abgelegte Titelbilder (Abschnitt 4.4). In `/cards` steht die Adresse samt Version (`?v=…`) in `workImage`, solange kein Bild da ist `null`. |
+| `GET /api/rooms/{code}` | Vorschau eines Raums vor dem Beitritt: `code`, `state`, `editions`, `players`, `maxPlayers` (Abschnitt 17). Unbekannter Code → 404 und zählt für die Beitritts-Bremse, danach 429 mit `Retry-After`. |
+| `GET /api/rooms/{code}/qr.svg` | QR-Code mit dem Beitrittslink `{PublicBaseUrl}/r/{code}`. |
+| `/hub/rooms` | SignalR-Hub des Online-Spiels (Abschnitt 17.8). |
 | `GET /healthz` | `200 OK` mit `{ status: "ok", editions: n }`, für Docker-Healthcheck. |
 
 `overrides.json` liegt unter `App:DataPath`, gegliedert nach Edition (`{ "kino-serie": { "42": { "appleId": "...", "source": "manual" } } }`). Schreibzugriffe atomar (in temporäre Datei schreiben, dann umbenennen) und per Lock gegen gleichzeitige Zugriffe schützen. Fehlt die Datei, wird sie angelegt.
@@ -454,3 +458,21 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 - **10g Abschluss:** `docs/TESTPLAN.md` um Multiplayer ergänzen, README und CLAUDE.md nachziehen, Testlauf auf dem Server hinter dem Reverse Proxy.
 
 Tests in jedem Schritt: Spielregeln und Raumverwaltung mit xUnit (ohne Netz), Hub mit einem echten SignalR-Client gegen `WebApplicationFactory`, reine Frontend-Logik als node:test.
+
+### 17.8 Umsetzung Raum und Beitritt (10b)
+
+**Hub `/hub/rooms`** (SignalR, JSON). Jeder Aufruf antwortet mit `{ ok, errorCode?, error?, room?, you?, retryAfter? }`; `error` ist deutscher Klartext, `errorCode` eine feste Kennung (`invalid-name`, `name-taken`, `room-full`, `unknown-room`, `unknown-seat`, `too-many-rooms`, `too-many-rooms-ip`, `invalid-settings`, `invalid-editions`, `not-host`, `not-in-room`, `already-in-room`, `unknown-player`, `rate-limited`).
+
+| Aufruf | Wirkung |
+|---|---|
+| `CreateRoom({ name, editions, settings })` | Raum eröffnen, Aufrufer wird Spielleiter. Editionen müssen existieren und zusammen mindestens eine spielbare Karte haben. Fehlende Einstellungen gelten mit Standard. |
+| `JoinRoom(code, name)` | Beitreten (nur in der Lobby). Unbekannter Code zählt für die Bremse. |
+| `Rejoin(code, key)` | Zurück auf den eigenen Platz. Ein zweites Fenster mit demselben Schlüssel übernimmt den Platz, das erste bekommt `Removed("elsewhere")`. |
+| `LeaveRoom()` | Platz freigeben. Geht der Spielleiter, übernimmt sofort der nächste (verbundene) Spieler; der letzte Spieler beendet den Raum. |
+| `KickPlayer(playerId)` | Nur Spielleiter, auch für getrennte Spieler. |
+
+Ereignisse an die Geräte: `RoomUpdated(room)` an alle im Raum bei jeder Änderung (auch Trennen und Wiederkommen, Wechsel der Leitung), `RoomClosed(reason)` (`idle`, `lifetime`), `Removed(reason)` (`kicked`, `elsewhere`).
+
+`room` enthält `code`, `state` (`lobby`), `hostId`, `editions`, `settings`, `players` (`id`, `name`, `connected`, `isHost`), `minPlayers`, `maxPlayers`, nie Schlüssel. `you` = `{ playerId, key }`; `key` sind 128 Bit Zufall (Base64url), gespeichert nur im Gerät unter `oz-room` zusammen mit dem Code. Getrennte Spieler behalten ihren Platz (und ihren Namen), bis der Raum endet oder der Spielleiter sie entfernt.
+
+**Frontend:** Knopf „Online mit anderen spielen“ öffnet den Dialog (Name, Beitreten per Code, Eröffnen mit Editionen und „Regeln anpassen“). Im Raum ersetzt die Lobby die Einzelspiel-Ansicht: Code groß auf dem Ticket, QR-Code und Link (Teilen bzw. Kopieren), Spieler mit Spielleitung und „getrennt“, für den Spielleiter „Entfernen“, Editionen, Regeln, „Raum verlassen“. Beim Laden und nach jedem Wiederverbinden tritt das Gerät mit dem gespeicherten Schlüssel automatisch wieder bei; `/r/{code}` öffnet den Dialog mit dem Code. Die Einstellungen werden in 10b nur gespeichert und angezeigt.

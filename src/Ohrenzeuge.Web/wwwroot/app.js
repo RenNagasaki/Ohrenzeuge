@@ -9,6 +9,7 @@ const Ed = window.OzEditions;     // reine Editionslogik aus editions.js
 const Keys = window.OzKeys;       // Tastaturkürzel aus keys.js
 const Match = window.OzMatching;   // Trefferbewertung aus matching.js
 const Prep = window.OzPrepare;     // „Karten vorbereiten“ aus prepare.js
+const Rooms = window.OzRooms;      // Online-Raum aus rooms.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -51,6 +52,13 @@ const el = {
   prepareBtn: $("#prepareBtn"), prepareDialog: $("#prepareDialog"), prepareEditionField: $("#prepareEditionField"),
   prepareEdition: $("#prepareEdition"), prepareCount: $("#prepareCount"), prepareProgress: $("#prepareProgress"),
   prepareInfo: $("#prepareInfo"), prepareStart: $("#prepareStart"), prepareMissing: $("#prepareMissing"),
+  stage: $("#stage"), roomStage: $("#roomStage"), roomBtn: $("#roomBtn"),
+  roomCode: $("#roomCode"), roomConn: $("#roomConn"), roomQr: $("#roomQr"), roomLink: $("#roomLink"), roomShare: $("#roomShare"),
+  roomPlayersHead: $("#roomPlayersHead"), roomPlayers: $("#roomPlayers"), roomStatus: $("#roomStatus"),
+  roomEditions: $("#roomEditions"), roomRules: $("#roomRules"), roomLeave: $("#roomLeave"),
+  roomDialog: $("#roomDialog"), roomName: $("#roomName"), joinForm: $("#joinForm"), joinCode: $("#joinCode"),
+  joinBtn: $("#joinBtn"), joinPreview: $("#joinPreview"), createForm: $("#createForm"), createEditions: $("#createEditions"),
+  createSettings: $("#createSettings"), createBtn: $("#createBtn"), roomInfo: $("#roomInfo"),
 };
 
 const state = {
@@ -204,12 +212,13 @@ async function init() {
 
   // Kartenlink /c/{slug}/{card} (QR-Code mit der normalen Kamera gescannt): Karte merken und die Adresse auf
   // die Startseite zurücksetzen, damit Neuladen nach „Nächste Karte“ nicht wieder die alte Karte öffnet.
+  // Raumlinks /r/{code} genauso; den Platz merkt sich danach localStorage (oz-room).
   const isCardPath = /^\/c(\/|$)/.test(location.pathname);
   const link = isCardPath ? Ed.parseCardLink(location.pathname) : null;
-  if (isCardPath) {
-    history.replaceState(null, "", "./");
-    if (link) setStatus("Karte wird geöffnet …");
-  }
+  const isRoomPath = Rooms.isRoomPath(location.pathname);
+  const roomCode = isRoomPath ? Rooms.parseRoomCode(location.pathname) : null;
+  if (isCardPath || isRoomPath) history.replaceState(null, "", "./");
+  if (link) setStatus("Karte wird geöffnet …");
 
   try {
     await loadEditions();
@@ -220,6 +229,8 @@ async function init() {
     return;
   }
 
+  // Raum nicht abwarten: Lobby und Wiederbeitritt brauchen MusicKit nicht.
+  startOnline(isRoomPath, roomCode);
   await setupMusic();
 
   if (link) openCardLink(link);
@@ -507,6 +518,13 @@ function bindEvents() {
   el.prepareEdition.addEventListener("change", updatePrepare);
   el.prepareStart.addEventListener("click", togglePrepare);
   el.prepareDialog.addEventListener("close", () => { if (state.preparing) state.preparing.abort(); });
+  el.roomBtn.addEventListener("click", () => openRoomDialog());
+  el.joinForm.addEventListener("submit", submitJoin);
+  el.createForm.addEventListener("submit", submitCreate);
+  el.joinCode.addEventListener("input", previewRoom);
+  el.roomShare.addEventListener("click", shareRoom);
+  el.roomShare.textContent = shareLabel();
+  el.roomLeave.addEventListener("click", leaveRoom);
   // Enter in einem Nummernfeld öffnet das PDF wie ein Klick auf den Link (ohne Submit-Knopf sendet der Browser
   // ein Formular mit zwei Feldern nicht von selbst ab).
   for (const input of [el.printFrom, el.printTo]) {
@@ -519,8 +537,10 @@ function bindEvents() {
   }
   document.addEventListener("keydown", onShortcut);
   // Im Hintergrund die Kamera freigeben; iOS hält den Strom dort ohnehin an und zeigt danach nur Schwarz.
+  // iOS trennt WebSockets im Hintergrund oft ohne Meldung: bei der Rückkehr den Raum neu verbinden.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") closeScanner();
+    else if (online.seat && (!online.hub || online.hub.state === signalR.HubConnectionState.Disconnected)) rejoinRoom();
   });
   el.random.addEventListener("click", randomCard);
   el.manualForm.addEventListener("submit", (e) => {
@@ -552,6 +572,8 @@ function isKeyboardFocusedControl(node) {
 
 function onShortcut(e) {
   if (e.key === "Tab") focusByKeyboard = true;
+  // In der Lobby gibt es nichts abzuspielen; dort gelten die Tasten des Browsers.
+  if (inRoom()) return;
   const active = document.activeElement;
   const action = Keys.shortcutFor(e, {
     typing: Keys.isTextField(active),
@@ -1215,6 +1237,436 @@ async function resetTrack() {
   el.picker.close();
   await loadCard(edition.slug, song.card);
   await reveal();
+}
+
+/* ---------- Online-Raum (SPEC 17, Schritt 10b) ---------- */
+
+// Raum und Lobby über SignalR (/hub/rooms). Der Server entscheidet alles; hier nur Anzeige, Formulare und der
+// Wiederbeitritt mit dem gespeicherten Schlüssel (oz-room) nach Neuladen oder Verbindungsverlust.
+const online = {
+  hub: null,         // signalR.HubConnection
+  starting: null,    // Promise von hub.start()
+  seat: null,        // { code, key, playerId } – eigener Platz, auch in localStorage
+  room: null,        // letzter Stand vom Server (RoomView)
+  retryTimer: 0,
+  busy: false,       // Eröffnen/Beitreten läuft
+};
+
+const SETTING_SELECTS = [
+  ["target", "Zielzahl (Karten)"],
+  ["turnSeconds", "Zugfrist ab Songstart"],
+  ["challengeSeconds", "Frist zum Anzweifeln"],
+  ["startChips", "Chips zu Beginn"],
+  ["maxChips", "Chips höchstens"],
+];
+const SETTING_SWITCHES = [
+  ["buyCard", "Karte kaufen für 3 Chips"],
+  ["bonus", "Bonus-Chip für Titel und Interpret"],
+  ["autoPlay", "Sofort abspielen beim Startsignal (sonst Knopf „Hören“)"],
+];
+
+function inRoom() { return !el.roomStage.hidden; }
+
+// Einzelspiel und Lobby schließen sich aus. Beim Wechsel in den Raum endet die Wiedergabe der Einzelkarte.
+function showRoomStage(on) {
+  if (on && !inRoom()) stopPlayback();
+  el.stage.hidden = on;
+  el.roomStage.hidden = !on;
+}
+
+function hubConnection() {
+  if (!window.signalR) throw new Error("Die Online-Verbindung (SignalR) ist nicht geladen. Internetverbindung prüfen und die Seite neu laden.");
+  if (online.hub) return online.hub;
+  const hub = new signalR.HubConnectionBuilder()
+    .withUrl("hub/rooms")
+    .withAutomaticReconnect([0, 2000, 5000, 10000, 20000, 30000])
+    .configureLogging(signalR.LogLevel.Warning)
+    .build();
+  hub.on("RoomUpdated", onRoomUpdated);
+  hub.on("RoomClosed", (reason) => leftRoom(reason));
+  hub.on("Removed", (reason) => leftRoom(reason));
+  hub.onreconnecting(() => setRoomConn("Verbindung unterbrochen. Verbinde neu …"));
+  // Neue Verbindung, neue Id: Der Server kennt sie erst nach dem Wiederbeitritt.
+  hub.onreconnected(() => rejoinRoom());
+  hub.onclose(() => {
+    if (!online.seat) return;
+    setRoomConn("Keine Verbindung zum Server. Neuer Versuch in Kürze …");
+    scheduleRejoin();
+  });
+  online.hub = hub;
+  return hub;
+}
+
+async function invokeRoom(method, ...args) {
+  const hub = hubConnection();
+  if (hub.state === signalR.HubConnectionState.Disconnected) {
+    online.starting = hub.start();
+  }
+  if (hub.state === signalR.HubConnectionState.Reconnecting) throw new Error("Die Verbindung wird gerade neu aufgebaut.");
+  try { await online.starting; } finally { online.starting = null; }
+  return hub.invoke(method, ...args);
+}
+
+function setRoomConn(text) { el.roomConn.textContent = text; }
+
+function scheduleRejoin(ms = 5000) {
+  clearTimeout(online.retryTimer);
+  online.retryTimer = setTimeout(rejoinRoom, ms);
+}
+
+// Auf den gespeicherten Platz zurück (Start, Reconnect, Rückkehr aus dem Hintergrund).
+async function rejoinRoom() {
+  const seat = online.seat;
+  if (!seat) return;
+  clearTimeout(online.retryTimer);
+  setRoomConn("Verbinde …");
+  let reply;
+  try {
+    reply = await invokeRoom("Rejoin", seat.code, seat.key);
+  } catch {
+    if (online.seat !== seat) return;
+    setRoomConn("Keine Verbindung zum Server. Neuer Versuch in Kürze …");
+    scheduleRejoin();
+    return;
+  }
+  if (online.seat !== seat) return;
+  if (reply.ok) enterRoom(reply);
+  else if (reply.errorCode === "rate-limited") {
+    setRoomConn(reply.error);
+    scheduleRejoin((reply.retryAfter || 30) * 1000);
+  } else leftRoom(reply.errorCode);
+}
+
+function enterRoom(reply) {
+  online.seat = { code: reply.room.code, key: reply.you.key, playerId: reply.you.playerId };
+  store.set("oz-room", online.seat);
+  if (el.roomDialog.open) el.roomDialog.close();
+  showRoomStage(true);
+  setRoomConn("Verbunden.");
+  renderRoom(reply.room);
+}
+
+function onRoomUpdated(room) {
+  const seat = online.seat;
+  // Ohne eigenen Platz in diesem Stand: Das Ereignis „Removed“ folgt bzw. kam schon.
+  if (!seat || room.code !== seat.code || !room.players.some((p) => p.id === seat.playerId)) return;
+  renderRoom(room);
+}
+
+// Platz ist weg (entfernt, Raum beendet, in anderem Fenster beigetreten): zurück ins Einzelspiel mit Hinweis.
+function leftRoom(reason) {
+  const code = online.seat && online.seat.code;
+  exitRoom(code ? Rooms.goneText(reason, code) : "");
+}
+
+function exitRoom(message) {
+  clearTimeout(online.retryTimer);
+  online.seat = null;
+  online.room = null;
+  store.remove("oz-room");
+  if (online.hub) online.hub.stop().catch(() => {});
+  showRoomStage(false);
+  notice(message);
+  // Akzentfarbe wieder wie im Einzelspiel (die Lobby färbt nach der ersten Edition des Raums).
+  if (state.current) showEdition(state.edition);
+  else if (state.edition) applyAccent(state.edition.color);
+}
+
+async function leaveRoom() {
+  if (!confirm("Raum verlassen? Dein Platz wird frei.")) return;
+  try { await invokeRoom("LeaveRoom"); } catch { /* Platz verfällt mit dem Raum */ }
+  exitRoom("Du hast den Raum verlassen.");
+}
+
+function renderRoom(room) {
+  online.room = room;
+  const me = online.seat.playerId;
+  const isHost = room.hostId === me;
+  const first = state.editions.get(room.editions[0]);
+  if (first) applyAccent(first.color);
+
+  el.roomCode.textContent = room.code;
+  el.roomLink.textContent = Rooms.roomLink(location.origin, room.code);
+  const qr = `api/rooms/${room.code}/qr.svg`;
+  if (el.roomQr.getAttribute("src") !== qr) el.roomQr.src = qr;
+
+  el.roomPlayersHead.textContent = `Spieler (${room.players.length} von ${room.maxPlayers})`;
+  el.roomPlayers.replaceChildren(...room.players.map((p) => roomPlayerItem(p, p.id === me, isHost)));
+  el.roomStatus.textContent = Rooms.lobbyStatus(room) + (isHost ? " Du leitest den Raum." : "");
+
+  el.roomEditions.replaceChildren(...room.editions.map((slug) => {
+    const edition = state.editions.get(slug);
+    const li = document.createElement("li");
+    li.style.setProperty("--ed", edition ? edition.color : "var(--gold)");
+    const swatch = document.createElement("span");
+    swatch.className = "edition-swatch";
+    swatch.setAttribute("aria-hidden", "true");
+    li.append(swatch, edition ? edition.name : slug);
+    return li;
+  }));
+  el.roomRules.replaceChildren(...Rooms.settingsSummary(room.settings).map((line) => {
+    const li = document.createElement("li");
+    li.textContent = line;
+    return li;
+  }));
+}
+
+function roomPlayerItem(player, isMe, iAmHost) {
+  const li = document.createElement("li");
+  li.className = "room-player";
+  li.classList.toggle("is-away", !player.connected);
+  const name = document.createElement("span");
+  name.className = "room-player-name";
+  name.textContent = player.name;
+  const notes = [isMe && "Du", !player.connected && "getrennt"].filter(Boolean);
+  if (notes.length) {
+    const small = document.createElement("small");
+    small.textContent = notes.join(" · ");
+    name.appendChild(small);
+  }
+  li.appendChild(name);
+  if (player.isHost) {
+    const tag = document.createElement("span");
+    tag.className = "room-tag";
+    tag.textContent = "Spielleitung";
+    li.appendChild(tag);
+  }
+  if (iAmHost && !isMe) {
+    const kick = document.createElement("button");
+    kick.type = "button";
+    kick.className = "link";
+    kick.textContent = "Entfernen";
+    kick.setAttribute("aria-label", `${player.name} aus dem Raum entfernen`);
+    kick.addEventListener("click", () => kickPlayer(player));
+    li.appendChild(kick);
+  }
+  return li;
+}
+
+async function kickPlayer(player) {
+  if (!confirm(`${player.name} aus dem Raum entfernen?`)) return;
+  try {
+    const reply = await invokeRoom("KickPlayer", player.id);
+    if (!reply.ok) el.roomStatus.textContent = reply.error;
+  } catch (err) {
+    el.roomStatus.textContent = "Keine Verbindung zum Server: " + errText(err);
+  }
+}
+
+async function shareRoom() {
+  if (!online.room) return;
+  const url = Rooms.roomLink(location.origin, online.room.code);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: APP_NAME, text: `Spiel mit bei Ohrenzeuge: Raum ${online.room.code}`, url });
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    el.roomShare.textContent = "Link kopiert";
+    setTimeout(() => { el.roomShare.textContent = shareLabel(); }, 2000);
+  } catch {
+    prompt("Link zum Kopieren:", url);
+  }
+}
+
+function shareLabel() { return navigator.share ? "Link teilen" : "Link kopieren"; }
+
+/* Dialog „Online spielen“: Raum beitreten oder eröffnen */
+
+function openRoomDialog(code) {
+  if (online.seat) { showRoomStage(true); return; }
+  el.roomName.value = store.get("oz-player-name", "");
+  el.joinCode.value = code || "";
+  el.joinPreview.textContent = "";
+  setRoomInfo("");
+  renderCreateEditions();
+  renderCreateSettings();
+  el.roomDialog.showModal();
+  if (code) {
+    previewRoom();
+    (el.roomName.value ? el.joinBtn : el.roomName).focus();
+  }
+  // Spielbare Karten können sich seit dem Laden geändert haben („Karten vorbereiten“ auf einem anderen Gerät).
+  getJson("api/editions").then((list) => {
+    for (const e of list) {
+      const known = state.editions.get(e.slug);
+      if (known) known.playableCount = e.playableCount;
+    }
+    if (el.roomDialog.open) renderCreateEditions();
+  }).catch(() => {});
+}
+
+function setRoomInfo(text, warn = false) {
+  el.roomInfo.textContent = text;
+  el.roomInfo.classList.toggle("is-warn", warn);
+}
+
+function renderCreateEditions() {
+  const chosen = new Set([...el.createEditions.querySelectorAll("input:checked")].map((b) => b.value));
+  const first = chosen.size === 0;
+  el.createEditions.replaceChildren(...[...state.editions.values()].map((edition) => {
+    const li = document.createElement("li");
+    li.className = "edition";
+    li.style.setProperty("--ed", edition.color);
+    const empty = !edition.playableCount;
+    li.classList.toggle("is-empty", empty);
+    const label = document.createElement("label");
+    label.className = "edition-toggle";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = edition.slug;
+    box.disabled = empty;
+    box.checked = !empty && (first ? state.active.includes(edition.slug) : chosen.has(edition.slug));
+    const swatch = document.createElement("span");
+    swatch.className = "edition-swatch";
+    swatch.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "edition-name";
+    name.textContent = edition.name;
+    const meta = document.createElement("small");
+    meta.textContent = Rooms.playableLine(edition) + (empty ? " · erst „Karten vorbereiten“" : "");
+    name.appendChild(meta);
+    label.append(box, swatch, name);
+    li.appendChild(label);
+    return li;
+  }));
+}
+
+function renderCreateSettings() {
+  const saved = Rooms.readSettings(store.get("oz-room-settings", {}));
+  const fields = SETTING_SELECTS.map(([key, text]) => {
+    const label = document.createElement("label");
+    label.className = "print-field";
+    const span = document.createElement("span");
+    span.textContent = text;
+    const select = document.createElement("select");
+    select.name = key;
+    select.append(...Rooms.SETTING_CHOICES[key].map((v) => new Option(Rooms.choiceLabel(key, v), String(v))));
+    select.value = String(saved[key]);
+    label.append(span, select);
+    return label;
+  });
+  const switches = SETTING_SWITCHES.map(([key, text]) => {
+    const label = document.createElement("label");
+    label.className = "print-check";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.name = key;
+    box.checked = saved[key];
+    const span = document.createElement("span");
+    span.textContent = text;
+    label.append(box, span);
+    return label;
+  });
+  el.createSettings.replaceChildren(...fields, ...switches);
+}
+
+function readCreateSettings() {
+  const values = {};
+  for (const input of el.createSettings.querySelectorAll("select, input")) {
+    values[input.name] = input.type === "checkbox" ? input.checked : input.value;
+  }
+  return Rooms.readSettings(values);
+}
+
+// Name prüfen und merken; null mit Hinweis, wenn er nicht taugt.
+function readPlayerName() {
+  const name = Rooms.normalizeName(el.roomName.value);
+  if (!name) {
+    setRoomInfo(`Bitte deinen Namen eingeben (1 bis ${Rooms.MAX_NAME} Zeichen).`, true);
+    el.roomName.focus();
+    return null;
+  }
+  el.roomName.value = name;
+  store.set("oz-player-name", name);
+  return name;
+}
+
+// Kurzinfo zum eingegebenen Code (GET /api/rooms/{code}); unbekannte Codes zählen auf dem Server für die Bremse.
+let previewToken = 0;
+async function previewRoom() {
+  const code = Rooms.parseRoomCode(el.joinCode.value);
+  const mine = ++previewToken;
+  el.joinPreview.classList.remove("is-warn");
+  if (!code) { el.joinPreview.textContent = ""; return; }
+  try {
+    const room = await getJson(`api/rooms/${code}`);
+    if (mine !== previewToken) return;
+    const names = room.editions.map((slug) => (state.editions.get(slug) || { name: slug }).name).join(", ");
+    el.joinPreview.textContent = `Raum ${room.code}: ${room.players} von ${room.maxPlayers} Spielern · ${names}`;
+  } catch (err) {
+    if (mine !== previewToken) return;
+    el.joinPreview.textContent = errText(err);
+    el.joinPreview.classList.add("is-warn");
+  }
+}
+
+async function runRoomAction(call) {
+  if (online.busy) return;
+  online.busy = true;
+  el.joinBtn.disabled = el.createBtn.disabled = true;
+  setRoomInfo("Verbinde …");
+  try {
+    const reply = await call();
+    if (reply.ok) {
+      setRoomInfo("");
+      enterRoom(reply);
+    } else {
+      setRoomInfo(reply.error, true);
+    }
+  } catch (err) {
+    setRoomInfo("Keine Verbindung zum Server: " + errText(err), true);
+  } finally {
+    online.busy = false;
+    el.joinBtn.disabled = el.createBtn.disabled = false;
+  }
+}
+
+function submitJoin(e) {
+  e.preventDefault();
+  const code = Rooms.parseRoomCode(el.joinCode.value);
+  if (!code) {
+    setRoomInfo(`Bitte den Raumcode mit ${Rooms.CODE_LENGTH} Zeichen eingeben (Buchstaben und Ziffern, ohne I, O, 0, 1).`, true);
+    el.joinCode.focus();
+    return;
+  }
+  const name = readPlayerName();
+  if (name) runRoomAction(() => invokeRoom("JoinRoom", code, name));
+}
+
+function submitCreate(e) {
+  e.preventDefault();
+  const name = readPlayerName();
+  if (!name) return;
+  const editions = [...el.createEditions.querySelectorAll("input:checked")].map((b) => b.value);
+  if (editions.length === 0) {
+    setRoomInfo("Bitte mindestens eine Edition mit spielbaren Karten wählen.", true);
+    return;
+  }
+  const settings = readCreateSettings();
+  store.set("oz-room-settings", settings);
+  runRoomAction(() => invokeRoom("CreateRoom", { name, editions, settings }));
+}
+
+// Beim Start: gespeicherten Platz wieder einnehmen oder den Beitritt aus einem Raumlink anbieten.
+function startOnline(fromLink, linkCode) {
+  const seat = Rooms.validSeat(store.get("oz-room", null));
+  if (!seat) store.remove("oz-room");
+  if (seat && (!fromLink || linkCode === seat.code)) {
+    online.seat = seat;
+    el.roomCode.textContent = seat.code;
+    showRoomStage(true);
+    rejoinRoom();
+    return;
+  }
+  if (fromLink) {
+    if (linkCode) openRoomDialog(linkCode);
+    else notice("Dieser Raumlink ist unvollständig. Bitte den Code beim Spielleiter erfragen.");
+  }
 }
 
 /* ---------- QR-Scanner ---------- */

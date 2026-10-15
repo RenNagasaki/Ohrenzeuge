@@ -4,6 +4,7 @@ using Ohrenzeuge.Web.Hosting;
 using Ohrenzeuge.Web.MusicKit;
 using Ohrenzeuge.Web.Overrides;
 using Ohrenzeuge.Web.Print;
+using Ohrenzeuge.Web.Rooms;
 using Ohrenzeuge.Web.WorkImages;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.FileProviders;
@@ -23,6 +24,13 @@ builder.Services.AddSingleton<IMusicKitTokenService, MusicKitTokenService>();
 builder.Services.AddSingleton<IOverrideStore, JsonFileOverrideStore>();
 builder.Services.AddSingleton<IPinAttemptLimiter, PinAttemptLimiter>();
 builder.Services.AddSingleton<ICardPdfRenderer, CardPdfRenderer>();
+
+// Online-Multiplayer (SPEC 17): Räume nur im Speicher, Echtzeit über SignalR.
+builder.Services.Configure<RoomOptions>(builder.Configuration.GetSection(RoomOptions.Section));
+builder.Services.AddSingleton<IRoomManager, RoomManager>();
+builder.Services.AddSingleton<IJoinAttemptLimiter, JoinAttemptLimiter>();
+builder.Services.AddHostedService<RoomSweeper>();
+builder.Services.AddSignalR();
 
 // Titelbilder der Werke: Suche auf Wikipedia im Hintergrund, Ablage unter App:DataPath/work-images.
 builder.Services.AddSingleton<IWorkImageStore, FileWorkImageStore>();
@@ -80,11 +88,19 @@ app.MapEditionEndpoints();
 app.MapOverrideEndpoints();
 app.MapPrintEndpoints();
 app.MapMusicKitEndpoints();
+app.MapRoomEndpoints();
+app.MapHub<RoomHub>(RoomHub.Path);
 
 // Kartenlinks aus den QR-Codes (SPEC 8.4): /c/{slug}/{card} öffnet die App, die Karte liest das Frontend aus
 // dem Pfad. Auch kaputte Links bekommen die App, die dann eine verständliche Meldung zeigt. index.html
 // verweist per <base href="/"> auf die Wurzel, sonst lägen style.css und app.js unter /c/{slug}/.
 app.MapFallbackToFile("/c/{**path}", "index.html", new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = StaticCachePolicy.Revalidate,
+});
+
+// Beitrittslinks /r/{code} (SPEC 17.3): wie Kartenlinks die App, den Code liest das Frontend aus dem Pfad.
+app.MapFallbackToFile("/r/{**path}", "index.html", new StaticFileOptions
 {
     OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = StaticCachePolicy.Revalidate,
 });

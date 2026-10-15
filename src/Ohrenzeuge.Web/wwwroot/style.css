@@ -269,6 +269,48 @@ kbd {
 .keys-list dt { text-align: right; }
 .keys-list dd { margin: 0; }
 
+/* Online-Raum (SPEC 17): Lobby statt Einzelspiel-Ansicht */
+.room-stage {
+  max-width: 480px; margin: 0 auto; padding: 8px 20px 28px;
+  display: flex; flex-direction: column; gap: 22px;
+}
+.room-ticket { min-height: 190px; }
+/* Kleiner als die Kartennummer: vier breite Buchstaben müssen auch mit der Ersatzschrift aufs Ticket passen */
+.room-code { letter-spacing: .06em; font-size: clamp(56px, 15vw, 124px); }
+.room-share { display: grid; grid-template-columns: 132px 1fr; gap: 16px; align-items: center; }
+/* Die SVG-Module sind dunkel ohne Grund: weiße Fläche mit Ruhezone, damit jede Kamera den Code liest */
+.room-qr { width: 132px; height: 132px; background: #fff; padding: 10px; border-radius: 10px; }
+.room-share-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.room-share-text .picker-info { margin: 0; }
+.room-link { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.room-block { border-top: 1px solid rgba(241,227,200,.15); padding-top: 16px; }
+.room-players, .room-editions, .room-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.room-player {
+  display: flex; align-items: center; gap: 12px; min-height: 48px;
+  padding: 6px 12px; border-radius: 12px; background: rgba(241,227,200,.06);
+}
+.room-player-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.room-player-name small { display: block; font-weight: 400; font-size: 14px; color: var(--rose); }
+.room-player.is-away .room-player-name { opacity: .55; }
+.room-player .link { margin: 0; }
+.room-tag {
+  font-size: 13px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  border: 1.5px solid var(--gold); color: var(--gold); white-space: nowrap;
+}
+.room-status { margin: 10px 0 0; font-size: 15px; }
+.room-editions li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.room-rules-head { margin-top: 18px; }
+.room-rules li { font-size: 15px; }
+.room-leave { margin-top: 4px; }
+.room-section { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid rgba(241,227,200,.15); padding-top: 14px; }
+.room-section .editions-head { margin: 0; }
+.room-section .edition { padding: 6px 12px; }
+.room-section .edition.is-empty .edition-name { opacity: .55; }
+.room-details summary { cursor: pointer; color: var(--rose); font-size: 15px; min-height: 32px; }
+.room-settings-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; }
+.room-settings-form .print-check { grid-column: 1 / -1; min-height: 36px; font-size: 15px; }
+#roomInfo.is-warn, #joinPreview.is-warn { color: var(--ticket); font-weight: 700; }
+
 /* Platzhalter für die Auflösung: nur im breiten Layout */
 .reveal-empty { display: none; }
 
@@ -314,6 +356,24 @@ kbd {
   .reveal-empty p { margin: 0; }
   .reveal:not([hidden]) + .reveal-empty { display: none; }
   .reveal-empty-key { font-size: 14px; }
+  /* Lobby: links Code und Einladung, rechts Spieler, Editionen und Regeln */
+  .room-stage {
+    max-width: 1120px; padding-top: 18px;
+    display: grid; column-gap: 56px; row-gap: 22px; align-items: start;
+    grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    grid-template-areas:
+      "ticket players"
+      "share  editions"
+      "leave  editions"
+      ".      editions";
+  }
+  .room-ticket { grid-area: ticket; }
+  .room-share { grid-area: share; grid-template-columns: 168px 1fr; }
+  .room-qr { width: 168px; height: 168px; }
+  .room-leave { grid-area: leave; }
+  .room-block-players { grid-area: players; border-top: none; padding-top: 0; }
+  .room-block:not(.room-block-players) { grid-area: editions; }
   /* Ohne Maus und Tastatur (Tablet quer) ist der Tastenhinweis sinnlos */
   @media not ((hover: hover) and (pointer: fine)) { .reveal-empty-key { display: none; } }
 }

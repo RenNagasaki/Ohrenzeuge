@@ -53,7 +53,7 @@ test:frontend:
   stage: test
   image: node:24-alpine
   script:
-    - for f in editions.js keys.js matching.js prepare.js app.js sw.js; do node --check "src/Ohrenzeuge.Web/wwwroot/$f"; done
+    - for f in editions.js keys.js matching.js prepare.js rooms.js app.js sw.js; do node --check "src/Ohrenzeuge.Web/wwwroot/$f"; done
     - node --test tests/js/*.test.js
 
 build:image:

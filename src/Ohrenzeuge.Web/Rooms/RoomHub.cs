@@ -1,0 +1,113 @@
+using Microsoft.AspNetCore.SignalR;
+using Ohrenzeuge.Web.Editions;
+using Ohrenzeuge.Web.Overrides;
+
+namespace Ohrenzeuge.Web.Rooms;
+
+/// <summary>Anfrage „Raum eröffnen“. Fehlende Einstellungen gelten mit ihrem Standard.</summary>
+public sealed record CreateRoomRequest(string? Name, string[]? Editions, RoomSettings? Settings);
+
+/// <summary>
+/// Antwort auf jeden Hub-Aufruf. <c>RetryAfter</c> (Sekunden) nur bei <see cref="RoomErrors.RateLimited"/>, das Gegenstück
+/// zur 429 von <c>GET /api/rooms/{code}</c>.
+/// </summary>
+public sealed record HubReply(bool Ok, string? ErrorCode = null, string? Error = null, RoomView? Room = null, Seat? You = null, int? RetryAfter = null)
+{
+    public static HubReply From(RoomResult result) => new(result.Ok, result.ErrorCode, result.Error, result.Room, result.You);
+}
+
+/// <summary>
+/// Echtzeit für den Multiplayer (SPEC 17.5). Reicht nur an <see cref="IRoomManager"/> weiter und verteilt den neuen
+/// Stand an die Gruppe des Raums (Gruppenname = Raumcode). Ereignisse an die Geräte: <see cref="RoomUpdated"/>,
+/// <see cref="RoomClosed"/> (an alle im Raum) und <see cref="Removed"/> (an ein Gerät, das seinen Platz verloren hat).
+/// </summary>
+public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEditionCatalog catalog, IOverrideStore overrides) : Hub
+{
+    public const string Path = "/hub/rooms";
+    public const string RoomUpdated = nameof(RoomUpdated);
+    public const string RoomClosed = nameof(RoomClosed);
+    public const string Removed = nameof(Removed);
+
+    public async Task<HubReply> CreateRoom(CreateRoomRequest request)
+    {
+        var editions = new List<string>();
+        var playable = 0;
+        foreach (var slug in request.Editions ?? [])
+        {
+            if (catalog.Find(slug) is not { } edition)
+                return new HubReply(false, RoomErrors.InvalidEditions, $"Die Edition „{slug}“ gibt es nicht.");
+            if (editions.Contains(edition.Slug))
+                continue;
+            editions.Add(edition.Slug);
+            playable += EffectiveAppleId.CountPlayable(edition, overrides);
+        }
+        if (editions.Count > 0 && playable == 0)
+            return new HubReply(false, RoomErrors.InvalidEditions,
+                "In den gewählten Editionen hat noch keine Karte einen Song. Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
+
+        var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
+        var result = rooms.Create(Context.ConnectionId, ip, request.Name, editions, request.Settings ?? new RoomSettings());
+        return await Publish(result);
+    }
+
+    public Task<HubReply> JoinRoom(string? code, string? name) =>
+        Guarded(() => rooms.Join(Context.ConnectionId, code, name));
+
+    public Task<HubReply> Rejoin(string? code, string? key) =>
+        Guarded(() => rooms.Rejoin(Context.ConnectionId, code, key));
+
+    public async Task<HubReply> LeaveRoom()
+    {
+        var code = rooms.CodeOf(Context.ConnectionId);
+        var result = rooms.Leave(Context.ConnectionId);
+        if (!result.Ok)
+            return HubReply.From(result);
+        if (code is not null)
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, code);
+        if (result.Room is { } room)
+            await Clients.Group(room.Code).SendAsync(RoomUpdated, room);
+        return new HubReply(true);
+    }
+
+    public Task<HubReply> KickPlayer(string? playerId) => Publish(rooms.Kick(Context.ConnectionId, playerId));
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (rooms.Disconnected(Context.ConnectionId) is { } room)
+            await Clients.Group(room.Code).SendAsync(RoomUpdated, room);
+        await base.OnDisconnectedAsync(exception);
+    }
+
+    // Unbekannte Codes zählen für die Beitritts-Bremse (SPEC 17.6), auch beim Wiederbeitritt: Sonst ließe sich über
+    // „unbekannter Raum“ vs. „unbekannter Platz“ ausprobieren, welche Codes es gibt.
+    private async Task<HubReply> Guarded(Func<RoomResult> action)
+    {
+        var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress;
+        if (limiter.Blocked(ip) is { } left)
+        {
+            var seconds = (int)Math.Ceiling(left.TotalSeconds);
+            return new HubReply(false, RoomErrors.RateLimited,
+                $"Zu viele unbekannte Raumcodes. Bitte in {seconds} Sekunden erneut versuchen.", RetryAfter: seconds);
+        }
+        var result = action();
+        if (result.ErrorCode == RoomErrors.UnknownRoom)
+            limiter.UnknownCode(ip);
+        return await Publish(result);
+    }
+
+    private async Task<HubReply> Publish(RoomResult result)
+    {
+        if (result is { Ok: true, Room: { } room })
+        {
+            if (result.You is not null)
+                await Groups.AddToGroupAsync(Context.ConnectionId, room.Code);
+            if (result is { Displaced: { } displaced, DisplacedReason: { } reason })
+            {
+                await Groups.RemoveFromGroupAsync(displaced, room.Code);
+                await Clients.Client(displaced).SendAsync(Removed, reason);
+            }
+            await Clients.Group(room.Code).SendAsync(RoomUpdated, room);
+        }
+        return HubReply.From(result);
+    }
+}

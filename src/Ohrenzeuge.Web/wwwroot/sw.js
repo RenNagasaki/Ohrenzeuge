@@ -1,8 +1,8 @@
 // Service Worker: App-Dateien network-first mit Cache-Fallback, jsQR und Schriften cache-first.
 // Anfragen an /api/* und an Apple-Domains werden nie gecacht. VERSION bei jeder Änderung hochzählen.
-const VERSION = "ohrenzeuge-v18";
+const VERSION = "ohrenzeuge-v19";
 const SHELL = [
-  "./", "./index.html", "./style.css", "./editions.js", "./keys.js", "./matching.js", "./prepare.js", "./app.js",
+  "./", "./index.html", "./style.css", "./editions.js", "./keys.js", "./matching.js", "./prepare.js", "./rooms.js", "./app.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"
 ];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
@@ -26,9 +26,10 @@ self.addEventListener("fetch", (e) => {
 
   // Eigene Dateien: erst Netz (damit Updates sofort ankommen), sonst Cache. Die API nie.
   if (url.origin === self.location.origin) {
-    if (url.pathname.startsWith("/api/")) return;
-    // Kartenlinks /c/{slug}/{card} liefern immer index.html: nicht je Karte cachen, offline die App-Hülle zeigen.
-    if (url.pathname.startsWith("/c/")) {
+    // API und SignalR-Hub (Raum, SPEC 17) nie.
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/hub/")) return;
+    // Karten- und Raumlinks (/c/…, /r/…) liefern immer index.html: nicht je Link cachen, offline die App-Hülle zeigen.
+    if (url.pathname.startsWith("/c/") || url.pathname.startsWith("/r/")) {
       e.respondWith(fetch(req).catch(() => caches.match("./index.html")));
       return;
     }

@@ -1,0 +1,404 @@
+using System.Net;
+using Microsoft.Extensions.Options;
+using Ohrenzeuge.Web.Rooms;
+
+namespace Ohrenzeuge.Tests;
+
+public class RoomManagerTests
+{
+    private static readonly string[] Editions = ["kino-serie"];
+    private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 15, 12, 0, 0, TimeSpan.Zero));
+    private readonly RoomManager _rooms;
+
+    public RoomManagerTests()
+    {
+        _rooms = new RoomManager(_time, Options.Create(new RoomOptions()));
+    }
+
+    private RoomResult Create(string connection = "host", string? ip = "10.0.0.1", string name = "Anna", RoomSettings? settings = null) =>
+        _rooms.Create(connection, ip, name, Editions, settings ?? new RoomSettings());
+
+    private (string Code, Seat Host) NewRoom()
+    {
+        var result = Create();
+        Assert.True(result.Ok, result.Error);
+        return (result.Room!.Code, result.You!);
+    }
+
+    [Fact]
+    public void Create_MakesCallerHostWithSecretKey()
+    {
+        var result = Create();
+
+        Assert.True(result.Ok);
+        var room = result.Room!;
+        Assert.Matches("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$", room.Code);
+        Assert.Equal("lobby", room.State);
+        Assert.Equal(["kino-serie"], room.Editions);
+        var player = Assert.Single(room.Players);
+        Assert.Equal("Anna", player.Name);
+        Assert.True(player.IsHost);
+        Assert.True(player.Connected);
+        Assert.Equal(player.Id, room.HostId);
+        Assert.Equal(player.Id, result.You!.PlayerId);
+        Assert.Equal(16, Convert.FromBase64String(result.You.Key.Replace('-', '+').Replace('_', '/') + "==").Length);
+        Assert.Equal(2, room.MinPlayers);
+        Assert.Equal(8, room.MaxPlayers);
+    }
+
+    [Fact]
+    public void Create_StoresSettings()
+    {
+        var settings = new RoomSettings(Target: 12, TurnSeconds: 0, ChallengeSeconds: 20, StartChips: 3, MaxChips: 6, BuyCard: false, Bonus: false, AutoPlay: false);
+
+        var room = Create(settings: settings).Room!;
+
+        Assert.Equal(settings, room.Settings);
+    }
+
+    [Theory]
+    [InlineData(4, 90, 15, 2, 5)]
+    [InlineData(16, 90, 15, 2, 5)]
+    [InlineData(10, 45, 15, 2, 5)]
+    [InlineData(10, 90, 9, 2, 5)]
+    [InlineData(10, 90, 31, 2, 5)]
+    [InlineData(10, 90, 15, 6, 10)]
+    [InlineData(10, 90, 15, 2, 11)]
+    [InlineData(10, 90, 15, 4, 3)]
+    public void Create_RejectsSettingsOutsideTheRanges(int target, int turn, int challenge, int start, int max)
+    {
+        var result = Create(settings: new RoomSettings(target, turn, challenge, start, max));
+
+        Assert.Equal(RoomErrors.InvalidSettings, result.ErrorCode);
+        Assert.Equal(0, _rooms.Count);
+    }
+
+    [Fact]
+    public void Create_NeedsAnEdition()
+    {
+        var result = _rooms.Create("host", null, "Anna", [], new RoomSettings());
+
+        Assert.Equal(RoomErrors.InvalidEditions, result.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("123456789012345678901")]
+    [InlineData("Anna\u0007")]
+    public void Create_RejectsInvalidNames(string name)
+    {
+        Assert.Equal(RoomErrors.InvalidName, Create(name: name).ErrorCode);
+    }
+
+    [Fact]
+    public void Names_AreTrimmedAndEmojiCountAsOneCharacter()
+    {
+        Assert.Equal("Anna Lena", RoomManager.NormalizeName("  Anna   Lena "));
+        Assert.Equal(new string('a', 19) + "👍🏽", RoomManager.NormalizeName(new string('a', 19) + "👍🏽"));
+    }
+
+    [Fact]
+    public void Create_LimitsRoomsPerIpAndInTotal()
+    {
+        var rooms = new RoomManager(_time, Options.Create(new RoomOptions { MaxRooms = 4, MaxRoomsPerIp = 2 }));
+        RoomResult Open(int i, string ip) => rooms.Create($"c{i}", ip, "Anna", Editions, new RoomSettings());
+
+        Assert.True(Open(1, "10.0.0.1").Ok);
+        Assert.True(Open(2, "10.0.0.1").Ok);
+        Assert.Equal(RoomErrors.TooManyRoomsFromIp, Open(3, "10.0.0.1").ErrorCode);
+        Assert.True(Open(4, "10.0.0.2").Ok);
+        Assert.True(Open(5, "10.0.0.3").Ok);
+        Assert.Equal(RoomErrors.TooManyRooms, Open(6, "10.0.0.4").ErrorCode);
+    }
+
+    [Fact]
+    public void Create_TwiceFromOneConnectionIsRejected()
+    {
+        NewRoom();
+
+        Assert.Equal(RoomErrors.AlreadyInRoom, Create().ErrorCode);
+    }
+
+    [Fact]
+    public void Join_CodeIsCaseInsensitive()
+    {
+        var (code, _) = NewRoom();
+
+        var result = _rooms.Join("ben", $" {code.ToLowerInvariant()} ", "Ben");
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(["Anna", "Ben"], result.Room!.Players.Select(p => p.Name));
+        Assert.False(result.Room.Players[1].IsHost);
+    }
+
+    [Fact]
+    public void Join_UnknownCode()
+    {
+        NewRoom();
+
+        Assert.Equal(RoomErrors.UnknownRoom, _rooms.Join("ben", "ZZZZ", "Ben").ErrorCode);
+        Assert.Equal(RoomErrors.UnknownRoom, _rooms.Join("ben", "I0O1", "Ben").ErrorCode);
+        Assert.Equal(RoomErrors.UnknownRoom, _rooms.Join("ben", null, "Ben").ErrorCode);
+    }
+
+    [Fact]
+    public void Join_NamesAreUniqueIgnoringCase()
+    {
+        var (code, _) = NewRoom();
+
+        Assert.Equal(RoomErrors.NameTaken, _rooms.Join("ben", code, " anna ").ErrorCode);
+    }
+
+    [Fact]
+    public void Join_AtMostEightPlayers()
+    {
+        var (code, _) = NewRoom();
+        for (var i = 2; i <= 8; i++)
+            Assert.True(_rooms.Join($"c{i}", code, $"Spieler {i}").Ok);
+
+        Assert.Equal(RoomErrors.RoomFull, _rooms.Join("c9", code, "Spieler 9").ErrorCode);
+    }
+
+    [Fact]
+    public void Disconnect_KeepsTheSeatAndRejoinRestoresIt()
+    {
+        var (code, _) = NewRoom();
+        var ben = _rooms.Join("ben-1", code, "Ben").You!;
+
+        var afterDrop = _rooms.Disconnected("ben-1")!;
+        Assert.False(afterDrop.Players.Single(p => p.Name == "Ben").Connected);
+        Assert.Null(_rooms.CodeOf("ben-1"));
+
+        var back = _rooms.Rejoin("ben-2", code.ToLowerInvariant(), ben.Key);
+        Assert.True(back.Ok, back.Error);
+        Assert.Equal(ben, back.You);
+        Assert.True(back.Room!.Players.Single(p => p.Name == "Ben").Connected);
+        Assert.Null(back.Displaced);
+        Assert.Equal(code, _rooms.CodeOf("ben-2"));
+    }
+
+    [Fact]
+    public void Rejoin_FromSecondWindowDisplacesTheFirst()
+    {
+        var (code, _) = NewRoom();
+        var ben = _rooms.Join("ben-1", code, "Ben").You!;
+
+        var result = _rooms.Rejoin("ben-2", code, ben.Key);
+
+        Assert.True(result.Ok);
+        Assert.Equal("ben-1", result.Displaced);
+        Assert.Equal(RoomReasons.Elsewhere, result.DisplacedReason);
+        Assert.Null(_rooms.CodeOf("ben-1"));
+        Assert.Null(_rooms.Disconnected("ben-1"));   // die alte Verbindung hat keinen Platz mehr
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("kein-base64!")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAA")]
+    public void Rejoin_WithWrongKeyFails(string key)
+    {
+        var (code, _) = NewRoom();
+
+        Assert.Equal(RoomErrors.UnknownSeat, _rooms.Rejoin("x", code, key).ErrorCode);
+    }
+
+    [Fact]
+    public void Rejoin_UnknownRoom()
+    {
+        var (_, host) = NewRoom();
+
+        Assert.Equal(RoomErrors.UnknownRoom, _rooms.Rejoin("x", "ZZZZ", host.Key).ErrorCode);
+    }
+
+    [Fact]
+    public void Leave_FreesTheSeatAndHandsOverTheHostRole()
+    {
+        var (code, _) = NewRoom();
+        _rooms.Join("ben", code, "Ben");
+        _rooms.Join("cleo", code, "Cleo");
+        _rooms.Disconnected("ben");
+
+        var result = _rooms.Leave("host");
+
+        Assert.True(result.Ok);
+        var room = result.Room!;
+        Assert.Equal(["Ben", "Cleo"], room.Players.Select(p => p.Name));
+        Assert.Equal("Cleo", room.Players.Single(p => p.IsHost).Name);   // Ben ist getrennt, Cleo verbunden
+        Assert.Null(_rooms.CodeOf("host"));
+        Assert.True(_rooms.Join("anna-neu", code, "Anna").Ok);              // Name ist wieder frei
+    }
+
+    [Fact]
+    public void Leave_LastPlayerEndsTheRoom()
+    {
+        var (code, _) = NewRoom();
+
+        var result = _rooms.Leave("host");
+
+        Assert.True(result.Ok);
+        Assert.Null(result.Room);
+        Assert.Equal(0, _rooms.Count);
+        Assert.Null(_rooms.Preview(code));
+    }
+
+    [Fact]
+    public void Kick_OnlyByHost()
+    {
+        var (code, _) = NewRoom();
+        var ben = _rooms.Join("ben", code, "Ben").You!;
+        var cleo = _rooms.Join("cleo", code, "Cleo").You!;
+
+        Assert.Equal(RoomErrors.NotHost, _rooms.Kick("ben", cleo.PlayerId).ErrorCode);
+        Assert.Equal(RoomErrors.UnknownPlayer, _rooms.Kick("host", "gibtsnicht").ErrorCode);
+        Assert.Equal(RoomErrors.NotInRoom, _rooms.Kick("fremd", ben.PlayerId).ErrorCode);
+
+        var result = _rooms.Kick("host", ben.PlayerId);
+
+        Assert.True(result.Ok);
+        Assert.Equal("ben", result.Displaced);
+        Assert.Equal(RoomReasons.Kicked, result.DisplacedReason);
+        Assert.Equal(["Anna", "Cleo"], result.Room!.Players.Select(p => p.Name));
+        Assert.Equal(RoomErrors.UnknownSeat, _rooms.Rejoin("ben-2", code, ben.Key).ErrorCode);
+    }
+
+    [Fact]
+    public void Kick_WorksOnDisconnectedPlayers()
+    {
+        var (code, _) = NewRoom();
+        var ben = _rooms.Join("ben", code, "Ben").You!;
+        _rooms.Disconnected("ben");
+
+        var result = _rooms.Kick("host", ben.PlayerId);
+
+        Assert.True(result.Ok);
+        Assert.Null(result.Displaced);
+        Assert.Single(result.Room!.Players);
+    }
+
+    [Fact]
+    public void Sweep_HandsOverHostAfterTwoMinutesDisconnected()
+    {
+        var (code, _) = NewRoom();
+        _rooms.Join("ben", code, "Ben");
+        _rooms.Join("cleo", code, "Cleo");
+        _rooms.Disconnected("ben");
+        _rooms.Disconnected("host");
+
+        _time.Now += TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1);
+        Assert.Empty(_rooms.Sweep().Changed);
+
+        _time.Now += TimeSpan.FromSeconds(1);
+        var changed = Assert.Single(_rooms.Sweep().Changed);
+        Assert.Equal("Cleo", changed.Players.Single(p => p.IsHost).Name);   // nächster verbundener nach Anna
+        Assert.Empty(_rooms.Sweep().Changed);
+    }
+
+    [Fact]
+    public void Sweep_KeepsHostWhenNobodyElseIsConnected()
+    {
+        var (code, _) = NewRoom();
+        _rooms.Join("ben", code, "Ben");
+        _rooms.Disconnected("ben");
+        _rooms.Disconnected("host");
+
+        _time.Now += TimeSpan.FromMinutes(5);
+
+        Assert.Empty(_rooms.Sweep().Changed);
+    }
+
+    [Fact]
+    public void Sweep_HostBackInTimeKeepsTheRole()
+    {
+        var (code, host) = NewRoom();
+        _rooms.Join("ben", code, "Ben");
+        _rooms.Disconnected("host");
+        _time.Now += TimeSpan.FromMinutes(1);
+        _rooms.Rejoin("host-2", code, host.Key);
+
+        _time.Now += TimeSpan.FromMinutes(5);
+
+        Assert.Empty(_rooms.Sweep().Changed);
+    }
+
+    [Fact]
+    public void Sweep_ClosesIdleRoomsAfterThirtyMinutes()
+    {
+        var (code, _) = NewRoom();
+        _rooms.Join("ben", code, "Ben");
+        _time.Now += TimeSpan.FromMinutes(29);
+        Assert.Empty(_rooms.Sweep().Closed);
+
+        _time.Now += TimeSpan.FromMinutes(1);
+        var closed = Assert.Single(_rooms.Sweep().Closed);
+
+        Assert.Equal(code, closed.Code);
+        Assert.Equal(RoomReasons.Idle, closed.Reason);
+        Assert.Equal(["host", "ben"], closed.Connections);
+        Assert.Equal(0, _rooms.Count);
+        Assert.Null(_rooms.CodeOf("ben"));
+    }
+
+    [Fact]
+    public void Sweep_ActivityKeepsTheRoomAliveButNotLongerThanSixHours()
+    {
+        var (code, host) = NewRoom();
+        for (var i = 0; i < 6 * 4 - 1; i++)
+        {
+            _time.Now += TimeSpan.FromMinutes(15);
+            Assert.True(_rooms.Rejoin("host", code, host.Key).Ok);
+            Assert.Empty(_rooms.Sweep().Closed);
+        }
+
+        _time.Now += TimeSpan.FromMinutes(15);
+        var closed = Assert.Single(_rooms.Sweep().Closed);
+
+        Assert.Equal(RoomReasons.Lifetime, closed.Reason);
+    }
+
+    [Fact]
+    public void Preview_ShowsPlayerCount()
+    {
+        var (code, _) = NewRoom();
+        _rooms.Join("ben", code, "Ben");
+
+        var preview = _rooms.Preview(code.ToLowerInvariant())!;
+
+        Assert.Equal(code, preview.Code);
+        Assert.Equal(2, preview.Players);
+        Assert.Equal(8, preview.MaxPlayers);
+        Assert.Equal(["kino-serie"], preview.Editions);
+        Assert.Null(_rooms.Preview("ZZZZ"));
+    }
+
+    [Fact]
+    public void RoomCode_NormalizesAndRejectsConfusableCharacters()
+    {
+        Assert.Equal("AB23", RoomCode.Normalize(" ab23 "));
+        Assert.Null(RoomCode.Normalize("AB2"));
+        Assert.Null(RoomCode.Normalize("ABO2"));
+        Assert.Null(RoomCode.Normalize("AB12"));
+        Assert.All(Enumerable.Range(0, 200).Select(_ => RoomCode.Generate()), c => Assert.Equal(c, RoomCode.Normalize(c)));
+    }
+
+    [Fact]
+    public void JoinAttemptLimiter_BlocksAfterTenUnknownCodesPerMinute()
+    {
+        var limiter = new JoinAttemptLimiter(_time, Options.Create(new RoomOptions()));
+        var ip = IPAddress.Parse("10.0.0.7");
+
+        for (var i = 0; i < 9; i++)
+            limiter.UnknownCode(ip);
+        Assert.Null(limiter.Blocked(ip));
+
+        limiter.UnknownCode(ip);
+        Assert.Equal(TimeSpan.FromMinutes(1), limiter.Blocked(ip));
+        Assert.Null(limiter.Blocked(IPAddress.Parse("10.0.0.8")));
+
+        _time.Now += TimeSpan.FromSeconds(59);
+        Assert.Equal(TimeSpan.FromSeconds(1), limiter.Blocked(ip));
+        _time.Now += TimeSpan.FromSeconds(1);
+        Assert.Null(limiter.Blocked(ip));
+    }
+}

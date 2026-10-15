@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Options;
 using Ohrenzeuge.Web.Configuration;
 using Ohrenzeuge.Web.Editions;
+using Ohrenzeuge.Web.Hosting;
 
 namespace Ohrenzeuge.Web.Print;
 
@@ -27,10 +28,7 @@ public static class PrintEndpoints
             if (cards.Length == 0)
                 return Results.BadRequest(new { error = "In diesem Bereich gibt es keine Karten." });
 
-            // Ohne PublicBaseUrl die Adresse, unter der das PDF gerade abgerufen wird.
-            var baseUrl = options.Value.PublicBaseUrl is { Length: > 0 } configured
-                ? configured
-                : $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}";
+            var baseUrl = PublicUrl.Base(options.Value, http.Request);
 
             byte[] pdf;
             try

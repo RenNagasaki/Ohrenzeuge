@@ -91,20 +91,34 @@ Der Docker-Healthcheck ruft `/healthz` über die App selbst ab (`dotnet Ohrenzeu
 Der Proxy davor nimmt HTTPS an und leitet per HTTP auf Port 8080 weiter. Die App braucht von ihm zwei Header:
 
 - `X-Forwarded-Proto: https` – sonst hält sie die Verbindung für HTTP (wichtig für die QR-Adresse, falls `OZ_PUBLIC_BASE_URL` leer ist),
-- `X-Forwarded-For` mit der Besucher-IP – für die Sperre nach falschen PINs (Abschnitt 8).
+- `X-Forwarded-For` mit der Besucher-IP – für die Sperre nach falschen PINs (Abschnitt 8) und die Grenzen im Online-Spiel (Abschnitt 9).
+
+Für das Online-Spiel (SPEC 17) muss der Proxy außerdem **WebSockets** unter `/hub/` durchleiten (`Upgrade`/`Connection`-Header, HTTP/1.1) und darf offene Verbindungen nicht nach kurzer Zeit kappen. Die App schickt alle 15 s ein Lebenszeichen über die Verbindung; ein Lese-Timeout von 60 s oder mehr genügt. Ohne WebSockets weicht SignalR auf Server-Sent Events bzw. Long Polling aus, das klappt auch, ist aber träger.
 
 Beispiel nginx:
 
 ```nginx
+# einmal im http-Block
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
 location / {
     proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 120s;
 }
 ```
 
-Die meisten Ingress-Controller setzen beide Header von selbst.
+Die meisten Ingress-Controller setzen die Forwarded-Header von selbst und leiten WebSockets ohne weitere Einstellung durch (ingress-nginx: Standard-Timeout 60 s, reicht).
+
+**Nur eine Instanz:** Räume leben im Speicher des Containers. Mit mehreren Replikaten landen Spieler eines Raums auf verschiedenen Instanzen und finden sich nicht. In Kubernetes deshalb `replicas: 1` (und beim Update `strategy: Recreate` oder in Kauf nehmen, dass laufende Räume enden).
 
 Die App glaubt diesen Headern nur von Absendern aus `App:TrustedProxies` und von Loopback. Der Standard der Compose-Datei (`10.0.0.0/8;172.16.0.0/12;192.168.0.0/16`) deckt Docker-Netze, Pod-Netze und das Heimnetz ab. Hat der Proxy eine öffentliche Adresse, gehört sie in `OZ_TRUSTED_PROXIES` (einzelne Adressen oder CIDR-Netze, mit `;` getrennt). Ungültige Einträge stehen beim Start als Warnung im Log.
 
@@ -117,7 +131,7 @@ Die App setzt passende `Cache-Control`-Header selbst; der Proxy soll sie nur dur
 | Pfad | Header | Grund |
 |---|---|---|
 | `/api/*`, `/healthz` | `no-store` | immer frisch, nie zwischenspeichern |
-| `/`, `index.html`, `sw.js`, `manifest.webmanifest`, `*.js`, `*.css`, `/c/…` | `no-cache` | Dateinamen ohne Version: bei jedem Abruf per ETag neu prüfen (meist `304`), damit nach einem Update nie neue und alte Dateien gemischt werden |
+| `/`, `index.html`, `sw.js`, `manifest.webmanifest`, `*.js`, `*.css`, `/c/…`, `/r/…` | `no-cache` | Dateinamen ohne Version: bei jedem Abruf per ETag neu prüfen (meist `304`), damit nach einem Update nie neue und alte Dateien gemischt werden |
 | `/icons/*` | `public, max-age=86400` | ändern sich praktisch nie |
 | `/work-images/*` | `public, max-age=86400` | Adresse trägt eine Version (`?v=…`) |
 
@@ -185,7 +199,22 @@ Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig
 
 **Admin-PIN:** Mit `OZ_ADMIN_PIN` fragt die App beim Ändern einer Zuordnung einmal nach der PIN und merkt sie sich auf dem Gerät. Nach 5 falschen PINs innerhalb von 15 Minuten antwortet der Server dieser Besucher-IP bis zum Ende der 15 Minuten mit „Zu viele falsche PINs“ (`429`). Ein Neustart des Containers hebt die Sperre auf. Damit die Sperre den richtigen Besucher trifft, muss `X-Forwarded-For` ankommen (Abschnitt 3); sonst sieht die App nur die Adresse des Proxys und sperrt alle zugleich.
 
-## 9. Fehlersuche
+## 9. Online-Spiel: Grenzen
+
+Räume (SPEC 17) liegen nur im Speicher; ein Neustart des Containers beendet alle. Eröffnen kann jeder ohne PIN, deshalb gelten Grenzen, einstellbar per Umgebungsvariable (`App__Rooms__…`, in Compose unter `environment:` ergänzen):
+
+| Schlüssel | Standard | Bedeutung |
+|---|---|---|
+| `App:Rooms:MaxRooms` | `20` | Räume gleichzeitig auf dem Server |
+| `App:Rooms:MaxRoomsPerIp` | `3` | offene Räume, die dieselbe Besucher-IP eröffnet hat |
+| `App:Rooms:MaxUnknownCodesPerMinute` | `10` | unbekannte Raumcodes je IP und Minute, danach `429` bis zum Ende der Minute |
+| `App:Rooms:IdleTimeout` | `00:30:00` | Raum endet nach dieser Zeit ohne Aktivität |
+| `App:Rooms:MaxLifetime` | `06:00:00` | Raum endet spätestens nach dieser Zeit |
+| `App:Rooms:HostGrace` | `00:02:00` | so lange darf der Spielleiter getrennt sein, dann übernimmt der nächste verbundene Spieler |
+
+Auch hier gilt: Ohne `X-Forwarded-For` (Abschnitt 3) sehen alle Besucher wie der Proxy aus und teilen sich die Grenzen je IP.
+
+## 10. Fehlersuche
 
 | Beobachtung | Ursache und Abhilfe |
 |---|---|
@@ -195,6 +224,8 @@ Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig
 | Auf dem iPhone keine Wiedergabe, kein Scanner, keine Installation | Seite läuft nicht über HTTPS (Abschnitt 1). |
 | Nach einem Update alte Oberfläche | App einmal schließen und neu öffnen; der Service Worker übernimmt die neue Version beim nächsten Start. Bleibt es dabei: Cacht der Proxy selbst? (Abschnitt 4) |
 | Gedruckte QR-Codes zeigen `http://…` oder eine interne Adresse | `OZ_PUBLIC_BASE_URL` setzen. |
+| Online-Spiel: Lobby zeigt dauernd „Verbinde neu …“, Spieler erscheinen ständig als getrennt | Proxy leitet WebSockets nicht durch oder kappt sie nach kurzer Zeit (Abschnitt 3). Im Browser unter Netzwerk nach `/hub/rooms` sehen: Statuscode `101` ist richtig. |
+| Online-Spiel: „Von deinem Anschluss sind schon 3 Räume offen“, obwohl nur einer läuft | Alte Räume mit getrennten Spielern leben bis zu 30 min weiter; oder alle Besucher kommen mit der Proxy-Adresse an (Abschnitt 3). |
 | Pipeline wird abgelehnt: „image name should be a string“ | Ein Job heißt wie ein globales Schlüsselwort (`image`, `services` …). Job umbenennen. |
 | Pipeline-Job `build:image`: „UNAUTHORIZED“ beim Hochladen | Container-Registry im Projekt nicht aktiv (Abschnitt 0). |
 | Pipeline-Job `smoke:image`: `curl` scheitert nach 60 s | Die App startet im Image nicht. Das Service-Log steht im Job-Protokoll (bei Kubernetes: `CI_DEBUG_SERVICES: "true"` als Variable setzen). |
