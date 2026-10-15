@@ -18,13 +18,13 @@ Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Co
 |---|---|---|
 | `test:dotnet` | test | `dotnet build` und alle xUnit-Tests (Image `mcr.microsoft.com/dotnet/sdk`) |
 | `test:frontend` | test | `node --check` für die Frontend-Skripte und `node --test tests/js` (Image `node:24-alpine`) |
-| `image` | image | baut `docker/Dockerfile`, startet das Image, wartet auf „healthy“, prüft Nicht-root, `/healthz` und ein Karten-PDF; lädt es dann hoch |
+| `build:image` | image | baut `docker/Dockerfile`, startet das Image, wartet auf „healthy“, prüft Nicht-root, `/healthz` und ein Karten-PDF; lädt es dann hoch |
 
 Hochgeladen wird nur vom Standard-Branch (`:<commit-sha>` und `:latest`) und von Git-Tags (`:<commit-sha>` und `:<tag>`, z. B. `:v1.0.0`). Merge-Requests bauen und prüfen nur.
 
 Voraussetzungen in GitLab:
 
-- Ein **Linux-Runner mit Docker-Executor**. Der Job `image` nutzt Docker-in-Docker (`docker:27-dind`); der Runner braucht dafür in seiner `config.toml` unter `[runners.docker]` die Einstellung `privileged = true`. Ohne das scheitert der Job mit „Cannot connect to the Docker daemon“.
+- Ein **Linux-Runner mit Docker-Executor**. Der Job `build:image` nutzt Docker-in-Docker (`docker:27-dind`); der Runner braucht dafür in seiner `config.toml` unter `[runners.docker]` die Einstellung `privileged = true`. Ohne das scheitert der Job mit „Cannot connect to the Docker daemon“.
 - Die **Container-Registry** muss für das Projekt aktiv sein (**Settings** > **General** > **Visibility** > **Container registry**). Anmeldedaten bekommt der Job automatisch (`CI_REGISTRY_*`), es sind keine eigenen CI-Variablen nötig.
 - Die .NET-Version steht in der Pipeline als `DOTNET_VERSION` und im Dockerfile als `ARG DOTNET_VERSION`; beide müssen zu `Directory.Build.props` passen.
 
@@ -192,6 +192,6 @@ Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig
 | Auf dem iPhone keine Wiedergabe, kein Scanner, keine Installation | Seite läuft nicht über HTTPS (Abschnitt 1). |
 | Nach einem Update alte Oberfläche | App einmal schließen und neu öffnen; der Service Worker übernimmt die neue Version beim nächsten Start. Bleibt es dabei: Cacht der Proxy selbst? (Abschnitt 4) |
 | Gedruckte QR-Codes zeigen `http://…` oder eine interne Adresse | `OZ_PUBLIC_BASE_URL` setzen. |
-| Pipeline-Job `image`: „Cannot connect to the Docker daemon“ | Runner nicht `privileged` oder kein Docker-Executor (Abschnitt 0). |
-| Pipeline-Job `image` wartet und bricht mit „Container: starting“ ab | Log des Containers steht im Job-Protokoll; meist ein Startfehler der App. |
+| Pipeline-Job `build:image`: „Cannot connect to the Docker daemon“ | Runner nicht `privileged` oder kein Docker-Executor (Abschnitt 0). |
+| Pipeline-Job `build:image` wartet und bricht mit „Container: starting“ ab | Log des Containers steht im Job-Protokoll; meist ein Startfehler der App. |
 | `docker compose pull`: „unauthorized“ / „denied“ | `docker login <registry>` mit Deploy-Token (`read_registry`) fehlt oder ist abgelaufen. |

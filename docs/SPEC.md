@@ -279,7 +279,7 @@ Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit 
 Entschieden am 15.10.2026: Das Image baut eine GitLab-Pipeline (`.gitlab-ci.yml`) auf einem Linux-Runner mit Docker-Executor.
 
 - Stufe `test`: `dotnet build` + `dotnet test` im SDK-Image, `node --check` + `node --test` im Node-Image.
-- Stufe `image`: Image per Docker-in-Docker bauen (Runner mit `privileged = true`), starten, auf „healthy“ warten, Nicht-root, `/healthz` und ein Karten-PDF prüfen. Danach in die Registry des Projekts: vom Standard-Branch als `:<commit-sha>` und `:latest`, von Git-Tags als `:<commit-sha>` und `:<tag>`. Merge-Requests bauen und prüfen nur.
+- Stufe `image` (Job `build:image`): Image per Docker-in-Docker bauen (Runner mit `privileged = true`), starten, auf „healthy“ warten, Nicht-root, `/healthz` und ein Karten-PDF prüfen. Danach in die Registry des Projekts: vom Standard-Branch als `:<commit-sha>` und `:latest`, von Git-Tags als `:<commit-sha>` und `:<tag>`. Merge-Requests bauen und prüfen nur.
 
 ### Hinter einem Reverse Proxy
 

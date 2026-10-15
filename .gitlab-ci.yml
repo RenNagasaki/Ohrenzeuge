@@ -47,7 +47,7 @@ test:frontend:
     - for f in editions.js keys.js app.js sw.js; do node --check "src/Ohrenzeuge.Web/wwwroot/$f"; done
     - node --test tests/js/*.test.js
 
-image:
+build:image:
   stage: image
   image: docker:27
   services:
