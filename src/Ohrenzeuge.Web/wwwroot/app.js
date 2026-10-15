@@ -216,6 +216,14 @@ function cardLabel(edition, card) { return `${edition.name} · ${pad(card)}`; }
 
 /* ---------- Start ---------- */
 
+// Auf dem iPhone gibt es keine Konsole: Fehler in den eigenen Skripten als Hinweis zeigen. Fremde Skripte (MusicKit)
+// melden nur „Script error.“ ohne Datei und bleiben außen vor.
+window.addEventListener("error", (e) => {
+  if (!e.filename || new URL(e.filename, location.href).origin !== location.origin) return;
+  const file = e.filename.split("/").pop();
+  notice(`Unerwarteter Fehler: ${e.message} (${file}:${e.lineno}). Bitte melden.`);
+});
+
 init();
 
 async function init() {
