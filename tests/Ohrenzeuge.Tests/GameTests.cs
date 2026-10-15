@@ -38,8 +38,14 @@ public class GameTests
     internal static DeckCard[] Deck(int count) =>
         Enumerable.Range(1, count).Select(n => new DeckCard("ed", n, $"id{n}", 1960 + n, $"Titel {n}", $"Band {n}")).ToArray();
 
-    private Game Start(string[] players, int cards = 10, IGameRandom? random = null) =>
-        Game.Start(players, Deck(cards), _time, random ?? new ScriptedRandom(), Lead);
+    private Game Start(string[] players, int cards = 10, IGameRandom? random = null, int target = 10, int turnSeconds = 0) =>
+        Start(players, Deck(cards), random, target, turnSeconds);
+
+    private Game Start(string[] players, IReadOnlyList<DeckCard> deck, IGameRandom? random = null, int target = 10, int turnSeconds = 0) =>
+        Game.Start(players, deck, _time, random ?? new ScriptedRandom(), new GameRules(target, TimeSpan.FromSeconds(turnSeconds), Lead));
+
+    private static int[] Timeline(Game game, string player) =>
+        game.View().Timelines.Single(t => t.PlayerId == player).Cards.Select(c => c.Number).ToArray();
 
     [Fact]
     public void Start_ShufflesOrderDealsStartCardsAndDrawsForFirstPlayer()
@@ -51,8 +57,11 @@ public class GameTests
         Assert.Equal(["B", "C", "A"], view.Order);
         Assert.Equal("B", view.Turn);
         Assert.Equal([("B", 6, 1966), ("C", 5, 1965), ("A", 4, 1964)],
-            view.StartCards.Select(s => (s.PlayerId, s.Number, s.Year)));
-        Assert.Equal("Titel 6", view.StartCards[0].Title);   // Startkarten sind aufgedeckt
+            view.Timelines.Select(t => (t.PlayerId, Assert.Single(t.Cards).Number, t.Cards[0].Year)));
+        Assert.Equal("Titel 6", view.Timelines[0].Cards[0].Title);   // Startkarten sind aufgedeckt
+        Assert.Equal(GamePhases.Guess, view.Phase);
+        Assert.Null(view.Reveal);
+        Assert.Null(view.Result);
 
         var draw = view.Draw!;
         Assert.Equal(1, draw.Seq);
@@ -76,12 +85,14 @@ public class GameTests
     {
         var game = Start(["A", "B"], cards: 8, new ScriptedRandom(0, 3, 1, 4, 0, 2, 1));
         var turn = game.Turn;
-        var seen = game.View().StartCards.Select(s => s.Number).Append(game.View().Draw!.Card).ToList();
+        var seen = game.View().Timelines.Select(t => t.Cards[0].Number).Append(game.View().Draw!.Card).ToList();
 
         _time.Now += TimeSpan.FromSeconds(30);
-        while (game.Discard())
+        while (true)
         {
-            var draw = game.View().Draw!;
+            Assert.Null(game.Discard());
+            if (game.View().Draw is not { } draw)
+                break;
             Assert.Equal(turn, draw.PlayerId);
             Assert.Equal((_time.Now + Lead).ToUnixTimeMilliseconds(), draw.StartsAt);
             seen.Add(draw.Card);
@@ -92,6 +103,9 @@ public class GameTests
         Assert.Null(empty.Draw);
         Assert.Equal(0, empty.CardsLeft);
         Assert.Equal(turn, empty.Turn);
+        Assert.Equal(GamePhases.Over, empty.Phase);
+        Assert.Equal(GameEndReasons.DeckEmpty, empty.Result!.Reason);
+        Assert.Equal(RoomErrors.WrongPhase, game.Discard());
     }
 
     [Fact]
@@ -134,7 +148,7 @@ public class GameTests
         Assert.Equal("B", view.Draw!.PlayerId);
         Assert.NotEqual(before.Card, view.Draw.Card);
         Assert.Equal(before.Seq + 1, view.Draw.Seq);
-        Assert.DoesNotContain(view.StartCards, s => s.PlayerId == "A");
+        Assert.DoesNotContain(view.Timelines, t => t.PlayerId == "A");
     }
 
     [Fact]
@@ -175,6 +189,239 @@ public class GameTests
         // Spoiler-Schutz (SPEC 17.5): vor dem Auflösen nur, was zum Abspielen nötig ist.
         Assert.Equal(["Seq", "PlayerId", "Edition", "Card", "AppleId", "StartsAt"],
             typeof(DrawView).GetProperties().Select(p => p.Name));
+    }
+
+    // ---------- Legen und Auflösen (10d) ----------
+    // Ohne Vorgaben bleibt die Reihenfolge, und gezogen wird immer die letzte Karte: Bei Deck(10) bekommt A die 10
+    // (1970), B die 9 (1969), und A zieht die 8 (1968).
+
+    [Fact]
+    public void Place_Correct_InsertsCardAndRevealsSong()
+    {
+        var game = Start(["A", "B"]);
+        var draw = game.View().Draw!;
+
+        Assert.Null(game.Place("A", 0));
+
+        var view = game.View();
+        Assert.Equal(GamePhases.Reveal, view.Phase);
+        Assert.Equal([8, 10], Timeline(game, "A"));
+        Assert.Equal(new RevealView(draw.Seq, "A", "ed", 8, "id8", 1968, "Titel 8", "Band 8", 0, RevealOutcomes.Correct), view.Reveal);
+        Assert.Equal(draw, view.Draw);   // der Song läuft beim Auflösen weiter
+        Assert.Equal("A", view.Turn);
+        Assert.Null(view.Deadline);
+    }
+
+    [Fact]
+    public void Place_Wrong_CardIsGone()
+    {
+        var game = Start(["A", "B"]);
+
+        Assert.Null(game.Place("A", 1));   // 1968 nach 1970
+
+        Assert.Equal([10], Timeline(game, "A"));
+        Assert.Equal(RevealOutcomes.Wrong, game.View().Reveal!.Outcome);
+        Assert.Equal(1, game.View().Reveal!.Gap);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Place_SameYearNextToIt_CountsOnBothSides(int gap)
+    {
+        // Von hinten gezogen: A bekommt Karte 5 (1980), B Karte 4, A zieht Karte 3 (auch 1980).
+        static DeckCard Card(int n, int year) => new("ed", n, $"id{n}", year, $"T{n}", $"B{n}");
+        var game = Start(["A", "B"], [Card(1, 1990), Card(2, 1970), Card(3, 1980), Card(4, 1975), Card(5, 1980)]);
+
+        Assert.Null(game.Place("A", gap));
+
+        Assert.Equal(RevealOutcomes.Correct, game.View().Reveal!.Outcome);
+        Assert.Equal(gap == 0 ? [3, 5] : [5, 3], Timeline(game, "A"));
+    }
+
+    [Fact]
+    public void Place_OnlyPlayerAtTurnOnlyOnceOnlyIntoExistingGap()
+    {
+        var game = Start(["A", "B"]);
+
+        Assert.Equal(RoomErrors.NotYourTurn, game.Place("B", 0));
+        Assert.Equal(RoomErrors.InvalidGap, game.Place("A", -1));
+        Assert.Equal(RoomErrors.InvalidGap, game.Place("A", 2));
+        Assert.Equal(GamePhases.Guess, game.Phase);
+
+        Assert.Null(game.Place("A", 0));
+        Assert.Equal(RoomErrors.WrongPhase, game.Place("A", 0));
+        Assert.Equal(RoomErrors.WrongPhase, game.Discard());
+        Assert.Equal(RoomErrors.WrongPhase, game.Skip());
+    }
+
+    [Fact]
+    public void Select_ShowsChosenGapUntilPlacedOrNewCard()
+    {
+        var game = Start(["A", "B"]);
+        Assert.Null(game.View().Selection);
+
+        Assert.Equal(RoomErrors.NotYourTurn, game.Select("B", 0));
+        Assert.Equal(RoomErrors.InvalidGap, game.Select("A", 2));
+        Assert.Null(game.Select("A", 1));
+        Assert.Equal(1, game.View().Selection);
+        Assert.Null(game.Select("A", 0));
+        Assert.Equal(0, game.View().Selection);
+        Assert.Null(game.Select("A", null));
+        Assert.Null(game.View().Selection);
+
+        game.Select("A", 1);
+        game.Discard();   // neue Karte, neue Überlegung
+        Assert.Null(game.View().Selection);
+
+        game.Select("A", 1);
+        game.Place("A", 0);   // gelegt zählt die gelegte Lücke, nicht die Auswahl
+        Assert.Null(game.View().Selection);
+        Assert.Equal(0, game.View().Reveal!.Gap);
+        Assert.Equal(RoomErrors.WrongPhase, game.Select("A", 0));
+    }
+
+    [Fact]
+    public void NextTurn_AfterReveal_NextPlayerDrawsAndRevealIsGone()
+    {
+        var game = Start(["A", "B", "C"]);
+        Assert.Equal("B", game.NextPlayer);
+        game.Place("A", 0);
+
+        Assert.True(game.NextTurn());
+
+        var view = game.View();
+        Assert.Equal("B", view.Turn);
+        Assert.Equal("C", game.NextPlayer);
+        Assert.Equal(GamePhases.Guess, view.Phase);
+        Assert.Null(view.Reveal);
+        Assert.Equal("B", view.Draw!.PlayerId);
+    }
+
+    [Fact]
+    public void Deadline_FromSongStart_TimeoutLosesCardButReveals()
+    {
+        var game = Start(["A", "B"], turnSeconds: 60);
+        var draw = game.View().Draw!;
+        var deadline = draw.StartsAt + 60_000;
+        Assert.Equal(deadline, game.View().Deadline);
+
+        _time.Now = DateTimeOffset.FromUnixTimeMilliseconds(deadline - 1);
+        Assert.False(game.Tick());
+        _time.Now = DateTimeOffset.FromUnixTimeMilliseconds(deadline);
+        Assert.True(game.Tick());
+
+        var view = game.View();
+        Assert.Equal(GamePhases.Reveal, view.Phase);
+        Assert.Equal(new RevealView(draw.Seq, "A", "ed", 8, "id8", 1968, "Titel 8", "Band 8", null, RevealOutcomes.Timeout), view.Reveal);
+        Assert.Equal([10], Timeline(game, "A"));
+        Assert.Null(view.Deadline);
+        Assert.False(game.Tick());
+        Assert.Equal(RoomErrors.WrongPhase, game.Place("A", 0));
+    }
+
+    [Fact]
+    public void Deadline_Off_NeverTimesOut()
+    {
+        var game = Start(["A", "B"], turnSeconds: 0);
+        Assert.Null(game.View().Deadline);
+        _time.Now += TimeSpan.FromHours(1);
+        Assert.False(game.Tick());
+        Assert.Equal(GamePhases.Guess, game.Phase);
+    }
+
+    [Fact]
+    public void Deadline_NewDrawStartsNewDeadline()
+    {
+        var game = Start(["A", "B"], turnSeconds: 90);
+        _time.Now += TimeSpan.FromSeconds(80);
+        game.Discard();
+        Assert.Equal((_time.Now + Lead + TimeSpan.FromSeconds(90)).ToUnixTimeMilliseconds(), game.View().Deadline);
+    }
+
+    [Fact]
+    public void Target_ReachedAfterCorrectPlacement_Wins()
+    {
+        var game = Start(["A", "B"], target: 2);
+
+        game.Place("A", 0);
+
+        var view = game.View();
+        Assert.Equal(GamePhases.Over, view.Phase);
+        Assert.Equal(GameEndReasons.Target, view.Result!.Reason);
+        Assert.Equal(["A"], view.Result.Winners);
+        Assert.Equal(RevealOutcomes.Correct, view.Reveal!.Outcome);   // die letzte Auflösung bleibt sichtbar
+        Assert.False(game.NextTurn());
+        Assert.Equal(RoomErrors.WrongPhase, game.End());
+    }
+
+    [Fact]
+    public void Target_NotReachedByWrongPlacement()
+    {
+        var game = Start(["A", "B"], target: 2);
+        game.Place("A", 1);
+        Assert.Equal(GamePhases.Reveal, game.Phase);
+    }
+
+    [Fact]
+    public void DeckEmpty_MostCardsWin_TieIsPossible()
+    {
+        // Deck(3): A hat 3, B hat 2, A zieht 1.
+        var winner = Start(["A", "B"], cards: 3);
+        winner.Place("A", 0);
+        Assert.False(winner.NextTurn());
+        Assert.Equal(GamePhases.Over, winner.Phase);
+        Assert.Equal(["A"], winner.View().Result!.Winners);
+        Assert.Equal(GameEndReasons.DeckEmpty, winner.View().Result!.Reason);
+        Assert.Null(winner.View().Draw);
+
+        var tie = Start(["A", "B"], cards: 3);
+        tie.Place("A", 1);
+        tie.NextTurn();
+        Assert.Equal(["A", "B"], tie.View().Result!.Winners);
+    }
+
+    [Fact]
+    public void Skip_CardIsGoneWithoutRevealNextPlayerDraws()
+    {
+        var game = Start(["A", "B"]);
+        var before = game.View().Draw!;
+
+        Assert.Null(game.Skip());
+
+        var view = game.View();
+        Assert.Equal("B", view.Turn);
+        Assert.Equal(GamePhases.Guess, view.Phase);
+        Assert.Null(view.Reveal);
+        Assert.Equal(before.Seq + 1, view.Draw!.Seq);
+        Assert.Equal([10], Timeline(game, "A"));
+    }
+
+    [Fact]
+    public void End_ByHost_NoWinner()
+    {
+        var game = Start(["A", "B"]);
+
+        Assert.Null(game.End());
+
+        Assert.Equal(GamePhases.Over, game.Phase);
+        Assert.Equal(GameEndReasons.Host, game.View().Result!.Reason);
+        Assert.Empty(game.View().Result!.Winners);
+        Assert.Equal(RoomErrors.WrongPhase, game.Place("A", 0));
+    }
+
+    [Fact]
+    public void RemovePlayer_AtTurnAfterReveal_NextTurnGoesToFollower()
+    {
+        var game = Start(["A", "B", "C"]);
+        game.Place("A", 0);
+
+        game.RemovePlayer("A");
+
+        Assert.Equal(GamePhases.Reveal, game.Phase);   // keine neue Karte, bis jemand „Weiter“ tippt
+        Assert.Equal("B", game.NextPlayer);
+        game.NextTurn();
+        Assert.Equal("B", game.Turn);
     }
 
     [Fact]

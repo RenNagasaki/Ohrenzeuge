@@ -109,7 +109,7 @@
     </section>
   </main>
 
-  <!-- Online-Raum (SPEC 17, Schritte 10b/10c): ersetzt im Raum die Einzelspiel-Ansicht. Lobby-Teile tragen
+  <!-- Online-Raum (SPEC 17, Schritte 10b–10d): ersetzt im Raum die Einzelspiel-Ansicht. Lobby-Teile tragen
        .room-lobby, Spiel-Teile .room-play; app.js blendet je nach Raumzustand um. -->
   <main class="room-stage" id="roomStage" hidden>
     <div class="ticket room-ticket room-lobby">
@@ -124,6 +124,10 @@
     <!-- Spiel: wer am Zug ist und der gezogene Song. Vor dem Auflösen nur Edition und Nummer, nie Titel oder Jahr. -->
     <section class="room-game room-play" id="roomGame" aria-label="Spiel" hidden>
       <p class="game-turn" id="gameTurn" aria-live="polite"></p>
+      <section class="game-over" id="gameOver" aria-labelledby="gameResult" hidden>
+        <p id="gameResult" class="game-result" aria-live="polite"></p>
+        <button id="gameLobby" class="btn btn-primary btn-wide" type="button" hidden>Zurück in die Lobby</button>
+      </section>
       <div class="ticket game-ticket">
         <div class="ticket-main">
           <span class="ticket-label" id="gameEdition">Karte</span>
@@ -144,7 +148,25 @@
           <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
         </button>
       </div>
+      <p class="game-deadline" id="gameDeadline" hidden></p>
+      <p class="game-thinking" id="gameThinking" aria-live="polite" hidden></p>
+      <!-- Legen: nur der Spieler am Zug, vor dem Auflösen. Lücken zwischen den Karten der eigenen Zeitleiste. -->
+      <section class="game-place" id="gamePlace" aria-labelledby="gamePlaceHead" hidden>
+        <h2 id="gamePlaceHead" class="editions-head">Wohin gehört der Song?</h2>
+        <ol id="gamePlaceList" class="timeline timeline-place"></ol>
+        <button id="gamePlaceBtn" class="btn btn-primary btn-wide" type="button" disabled>Erst eine Lücke wählen</button>
+        <p id="gamePlaceInfo" class="room-status" aria-live="polite"></p>
+      </section>
+      <!-- Auflösung: app.js hängt #reveal aus dem Einzelspiel in #gameRevealSlot (placeReveal). -->
+      <section class="game-reveal" id="gameReveal" aria-labelledby="gameRevealText" hidden>
+        <p id="gameRevealText" class="game-reveal-text" aria-live="polite"></p>
+        <div id="gameRevealSlot"></div>
+        <button id="gameNext" class="btn btn-primary btn-wide" type="button" hidden>Nächster Zug</button>
+        <p id="gameNextHint" class="room-status"></p>
+      </section>
       <button id="gameDiscard" class="btn btn-quiet btn-wide" type="button" hidden>Karte verwerfen</button>
+      <button id="gameSkip" class="btn btn-quiet btn-wide" type="button" hidden>Zug überspringen</button>
+      <button id="gameEnd" class="btn btn-quiet btn-wide" type="button" hidden>Spiel beenden</button>
       <p class="room-status" id="gameConn" aria-live="polite"></p>
     </section>
 

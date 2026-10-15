@@ -82,6 +82,24 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
 
     public Task<HubReply> DiscardCard() => Publish(rooms.Discard(Context.ConnectionId));
 
+    /// <summary>
+    /// Der Spieler am Zug legt die Karte in Lücke <paramref name="gap"/> seiner Zeitleiste (SPEC 17.4). Der neue Stand
+    /// trägt die Auflösung (<see cref="GameView.Reveal"/>): erst jetzt Jahr, Titel und Interpret.
+    /// </summary>
+    public Task<HubReply> PlaceCard(int gap) => Publish(rooms.Place(Context.ConnectionId, gap));
+
+    /// <summary>Der Spieler am Zug wählt eine Lücke, ohne zu legen; alle sehen, wo er überlegt (<c>null</c> = keine).</summary>
+    public Task<HubReply> SelectGap(int? gap) => Publish(rooms.Select(Context.ConnectionId, gap));
+
+    /// <summary>Nach dem Auflösen: nächster Zug (nächster Spieler oder Spielleiter); neue Ziehung = Startsignal.</summary>
+    public Task<HubReply> NextTurn() => Publish(rooms.Next(Context.ConnectionId));
+
+    public Task<HubReply> SkipTurn() => Publish(rooms.Skip(Context.ConnectionId));
+
+    public Task<HubReply> EndGame() => Publish(rooms.End(Context.ConnectionId));
+
+    public Task<HubReply> BackToLobby() => Publish(rooms.BackToLobby(Context.ConnectionId));
+
     /// <summary>Ganze Songs oder nur Vorschau auf diesem Gerät (SPEC 17.2): Sobald einer nur die Vorschau hat, spielen alle sie.</summary>
     public Task<HubReply> SetFullSongs(bool fullSongs) => Publish(rooms.SetFullSongs(Context.ConnectionId, fullSongs));
 

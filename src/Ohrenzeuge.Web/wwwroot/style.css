@@ -299,14 +299,40 @@ kbd {
 }
 .room-status { margin: 10px 0 0; font-size: 15px; }
 .room-start { margin-top: 14px; }
-/* Spiel (10c): Zug, Ticket des gezogenen Songs, Wiedergabe; die Startkarten stehen in der Spielerliste */
+/* Spiel (10c/10d): Zug, Ticket des gezogenen Songs, Wiedergabe, Legen, Auflösung; die Zeitleisten stehen in der Spielerliste */
 .room-game { display: flex; flex-direction: column; gap: 18px; }
 .game-turn { margin: 0; font-family: var(--display); font-weight: 900; font-size: 34px; line-height: 1.05; color: var(--ticket); }
 .game-listen { min-height: 64px; font-size: 22px; font-weight: 700; }
 .room-game .room-status { margin: 0; text-align: center; }
 .room-player.is-turn { outline: 2px solid var(--accent); }
-.room-player-card { display: block; font-weight: 400; font-size: 14px; color: var(--ticket); opacity: .85; }
-.room-player-card b { font-family: var(--display); font-weight: 900; font-size: 18px; color: var(--accent); }
+.room-player.is-winner { outline: 2px solid var(--gold); background: rgba(232,176,74,.12); }
+.game-deadline { margin: 0; text-align: center; font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
+.game-deadline.is-short { color: var(--accent); }
+.game-place, .game-reveal, .game-over { display: flex; flex-direction: column; gap: 12px; }
+.game-place .editions-head { margin: 0; }
+.game-reveal-text, .game-result { margin: 0; font-family: var(--display); font-weight: 900; line-height: 1.1; }
+.game-reveal-text { font-size: 28px; color: var(--ticket); }
+.game-reveal-text[data-outcome="correct"] { color: var(--accent); }
+.game-result { font-size: 36px; color: var(--accent); }
+.room-game #wrongBtn { display: none; }   /* Zuordnungen ändern nur im Einzelspiel */
+/* Zeitleiste: Jahr groß, daneben Titel und Interpret; beim Legen Lücken als Knöpfe dazwischen */
+.timeline { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tl-card { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: baseline; font-weight: 400; font-size: 14px; color: var(--ticket); }
+.tl-card b { font-family: var(--display); font-weight: 900; font-size: 19px; color: var(--accent); }
+.tl-card span { overflow-wrap: anywhere; opacity: .85; }
+.tl-card.is-fresh { border-radius: 6px; background: rgba(241,227,200,.12); box-shadow: 0 0 0 4px rgba(241,227,200,.12); }
+.timeline-place { gap: 6px; }
+.timeline-place .tl-card { font-size: 16px; padding: 0 4px; }
+.game-thinking { margin: 0; text-align: center; font-size: 17px; color: var(--rose); }
+.tl-pending {
+  padding: 4px 10px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--accent);
+  border: 2px dashed var(--accent);
+}
+.tl-gap button {
+  width: 100%; min-height: 44px; padding: 6px 12px; border-radius: 10px; cursor: pointer;
+  font: inherit; font-size: 15px; color: var(--rose); background: transparent; border: 2px dashed rgba(241,227,200,.3);
+}
+.tl-gap button[aria-pressed="true"] { color: var(--ink); background: var(--accent); border: 2px solid var(--accent); font-weight: 700; }
 .room-editions li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
 .room-rules-head { margin-top: 18px; }
 .room-rules li { font-size: 15px; }
@@ -383,6 +409,8 @@ kbd {
   .room-leave { grid-area: leave; }
   .room-block-players { grid-area: players; border-top: none; padding-top: 0; }
   .room-block:not(.room-block-players) { grid-area: editions; }
+  .room-game .reveal-year { font-size: 112px; }
+  .room-game .reveal-work-title { font-size: 34px; }
   /* Ohne Maus und Tastatur (Tablet quer) ist der Tastenhinweis sinnlos */
   @media not ((hover: hover) and (pointer: fine)) { .reveal-empty-key { display: none; } }
 }

@@ -210,7 +210,7 @@ public class RoomHubTests(RoomFactory factory) : IClassFixture<RoomFactory>
         Assert.True(startReply.GetProperty("ok").GetBoolean());
         var started = await ben.NextUpdate(r => r.State == RoomStates.Playing);
         var draw = started.Game!.Draw!;
-        Assert.Equal(2, started.Game.StartCards.Count);
+        Assert.Equal(2, started.Game.Timelines.Count);
         Assert.Equal("mit-songs", draw.Edition);
         Assert.Equal($"50{draw.Card}", draw.AppleId);
         Assert.InRange(draw.StartsAt - started.ServerTime, 1000, 5000);   // Vorlauf zum Vorbereiten
@@ -230,48 +230,64 @@ public class RoomHubTests(RoomFactory factory) : IClassFixture<RoomFactory>
         Assert.NotEqual(draw.Card, next.Card);
 
         // Spoiler-Schutz (SPEC 17.5): In keiner Nachricht stehen Titel, Interpret oder Jahr der gezogenen Karten.
-        // Jahr, Titel und Interpret gibt es nur bei den aufgedeckten Startkarten.
-        var drawn = new[] { draw.Card, next.Card };
+        // Jahr, Titel und Interpret gibt es nur in den Zeitleisten (aufgedeckte Startkarten).
         var messages = new List<JsonElement> { startReply, back, discardReply };
         lock (anna.Raw) messages.AddRange(anna.Raw);
         lock (benAgain.Raw) messages.AddRange(benAgain.Raw);
         Assert.Contains(messages, m => m.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.Object);
         foreach (var message in messages)
         {
-            var text = message.GetRawText();
-            foreach (var card in drawn)
-            {
-                Assert.DoesNotContain(RoomFactory.TitleOf(card), text);
-                Assert.DoesNotContain(RoomFactory.ArtistOf(card), text);
-            }
-            AssertSongDataOnlyInStartCards(message, inStartCards: false);
-            var room = message.TryGetProperty("room", out var inner) ? inner : message;
-            if (room.ValueKind == JsonValueKind.Object && room.TryGetProperty("game", out var game)
-                && game.ValueKind == JsonValueKind.Object && game.GetProperty("draw") is { ValueKind: JsonValueKind.Object } d)
-            {
-                Assert.Equal(["seq", "playerId", "edition", "card", "appleId", "startsAt"], d.EnumerateObject().Select(p => p.Name));
-            }
+            Spoilers.AssertNone(message, RoomFactory.TitleOf, RoomFactory.ArtistOf);
+            foreach (var card in new[] { draw.Card, next.Card })
+                Assert.DoesNotContain(RoomFactory.TitleOf(card), message.GetRawText());
         }
 
         Assert.True((await benAgain.Invoke("LeaveRoom")).Ok);
         Assert.True((await anna.Invoke("LeaveRoom")).Ok);
     }
+}
 
-    private static void AssertSongDataOnlyInStartCards(JsonElement element, bool inStartCards)
+/// <summary>
+/// Spoiler-Schutz (SPEC 17.5) für eine Nachricht (Stand oder Hub-Antwort): Jahr, Titel und Interpret stehen nur in den
+/// Zeitleisten und in der Auflösung. Solange die gezogene Karte nicht aufgelöst ist, steht von ihr gar nichts darin,
+/// und die Ziehung hat nur die Felder zum Abspielen.
+/// </summary>
+internal static class Spoilers
+{
+    public static void AssertNone(JsonElement message, Func<int, string> titleOf, Func<int, string> artistOf)
+    {
+        SongDataOnlyRevealed(message, revealed: false);
+        var room = message.TryGetProperty("room", out var inner) ? inner : message;
+        if (room.ValueKind != JsonValueKind.Object || !room.TryGetProperty("game", out var game) || game.ValueKind != JsonValueKind.Object)
+            return;
+        if (game.GetProperty("draw") is not { ValueKind: JsonValueKind.Object } draw)
+            return;
+        Assert.Equal(["seq", "playerId", "edition", "card", "appleId", "startsAt"], draw.EnumerateObject().Select(p => p.Name));
+        var revealed = game.GetProperty("reveal") is { ValueKind: JsonValueKind.Object } reveal
+            && reveal.GetProperty("seq").GetInt32() == draw.GetProperty("seq").GetInt32();
+        if (revealed)
+            return;
+        var card = draw.GetProperty("card").GetInt32();
+        var text = message.GetRawText();
+        Assert.DoesNotContain(JsonSerializer.Serialize(titleOf(card)), text);
+        Assert.DoesNotContain(JsonSerializer.Serialize(artistOf(card)), text);
+    }
+
+    private static void SongDataOnlyRevealed(JsonElement element, bool revealed)
     {
         switch (element.ValueKind)
         {
             case JsonValueKind.Object:
                 foreach (var property in element.EnumerateObject())
                 {
-                    Assert.False(!inStartCards && property.Name is "year" or "title" or "artist",
-                        $"„{property.Name}“ außerhalb der Startkarten: {element.GetRawText()}");
-                    AssertSongDataOnlyInStartCards(property.Value, inStartCards || property.Name == "startCards");
+                    Assert.False(!revealed && property.Name is "year" or "title" or "artist",
+                        $"„{property.Name}“ außerhalb von Zeitleiste und Auflösung: {element.GetRawText()}");
+                    SongDataOnlyRevealed(property.Value, revealed || property.Name is "timelines" or "reveal");
                 }
                 break;
             case JsonValueKind.Array:
                 foreach (var item in element.EnumerateArray())
-                    AssertSongDataOnlyInStartCards(item, inStartCards);
+                    SongDataOnlyRevealed(item, revealed);
                 break;
         }
     }

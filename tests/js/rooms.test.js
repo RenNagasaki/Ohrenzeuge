@@ -56,8 +56,8 @@ test("SETTING_CHOICES entsprechen den Spielräumen aus SPEC 17.6", () => {
   assert.deepEqual(Rooms.SETTING_CHOICES.target, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
   assert.deepEqual(Rooms.SETTING_CHOICES.challengeSeconds, [10, 15, 20, 25, 30]);
   assert.deepEqual(Rooms.SETTING_CHOICES.maxChips, [3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.equal(Rooms.choiceLabel("turnSeconds", 0), "aus");
-  assert.equal(Rooms.choiceLabel("turnSeconds", 90), "90 s");
+  assert.equal(Rooms.choiceLabel("challengeSeconds", 15), "15 s");
+  assert.equal(Rooms.choiceLabel("target", 10), "10");
   assert.equal(Rooms.choiceLabel("target", 10), "10");
 });
 
@@ -142,14 +142,15 @@ const lobby = { state: "lobby", hostId: "a", players: players.slice(0, 1), minPl
 const playing = {
   state: "playing", hostId: "a", players, minPlayers: 2, maxPlayers: 8,
   game: {
-    order: ["b", "c", "a"], turn: "b", cardsLeft: 10, draw: draw(1, 0),
-    startCards: [
-      { playerId: "b", edition: "kino-serie", number: 7, year: 1985, title: "Erster", artist: "Band" },
-      { playerId: "c", edition: "kino-serie", number: 8, year: 1999, title: "Zweiter", artist: "Chor" },
-      { playerId: "a", edition: "kino-serie", number: 9, year: 2012, title: "Dritter", artist: "Solo" },
+    order: ["b", "c", "a"], turn: "b", phase: "guess", cardsLeft: 10, draw: draw(1, 0), deadline: null, reveal: null, result: null,
+    timelines: [
+      { playerId: "b", cards: [{ edition: "kino-serie", number: 7, year: 1985, title: "Erster", artist: "Band" }] },
+      { playerId: "c", cards: [{ edition: "kino-serie", number: 8, year: 1999, title: "Zweiter", artist: "Chor" }] },
+      { playerId: "a", cards: [{ edition: "kino-serie", number: 9, year: 2012, title: "Dritter", artist: "Solo" }] },
     ],
   },
 };
+const withGame = (changes) => ({ ...playing, game: { ...playing.game, ...changes } });
 
 test("startState: nur der Spielleiter in der Lobby, ab zwei Spielern", () => {
   assert.deepEqual(Rooms.startState(lobby, "a"), { show: true, ok: false, hint: "Zum Starten braucht es mindestens 2 Spieler." });
@@ -158,15 +159,122 @@ test("startState: nur der Spielleiter in der Lobby, ab zwei Spielern", () => {
   assert.equal(Rooms.startState(playing, "a").show, false);
 });
 
-test("turnText und seatingOrder: Reihenfolge des Spiels mit Startkarten", () => {
+test("turnText und seatingOrder: Reihenfolge des Spiels mit Zeitleisten", () => {
   assert.equal(Rooms.turnText(playing, "b"), "Du bist am Zug.");
   assert.equal(Rooms.turnText(playing, "a"), "Ben ist am Zug.");
   assert.equal(Rooms.turnText(lobby, "a"), "");
+  assert.equal(Rooms.turnText(withGame({ phase: "over" }), "b"), "Spiel vorbei.");
 
   const seats = Rooms.seatingOrder(playing);
-  assert.deepEqual(seats.map((s) => [s.player.name, s.isTurn, s.startCard.year]), [["Ben", true, 1985], ["Cleo", false, 1999], ["Anna", false, 2012]]);
-  assert.equal(Rooms.startCardText(seats[0].startCard), "Erster – Band");
-  assert.deepEqual(Rooms.seatingOrder(lobby).map((s) => [s.player.name, s.startCard]), [["Anna", null]]);
+  assert.deepEqual(seats.map((s) => [s.player.name, s.isTurn, s.timeline[0].year]), [["Ben", true, 1985], ["Cleo", false, 1999], ["Anna", false, 2012]]);
+  assert.equal(Rooms.cardText(seats[0].timeline[0]), "Erster – Band");
+  assert.deepEqual(Rooms.seatingOrder(lobby).map((s) => [s.player.name, s.timeline]), [["Anna", null]]);
+});
+
+test("seatingOrder nach Spielende: Sieger zuerst, dann nach Kartenzahl", () => {
+  const card = (year) => ({ edition: "x", number: year, year, title: "T", artist: "A" });
+  const over = withGame({
+    phase: "over", result: { reason: "target", winners: ["a"] },
+    timelines: [{ playerId: "b", cards: [card(1990)] }, { playerId: "c", cards: [card(1980), card(1991)] }, { playerId: "a", cards: [card(1), card(2), card(3)] }],
+  });
+  assert.deepEqual(Rooms.seatingOrder(over).map((s) => [s.player.name, s.isWinner, s.isTurn]), [["Anna", true, false], ["Cleo", false, false], ["Ben", false, false]]);
+});
+
+const timeline = [
+  { edition: "x", number: 1, year: 1975, title: "Eins", artist: "A" },
+  { edition: "x", number: 2, year: 1983, title: "Zwei", artist: "B" },
+];
+
+test("Zugfrist: aus oder frei zwischen 15 und 600 s", () => {
+  assert.equal(Rooms.readSettings({ turnSeconds: "45" }).turnSeconds, 45);
+  assert.equal(Rooms.readSettings({ turnSeconds: "137", turnLimit: true }).turnSeconds, 137);
+  assert.equal(Rooms.readSettings({ turnSeconds: "137", turnLimit: false }).turnSeconds, 0);
+  assert.equal(Rooms.readSettings({ turnSeconds: 0 }).turnSeconds, 0);   // gespeicherter Stand „aus“
+  for (const bad of ["14", "601", "12.5", "", "x"]) assert.equal(Rooms.readSettings({ turnSeconds: bad }).turnSeconds, 90, bad);
+  assert.equal(Rooms.turnSecondsFrom("600"), 600);
+  assert.equal(Rooms.turnSecondsFrom(true), null);
+  assert.equal(Rooms.settingsSummary({ ...Rooms.DEFAULT_SETTINGS, turnSeconds: 45 })[1], "Zugfrist: 45 s");
+});
+
+test("thinkingText und pendingGap: alle sehen, wo der Spieler am Zug überlegt", () => {
+  assert.equal(Rooms.thinkingText(playing, "a"), "Ben überlegt noch.");
+  const thinking = withGame({ selection: 1 });
+  assert.equal(Rooms.thinkingText(thinking, "a"), "Ben überlegt: nach 1985.");
+  assert.equal(Rooms.pendingGap(thinking, "a"), 1);
+  assert.equal(Rooms.thinkingText(thinking, "b"), "");   // er selbst sieht seine Knöpfe
+  assert.equal(Rooms.pendingGap(thinking, "b"), null);
+  assert.equal(Rooms.thinkingText(withGame({ selection: 0, phase: "reveal" }), "a"), "");
+  assert.equal(Rooms.pendingGap(withGame({ selection: 0, phase: "reveal" }), "a"), null);
+});
+
+test("gapLabel und timelineSlots: Lücken vor, zwischen und nach den Karten", () => {
+  assert.equal(Rooms.gapLabel(timeline, 0), "vor 1975");
+  assert.equal(Rooms.gapLabel(timeline, 1), "zwischen 1975 und 1983");
+  assert.equal(Rooms.gapLabel(timeline, 2), "nach 1983");
+
+  const slots = Rooms.timelineSlots(timeline, { gaps: true });
+  assert.deepEqual(slots.map((s) => (s.kind === "gap" ? `|${s.gap}` : s.card.year)), ["|0", 1975, "|1", 1983, "|2"]);
+  assert.equal(slots[2].label, "zwischen 1975 und 1983");
+
+  const watching = Rooms.timelineSlots(timeline, { pending: 1 });
+  assert.deepEqual(watching.map((s) => (s.kind === "pending" ? `?${s.gap}` : s.card.year)), [1975, "?1", 1983]);
+  assert.equal(watching[1].label, "zwischen 1975 und 1983");
+  assert.deepEqual(Rooms.timelineSlots(timeline, { pending: 2 }).map((s) => s.kind), ["card", "card", "pending"]);
+
+  const plain = Rooms.timelineSlots(timeline, { fresh: { edition: "x", number: 2 } });
+  assert.deepEqual(plain.map((s) => [s.kind, s.fresh]), [["card", false], ["card", true]]);
+});
+
+test("canPlace: nur der Spieler am Zug, nur vor dem Auflösen", () => {
+  assert.equal(Rooms.canPlace(playing, "b"), true);
+  assert.equal(Rooms.canPlace(playing, "a"), false);
+  assert.equal(Rooms.canPlace(withGame({ phase: "reveal" }), "b"), false);
+  assert.equal(Rooms.canPlace(withGame({ draw: null }), "b"), false);
+  assert.equal(Rooms.canPlace(lobby, "a"), false);
+});
+
+test("remainingSeconds und remainingText: Zugfrist mit Uhrabgleich", () => {
+  // Serveruhr 2 s vor der Geräteuhr: Frist bei Serverzeit 100 000 ist Gerätezeit 98 000.
+  assert.equal(Rooms.remainingSeconds(100000, 2000, 38000), 60);
+  assert.equal(Rooms.remainingSeconds(100000, 2000, 88500), 10);   // aufgerundet
+  assert.equal(Rooms.remainingSeconds(100000, 0, 200000), 0);
+  assert.equal(Rooms.remainingSeconds(null, 0, 0), null);
+
+  assert.equal(Rooms.remainingText(65, true), "Noch 1:05 zum Legen.");
+  assert.equal(Rooms.remainingText(9, false), "Noch 0:09.");
+  assert.equal(Rooms.remainingText(0, true), "Die Zeit ist um.");
+  assert.equal(Rooms.remainingText(null, true), "");
+});
+
+test("revealText: richtig, falsch, Zeit um – für mich und die anderen", () => {
+  const revealed = (outcome) => withGame({ phase: "reveal", reveal: { playerId: "b", outcome } });
+  assert.equal(Rooms.revealText(revealed("correct"), "b"), "Richtig! Die Karte bleibt in deiner Zeitleiste.");
+  assert.equal(Rooms.revealText(revealed("correct"), "a"), "Richtig! Ben behält die Karte.");
+  assert.equal(Rooms.revealText(revealed("wrong"), "b"), "Leider falsch. Die Karte ist weg.");
+  assert.equal(Rooms.revealText(revealed("wrong"), "c"), "Falsch gelegt. Die Karte von Ben ist weg.");
+  assert.equal(Rooms.revealText(revealed("timeout"), "a"), "Ben hat nicht rechtzeitig gelegt. Die Karte ist weg.");
+  assert.equal(Rooms.revealText(playing, "a"), "");
+});
+
+test("nextState: „Nächster Zug“ für den Nächsten und den Spielleiter", () => {
+  const revealed = withGame({ phase: "reveal" });   // Ben am Zug, danach Cleo; Anna leitet
+  assert.equal(Rooms.nextPlayer(revealed.game), "c");
+  assert.deepEqual(Rooms.nextState(revealed, "c"), { show: true, hint: "" });
+  assert.deepEqual(Rooms.nextState(revealed, "a"), { show: true, hint: "" });
+  assert.deepEqual(Rooms.nextState(revealed, "b"),
+    { show: false, hint: "Weiter geht es, wenn Cleo oder der Spielleiter „Nächster Zug“ tippt." });
+  assert.equal(Rooms.nextState(playing, "a").show, false);
+  assert.equal(Rooms.nextPlayer(withGame({ turn: "a" }).game), "b");   // ringsum
+});
+
+test("resultText: Sieg, leerer Stapel mit Gleichstand, vom Spielleiter beendet", () => {
+  const ended = (result) => withGame({ phase: "over", result });
+  assert.equal(Rooms.resultText(ended({ reason: "target", winners: ["b"] }), "b"), "Du hast gewonnen! 1 Karte in der Zeitleiste.");
+  assert.equal(Rooms.resultText(ended({ reason: "target", winners: ["b"] }), "a"), "Ben hat gewonnen!");
+  assert.equal(Rooms.resultText(ended({ reason: "deck-empty", winners: ["b", "c"] }), "a"), "Keine Karten mehr. Gleichstand: Ben und Cleo mit je 1 Karte.");
+  assert.equal(Rooms.resultText(ended({ reason: "deck-empty", winners: ["a"] }), "a"), "Keine Karten mehr. Du gewinnst mit 1 Karte.");
+  assert.equal(Rooms.resultText(ended({ reason: "host", winners: [] }), "a"), "Der Spielleiter hat das Spiel beendet.");
+  assert.equal(Rooms.resultText(playing, "a"), "");
 });
 
 test("usePreview: im Raum Vorschau für alle, sobald einer sie braucht", () => {

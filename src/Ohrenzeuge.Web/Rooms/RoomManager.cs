@@ -28,8 +28,26 @@ public interface IRoomManager
     /// </summary>
     RoomResult Start(string connectionId, Func<IReadOnlyList<string>, IReadOnlyList<DeckCard>> deckFor);
 
-    /// <summary>Nur der Spielleiter, nur im Spiel: Karte verwerfen; neue Karte, derselbe Spieler (SPEC 17.6).</summary>
+    /// <summary>Nur der Spielleiter, nur vor dem Legen: Karte verwerfen; neue Karte, derselbe Spieler (SPEC 17.6).</summary>
     RoomResult Discard(string connectionId);
+
+    /// <summary>Nur der Spieler am Zug, nur vor dem Legen: Karte in eine Lücke seiner Zeitleiste legen; danach ist aufgelöst.</summary>
+    RoomResult Place(string connectionId, int gap);
+
+    /// <summary>Nur der Spieler am Zug, vor dem Legen: gewählte Lücke für alle sichtbar machen (<c>null</c> = keine).</summary>
+    RoomResult Select(string connectionId, int? gap);
+
+    /// <summary>Nach dem Auflösen: Der nächste Spieler oder der Spielleiter startet den nächsten Zug.</summary>
+    RoomResult Next(string connectionId);
+
+    /// <summary>Nur der Spielleiter, nur vor dem Legen: Zug überspringen (Spieler abwesend); die Karte ist weg.</summary>
+    RoomResult Skip(string connectionId);
+
+    /// <summary>Nur der Spielleiter: Spiel beenden, ohne Sieger.</summary>
+    RoomResult End(string connectionId);
+
+    /// <summary>Nur der Spielleiter, nur nach Spielende: alle zurück in die Lobby; ein neues Spiel kann beginnen.</summary>
+    RoomResult BackToLobby(string connectionId);
 
     /// <summary>
     /// Das Gerät meldet, ob es ganze Songs spielen kann (bei Apple Music angemeldet). Liefert nur bei einer Änderung
@@ -40,7 +58,9 @@ public interface IRoomManager
     /// <summary>Verbindung weg; der Platz bleibt für den Wiederbeitritt. Liefert den neuen Stand oder <c>null</c>.</summary>
     RoomView? Disconnected(string connectionId);
 
-    /// <summary>Abgelaufene Räume beenden und die Leitung getrennter Spielleiter weitergeben.</summary>
+    /// <summary>
+    /// Abgelaufene Räume beenden, die Leitung getrennter Spielleiter weitergeben und abgelaufene Zugfristen auflösen.
+    /// </summary>
     SweepResult Sweep();
 
     RoomPreview? Preview(string? code);
@@ -220,31 +240,81 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return RoomResult.Fail(RoomErrors.NotEnoughCards,
                     $"Die Editionen haben zu wenige spielbare Karten ({deck.Count}). Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
 
-            room.Game = Game.Start(room.Players.Select(p => p.Id).ToArray(), deck, time, random, Limits.PlayLead);
+            room.Game = Game.Start(room.Players.Select(p => p.Id).ToArray(), deck, time, random, GameRules.From(room.Settings, Limits));
             room.LastActivity = time.GetUtcNow();
             return new RoomResult(Room: View(room));
         }
     }
 
-    public RoomResult Discard(string connectionId)
+    public RoomResult Discard(string connectionId) =>
+        GameAction(connectionId, "Nur der Spielleiter kann eine Karte verwerfen.", (_, _, game) => game.Discard());
+
+    public RoomResult Place(string connectionId, int gap) =>
+        GameAction(connectionId, null, (_, player, game) => game.Place(player.Id, gap));
+
+    public RoomResult Select(string connectionId, int? gap) =>
+        GameAction(connectionId, null, (_, player, game) => game.Select(player.Id, gap));
+
+    public RoomResult Next(string connectionId) =>
+        GameAction(connectionId, null, (room, player, game) =>
+        {
+            if (game.Phase != GamePhases.Reveal)
+                return RoomErrors.WrongPhase;
+            if (room.Host != player && game.NextPlayer != player.Id)
+                return RoomErrors.NotYourTurn;
+            game.NextTurn();   // leerer Stapel beendet das Spiel
+            return null;
+        });
+
+    public RoomResult Skip(string connectionId) =>
+        GameAction(connectionId, "Nur der Spielleiter kann einen Zug überspringen.", (_, _, game) => game.Skip());
+
+    public RoomResult End(string connectionId) =>
+        GameAction(connectionId, "Nur der Spielleiter kann das Spiel beenden.", (_, _, game) => game.End());
+
+    public RoomResult BackToLobby(string connectionId) =>
+        GameAction(connectionId, "Nur der Spielleiter kann zurück in die Lobby.", (room, _, game) =>
+        {
+            if (game.Phase != GamePhases.Over)
+                return RoomErrors.WrongPhase;
+            room.Game = null;
+            return null;
+        });
+
+    /// <summary>
+    /// Gemeinsamer Rahmen der Spielaktionen: im Raum, im Spiel, mit <paramref name="hostOnly"/> nur der Spielleiter.
+    /// <paramref name="action"/> liefert eine Kennung aus <see cref="RoomErrors"/> oder <c>null</c> = erledigt.
+    /// </summary>
+    private RoomResult GameAction(string connectionId, string? hostOnly, Func<Room, Player, Game, string?> action)
     {
         lock (_gate)
         {
             if (!_connections.TryGetValue(connectionId, out var seat))
                 return NotInRoom();
             var (room, caller) = seat;
-            if (room.Host != caller)
-                return RoomResult.Fail(RoomErrors.NotHost, "Nur der Spielleiter kann eine Karte verwerfen.");
+            if (hostOnly is not null && room.Host != caller)
+                return RoomResult.Fail(RoomErrors.NotHost, hostOnly);
             if (room.Game is not { } game)
                 return RoomResult.Fail(RoomErrors.NotPlaying, "Das Spiel hat noch nicht begonnen.");
-            if (game.Current is null)
-                return RoomResult.Fail(RoomErrors.NoCardsLeft, "Es sind keine Karten mehr übrig.");
-
-            game.Discard();
+            if (action(room, caller, game) is { } error)
+                return RoomResult.Fail(error, GameError(error, game));
             room.LastActivity = time.GetUtcNow();
             return new RoomResult(Room: View(room));
         }
     }
+
+    private static string GameError(string code, Game game) => code switch
+    {
+        RoomErrors.NotYourTurn when game.Phase == GamePhases.Reveal => "Weiter geht es mit dem nächsten Spieler oder dem Spielleiter.",
+        RoomErrors.NotYourTurn => "Du bist nicht am Zug.",
+        RoomErrors.InvalidGap => "Diese Lücke gibt es in deiner Zeitleiste nicht.",
+        _ => game.Phase switch
+        {
+            GamePhases.Guess => "Erst muss die Karte gelegt werden.",
+            GamePhases.Reveal => "Die Karte ist schon aufgelöst.",
+            _ => "Das Spiel ist vorbei.",
+        },
+    };
 
     public RoomResult SetFullSongs(string connectionId, bool fullSongs)
     {
@@ -291,13 +361,21 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                     continue;
                 }
 
+                var hostMoved = false;
                 if (room.Host is { ConnectionId: null, DisconnectedAt: { } since } host
                     && now - since >= Limits.HostGrace
                     && NextHost(room, host, connectedOnly: true) is { } next)
                 {
                     room.Host = next;
-                    changed.Add(View(room));
+                    hostMoved = true;
                 }
+
+                // Zugfrist abgelaufen (SPEC 17.6): Die Karte ist weg, aufgelöst wird trotzdem.
+                var timedOut = room.Game?.Tick() == true;
+                if (timedOut)
+                    room.LastActivity = now;
+                if (hostMoved || timedOut)
+                    changed.Add(View(room));
             }
             return new SweepResult(closed, changed);
         }

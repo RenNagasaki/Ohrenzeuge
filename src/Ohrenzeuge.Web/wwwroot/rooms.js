@@ -1,8 +1,9 @@
 "use strict";
 
-/* Ohrenzeuge – Online-Raum (SPEC 17.3–17.6, Schritte 10b/10c), ohne DOM: Raumcode und Beitrittslink, Anzeigename,
-   Einstellungen mit Auswahlwerten, Texte für Lobby und Spiel und der Plan, wann ein Gerät den gezogenen Song startet. Entscheiden tut der Server (RoomManager); hier steht nur,
-   was die Oberfläche vorher prüfen oder anzeigen muss. Im Browser als window.OzRooms, in Node per require(). */
+/* Ohrenzeuge – Online-Raum (SPEC 17.3–17.6, Schritte 10b–10d), ohne DOM: Raumcode und Beitrittslink, Anzeigename,
+   Einstellungen mit Auswahlwerten, Texte für Lobby und Spiel, der Plan, wann ein Gerät den gezogenen Song startet,
+   Zeitleisten mit Lücken, Restzeit, Auflösung und Spielende. Entscheiden tut der Server (RoomManager, Game); hier steht
+   nur, was die Oberfläche vorher prüfen oder anzeigen muss. Im Browser als window.OzRooms, in Node per require(). */
 
 (function (root) {
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // wie RoomCode.Alphabet: ohne I, O, 0, 1
@@ -20,13 +21,15 @@
   // Auswahlwerte der Zahlen-Einstellungen (die Grenzen prüft der Server noch einmal).
   const SETTING_CHOICES = Object.freeze({
     target: range(5, 15),
-    turnSeconds: [0, 60, 90, 120],
     challengeSeconds: range(10, 30, 5),
     startChips: range(0, 5),
     maxChips: range(3, 10),
   });
 
-  const SECONDS = new Set(["turnSeconds", "challengeSeconds"]);
+  const SECONDS = new Set(["challengeSeconds"]);
+
+  // Zugfrist: aus (0) oder frei in Sekunden, wie RoomSettings.MinTurnSeconds/MaxTurnSeconds.
+  const TURN_SECONDS = Object.freeze({ min: 15, max: 600 });
 
   // Startsignal (SPEC 17.5): Liegt der gemeinsame Start länger als das zurück (Wiederbeitritt, Neuladen), startet das
   // Gerät nicht mehr von selbst, sondern zeigt „Hören“. Kommt nach einem Start ohne Tipp so lange kein Ton, gilt
@@ -35,10 +38,15 @@
   const AUTOPLAY_TIMEOUT_MS = 6000;
   const STOPPED = -1;   // lastSeq, nachdem „stop“ umgesetzt ist (Stapel leer)
 
-  // Text einer Auswahl: Sekunden mit Einheit, Zugfrist 0 = „aus“.
-  function choiceLabel(key, value) {
-    if (key === "turnSeconds" && value === 0) return "aus";
-    return SECONDS.has(key) ? `${value} s` : String(value);
+  // Text einer Auswahl: Sekunden mit Einheit.
+  const choiceLabel = (key, value) => (SECONDS.has(key) ? `${value} s` : String(value));
+
+  // Zugfrist aus einer Eingabe: ganze Sekunden im erlaubten Bereich oder 0 (aus), sonst null (ungültig).
+  function turnSecondsFrom(value) {
+    if (value === "" || value == null || typeof value === "boolean") return null;
+    const n = Number(value);
+    if (!Number.isInteger(n)) return null;
+    return n === 0 || (n >= TURN_SECONDS.min && n <= TURN_SECONDS.max) ? n : null;
   }
 
   // Raumcode aus Eingabe, Beitrittslink oder Pfad /r/{code}; Groß- und Kleinschreibung und Leerraum egal.
@@ -70,13 +78,17 @@
     return [...text].length;
   }
 
-  // Eingaben des Formulars (Texte aus <select>, Häkchen) → Einstellungen; Unbekanntes fällt auf den Standard zurück.
+  // Eingaben des Formulars (Texte aus <select> und Zahlenfeld, Häkchen) → Einstellungen; Unbekanntes fällt auf den
+  // Standard zurück. turnLimit = false (Häkchen „Zugfrist“ aus) heißt keine Zugfrist, egal was im Zahlenfeld steht.
   function readSettings(values) {
     const result = { ...DEFAULT_SETTINGS };
     for (const key of Object.keys(SETTING_CHOICES)) {
       const n = Number(values && values[key]);
       if (SETTING_CHOICES[key].includes(n)) result[key] = n;
     }
+    const turn = turnSecondsFrom(values && values.turnSeconds);
+    if (values && values.turnLimit === false) result.turnSeconds = 0;
+    else if (turn !== null) result.turnSeconds = turn;
     for (const key of ["buyCard", "bonus", "autoPlay", "alwaysPreview"]) {
       if (values && typeof values[key] === "boolean") result[key] = values[key];
     }
@@ -150,7 +162,16 @@
   function turnText(room, me) {
     const game = room.game;
     if (!game || !game.turn) return "";
+    if (game.phase === "over") return "Spiel vorbei.";
     return game.turn === me ? "Du bist am Zug." : `${playerName(room, game.turn)} ist am Zug.`;
+  }
+
+  const timelineOf = (game, id) => ((game.timelines || []).find((t) => t.playerId === id) || { cards: [] }).cards;
+
+  // Wer nach dem Spieler am Zug drankommt (wie Game.NextPlayer).
+  function nextPlayer(game) {
+    const i = game.order.indexOf(game.turn);
+    return i < 0 || !game.order.length ? null : game.order[(i + 1) % game.order.length];
   }
 
   // Knopf „Spiel starten“: nur der Spielleiter in der Lobby sieht ihn; startbar ab minPlayers.
@@ -163,14 +184,124 @@
       : { show: true, ok: true, hint: "" };
   }
 
-  // Spieler in der Reihenfolge des Spiels (in der Lobby in Beitrittsreihenfolge), mit Startkarte und „am Zug“.
+  // Spieler in der Reihenfolge des Spiels (in der Lobby in Beitrittsreihenfolge) mit Zeitleiste und „am Zug“.
+  // Nach Spielende nach Kartenzahl, Sieger zuerst (Ende-Anzeige mit allen Zeitleisten).
   function seatingOrder(room) {
     const game = room.game;
-    if (!game) return room.players.map((player) => ({ player, startCard: null, isTurn: false }));
+    if (!game) return room.players.map((player) => ({ player, timeline: null, isTurn: false, isWinner: false }));
     const byId = new Map(room.players.map((p) => [p.id, p]));
-    const cards = new Map(game.startCards.map((c) => [c.playerId, c]));
-    return game.order.filter((id) => byId.has(id))
-      .map((id) => ({ player: byId.get(id), startCard: cards.get(id) || null, isTurn: id === game.turn }));
+    const over = game.phase === "over";
+    const winners = new Set(over && game.result ? game.result.winners : []);
+    const seats = game.order.filter((id) => byId.has(id)).map((id) => ({
+      player: byId.get(id), timeline: timelineOf(game, id), isTurn: !over && id === game.turn, isWinner: winners.has(id),
+    }));
+    if (over) seats.sort((a, b) => (b.isWinner - a.isWinner) || (b.timeline.length - a.timeline.length));
+    return seats;
+  }
+
+  // Lücke in einer Zeitleiste (aufsteigend nach Jahr): 0 = vor der ersten Karte, Anzahl = nach der letzten.
+  function gapLabel(cards, gap) {
+    if (!cards.length) return "in die Zeitleiste";
+    if (gap <= 0) return `vor ${cards[0].year}`;
+    if (gap >= cards.length) return `nach ${cards[cards.length - 1].year}`;
+    return `zwischen ${cards[gap - 1].year} und ${cards[gap].year}`;
+  }
+
+  // Karten und (zum Legen) Lücken im Wechsel: Lücke 0, Karte 0, Lücke 1, …, Lücke n.
+  // fresh = { edition, number } markiert die gerade richtig gelegte Karte. pending = Lücke, an der der Spieler am Zug
+  // gerade überlegt (für die Zuschauer, ohne Lücken-Knöpfe).
+  function timelineSlots(cards, { gaps = false, fresh = null, pending = null } = {}) {
+    const slots = [];
+    const gap = (i) => slots.push({ kind: "gap", gap: i, label: gapLabel(cards, i) });
+    const mark = (i) => { if (!gaps && pending === i) slots.push({ kind: "pending", gap: i, label: gapLabel(cards, i) }); };
+    cards.forEach((card, i) => {
+      if (gaps) gap(i);
+      mark(i);
+      const isFresh = !!fresh && fresh.edition === card.edition && fresh.number === card.number;
+      slots.push({ kind: "card", card, fresh: isFresh });
+    });
+    if (gaps) gap(cards.length);
+    mark(cards.length);
+    return slots;
+  }
+
+  // Lücke, an der der Spieler am Zug überlegt; null für ihn selbst (er sieht seine Knöpfe) und außerhalb der Legephase.
+  function pendingGap(room, me) {
+    const game = room.game;
+    return game && game.phase === "guess" && game.turn !== me && Number.isInteger(game.selection) ? game.selection : null;
+  }
+
+  // Zeile für die Zuschauer: Wo überlegt der Spieler am Zug gerade?
+  function thinkingText(room, me) {
+    const game = room.game;
+    if (!game || game.phase !== "guess" || !game.draw || game.turn === me) return "";
+    const name = playerName(room, game.turn);
+    const gap = pendingGap(room, me);
+    return gap === null ? `${name} überlegt noch.` : `${name} überlegt: ${gapLabel(timelineOf(game, game.turn), gap)}.`;
+  }
+
+  // Darf ich jetzt legen? Nur der Spieler am Zug, nur vor dem Auflösen, nur mit Karte.
+  const canPlace = (room, me) => !!(room.game && room.game.phase === "guess" && room.game.turn === me && room.game.draw);
+
+  // Restzeit der Zugfrist in ganzen Sekunden (aufgerundet), null ohne Frist. offset wie bei playPlan.
+  function remainingSeconds(deadline, offset, now) {
+    if (!Number.isFinite(deadline)) return null;
+    return Math.max(0, Math.ceil((deadline - offset - now) / 1000));
+  }
+
+  function remainingText(seconds, mine) {
+    if (seconds == null) return "";
+    if (seconds <= 0) return "Die Zeit ist um.";
+    const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    return mine ? `Noch ${time} zum Legen.` : `Noch ${time}.`;
+  }
+
+  // Ergebnis der Auflösung in einem Satz.
+  function revealText(room, me) {
+    const reveal = room.game && room.game.reveal;
+    if (!reveal) return "";
+    const mine = reveal.playerId === me;
+    const name = playerName(room, reveal.playerId);
+    switch (reveal.outcome) {
+      case "correct": return mine ? "Richtig! Die Karte bleibt in deiner Zeitleiste." : `Richtig! ${name} behält die Karte.`;
+      case "wrong": return mine ? "Leider falsch. Die Karte ist weg." : `Falsch gelegt. Die Karte von ${name} ist weg.`;
+      case "timeout": return mine ? "Die Zeit ist um. Die Karte ist weg." : `${name} hat nicht rechtzeitig gelegt. Die Karte ist weg.`;
+      default: return "";
+    }
+  }
+
+  // Knopf „Nächster Zug“ nach dem Auflösen: für den nächsten Spieler und den Spielleiter, sonst ein Hinweis.
+  function nextState(room, me) {
+    const game = room.game;
+    if (!game || game.phase !== "reveal") return { show: false, hint: "" };
+    const next = nextPlayer(game);
+    if (next === me || room.hostId === me) return { show: true, hint: "" };
+    return { show: false, hint: `Weiter geht es, wenn ${playerName(room, next)} oder der Spielleiter „Nächster Zug“ tippt.` };
+  }
+
+  const names = (room, ids) => {
+    const list = ids.map((id) => playerName(room, id));
+    return list.length > 1 ? `${list.slice(0, -1).join(", ")} und ${list[list.length - 1]}` : list[0] || "";
+  };
+
+  // Überschrift der Ende-Anzeige.
+  function resultText(room, me) {
+    const game = room.game;
+    const result = game && game.result;
+    if (!result) return "";
+    const winners = result.winners;
+    const n = winners.length ? timelineOf(game, winners[0]).length : 0;
+    const count = n === 1 ? "1 Karte" : `${n} Karten`;
+    switch (result.reason) {
+      case "target":
+        return winners[0] === me ? `Du hast gewonnen! ${count} in der Zeitleiste.` : `${names(room, winners)} hat gewonnen!`;
+      case "deck-empty": {
+        const lead = winners.length > 1 ? `Gleichstand: ${names(room, winners)} mit je ${count}.`
+          : winners[0] === me ? `Du gewinnst mit ${count}.` : `${names(room, winners)} gewinnt mit ${count}.`;
+        return `Keine Karten mehr. ${lead}`;
+      }
+      default: return "Der Spielleiter hat das Spiel beendet.";
+    }
   }
 
   // Vorschau oder ganzer Song (SPEC 17.2): Im Raum spielen alle die Vorschau, sobald einer nur sie hat, damit alle
@@ -189,8 +320,8 @@
     return `Alle hören die 30-Sekunden-Vorschau, weil ${reason}.`;
   }
 
-  // Startkarte neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4).
-  const startCardText = (card) => `${card.title} – ${card.artist}`;
+  // Karte der Zeitleiste neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4).
+  const cardText = (card) => `${card.title} – ${card.artist}`;
 
   // Gespeicherter Platz aus localStorage; nur mit gültigem Code und Schlüssel.
   function validSeat(stored) {
@@ -200,10 +331,11 @@
   }
 
   const api = {
-    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
-    playableLine, goneText, validSeat, clockOffset, playPlan, turnText, startState, seatingOrder, startCardText,
-    usePreview, playbackNote,
+    playableLine, goneText, validSeat, clockOffset, playPlan, turnText, startState, seatingOrder, cardText,
+    usePreview, playbackNote, nextPlayer, gapLabel, timelineSlots, canPlace, remainingSeconds, remainingText, revealText,
+    nextState, resultText,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzRooms = api;

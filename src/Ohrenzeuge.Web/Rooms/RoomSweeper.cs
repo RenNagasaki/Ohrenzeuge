@@ -3,12 +3,13 @@ using Microsoft.AspNetCore.SignalR;
 namespace Ohrenzeuge.Web.Rooms;
 
 /// <summary>
-/// Räumt regelmäßig auf (SPEC 17.6): beendet Räume nach Inaktivität oder Höchstdauer und gibt die Leitung weiter,
-/// wenn der Spielleiter zu lange getrennt ist. Die Regeln stehen in <see cref="RoomManager.Sweep"/>.
+/// Räumt regelmäßig auf (SPEC 17.6): beendet Räume nach Inaktivität oder Höchstdauer, gibt die Leitung weiter,
+/// wenn der Spielleiter zu lange getrennt ist, und löst abgelaufene Zugfristen auf. Jede Sekunde, damit die Frist
+/// pünktlich endet; bei höchstens 20 Räumen kostet das nichts. Die Regeln stehen in <see cref="RoomManager.Sweep"/>.
 /// </summary>
 public sealed class RoomSweeper(IRoomManager rooms, IHubContext<RoomHub> hub, TimeProvider time, ILogger<RoomSweeper> log) : BackgroundService
 {
-    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

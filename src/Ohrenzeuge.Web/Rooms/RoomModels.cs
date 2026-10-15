@@ -26,8 +26,11 @@ public sealed record RoomView(
     bool PreviewOnly,
     GameView? Game = null);
 
-/// <summary>Aufgedeckte Startkarte eines Spielers (SPEC 17.4): Jahr, Titel und Interpret sind kein Geheimnis.</summary>
-public sealed record StartCardView(string PlayerId, string Edition, int Number, int Year, string Title, string Artist);
+/// <summary>Aufgedeckte Karte einer Zeitleiste (SPEC 17.4): Jahr, Titel und Interpret sind kein Geheimnis.</summary>
+public sealed record TimelineCardView(string Edition, int Number, int Year, string Title, string Artist);
+
+/// <summary>Zeitleiste eines Spielers, aufsteigend nach Jahr; die erste Karte war seine Startkarte.</summary>
+public sealed record TimelineView(string PlayerId, IReadOnlyList<TimelineCardView> Cards);
 
 /// <summary>
 /// Die gezogene Karte vor dem Auflösen: nur, was zum Abspielen und Anzeigen der Nummer nötig ist (SPEC 17.5,
@@ -36,13 +39,54 @@ public sealed record StartCardView(string PlayerId, string Edition, int Number, 
 /// </summary>
 public sealed record DrawView(int Seq, string PlayerId, string Edition, int Card, string AppleId, long StartsAt);
 
-/// <summary>Spielstand für alle: Reihenfolge, wer am Zug ist, Startkarten, aktuelle Karte (<c>null</c> = Stapel leer).</summary>
+/// <summary>
+/// Auflösung der gezogenen Karte (SPEC 17.4, Schritt 10d), ein eigenes Objekt neben <see cref="DrawView"/>: Erst hier
+/// stehen Jahr, Titel und Interpret. <c>Seq</c> wie in der Ziehung. <c>Gap</c> = gewählte Lücke (<c>null</c> bei
+/// abgelaufener Zugfrist), <c>Outcome</c> aus <see cref="RevealOutcomes"/>.
+/// </summary>
+public sealed record RevealView(
+    int Seq, string PlayerId, string Edition, int Card, string AppleId, int Year, string Title, string Artist, int? Gap, string Outcome);
+
+/// <summary>Spielende: Grund aus <see cref="GameEndReasons"/> und die Sieger (leer, wenn der Spielleiter beendet hat).</summary>
+public sealed record GameResultView(string Reason, IReadOnlyList<string> Winners);
+
+/// <summary>
+/// Spielstand für alle: Reihenfolge, wer am Zug ist, Phase (<see cref="GamePhases"/>), Zeitleisten, aktuelle Karte
+/// (<c>null</c> = Stapel leer), Ende der Zugfrist (Unix-ms, <c>null</c> = keine), Auflösung, Ergebnis und die Lücke, die
+/// der Spieler am Zug gerade gewählt, aber noch nicht gelegt hat (<c>null</c> = keine oder nicht in der Legephase).
+/// </summary>
 public sealed record GameView(
     IReadOnlyList<string> Order,
     string? Turn,
-    IReadOnlyList<StartCardView> StartCards,
+    string Phase,
+    IReadOnlyList<TimelineView> Timelines,
     DrawView? Draw,
-    int CardsLeft);
+    int CardsLeft,
+    long? Deadline,
+    RevealView? Reveal,
+    GameResultView? Result,
+    int? Selection);
+
+public static class GamePhases
+{
+    public const string Guess = "guess";
+    public const string Reveal = "reveal";
+    public const string Over = "over";
+}
+
+public static class RevealOutcomes
+{
+    public const string Correct = "correct";
+    public const string Wrong = "wrong";
+    public const string Timeout = "timeout";
+}
+
+public static class GameEndReasons
+{
+    public const string Target = "target";
+    public const string DeckEmpty = "deck-empty";
+    public const string Host = "host";
+}
 
 public static class RoomStates
 {
@@ -77,7 +121,9 @@ public static class RoomErrors
     public const string NotPlaying = "not-playing";
     public const string NotEnoughPlayers = "not-enough-players";
     public const string NotEnoughCards = "not-enough-cards";
-    public const string NoCardsLeft = "no-cards-left";
+    public const string NotYourTurn = "not-your-turn";
+    public const string WrongPhase = "wrong-phase";
+    public const string InvalidGap = "invalid-gap";
 }
 
 /// <summary>Warum ein Gerät seinen Platz oder den Raum verliert.</summary>

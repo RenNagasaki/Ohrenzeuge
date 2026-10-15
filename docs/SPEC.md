@@ -420,7 +420,7 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 | Einstellung | Standard | Spielraum |
 |---|---|---|
 | Zielzahl (Startkarte zählt mit) | 10 | 5–15 |
-| Zugfrist ab Songstart; wer bis dahin nicht gelegt hat, verliert die Karte (sie ist weg) | 90 s | aus, 60, 90, 120 s |
+| Zugfrist ab Songstart; wer bis dahin nicht gelegt hat, verliert die Karte (sie ist weg) | 90 s | aus oder frei 15–600 s (User 15.10.2026, vorher 60/90/120) |
 | Frist zum Anzweifeln nach dem Legen | 15 s | 10–30 s |
 | Chips zu Beginn / höchstens | 2 / 5 | 0–5 / 3–10 |
 | Anzweifeln | 1 Chip | — |
@@ -480,14 +480,35 @@ Ereignisse an die Geräte: `RoomUpdated(room)` an alle im Raum bei jeder Änderu
 
 ### 17.9 Umsetzung Ziehen und Start (10c)
 
-**Hub:** `StartGame()` (nur Spielleiter, nur in der Lobby, ab 2 Spielern; Fehler `not-host`, `game-running`, `not-enough-players`, `not-enough-cards`) und `DiscardCard()` (nur Spielleiter; `not-playing`, `no-cards-left`). Nach dem Start antwortet `JoinRoom` mit `game-running`; `Rejoin` geht weiter. Ein eigenes Startsignal-Ereignis gibt es nicht: `RoomUpdated` trägt den Spielstand, und eine neue Ziehungsnummer ist das Startsignal.
+**Hub:** `StartGame()` (nur Spielleiter, nur in der Lobby, ab 2 Spielern; Fehler `not-host`, `game-running`, `not-enough-players`, `not-enough-cards`) und `DiscardCard()` (nur Spielleiter; `not-playing`, ab 10d vor dem Legen, sonst `wrong-phase`; ein leerer Stapel beendet das Spiel). Nach dem Start antwortet `JoinRoom` mit `game-running`; `Rejoin` geht weiter. Ein eigenes Startsignal-Ereignis gibt es nicht: `RoomUpdated` trägt den Spielstand, und eine neue Ziehungsnummer ist das Startsignal.
 
 **`room`** bekommt `state` = `lobby` | `playing`, `serverTime` (Unix-ms, zum groben Abgleich der Geräteuhr) und `game`:
 
 - `order`: Spieler-Ids in der ausgelosten Reihenfolge, `turn`: wer am Zug ist, `cardsLeft`.
-- `startCards`: je Spieler `{ playerId, edition, number, year, title, artist }`. Startkarten sind aufgedeckt.
+- `startCards`: je Spieler `{ playerId, edition, number, year, title, artist }`. Startkarten sind aufgedeckt. Seit 10d ersetzt durch `timelines` (17.10); die Startkarte ist die erste Karte der Zeitleiste.
 - `draw`: `{ seq, playerId, edition, card, appleId, startsAt }` oder `null` (Stapel leer). **Nur das** geht vor dem Auflösen an die Geräte, nie Titel, Interpret oder Jahr (Hub-Test prüft die rohen Nachrichten). `startsAt` = Ziehzeit + `App:Rooms:PlayLead` (2 s).
 
 **Ablauf auf dem Server:** `Rooms/Game.cs` (reine Klasse, `TimeProvider`, Zufall über `IGameRandom`, im Betrieb kryptografisch). Der Stapel (`GameDeck.Build`) entsteht beim Start aus den Editionen des Raums: nur Karten mit gültiger Apple-ID (`EffectiveAppleId`), derselbe Song aus zwei Editionen nur einmal. Gezogene Karten verlassen den Stapel, also kommt im Raum keine Karte zweimal. Reihenfolge per Fisher-Yates, dann je Spieler eine Startkarte, dann die erste Karte für den ersten Spieler. Verwerfen: neue Karte, derselbe Spieler. Verlässt der Spieler am Zug den Raum oder wird entfernt, ist der Nächste dran und bekommt eine neue Karte. `NextTurn` (der Nächste zieht) steckt schon in der Klasse; der Hub ruft es ab 10d nach dem Auflösen auf.
 
 **Gerät:** Neue `seq` → laufenden Song stoppen, neuen vorbereiten (`queueSong`). Mit „Sofort abspielen“ startet das Gerät zum Zeitpunkt `startsAt` (Geräteuhr über `serverTime` grob abgeglichen; wer später fertig ist, startet sofort) ohne Tipp. Lehnt `play()` ab oder kommt nach 6 s kein Ton, hält das Gerät an und zeigt den Knopf „Hören“. Ohne „Sofort abspielen“ und bei einem Start, der mehr als 10 s zurückliegt (Neuladen, Wiederbeitritt), gibt es gleich den Knopf. **Vorschau für alle:** Jedes Gerät meldet per `SetFullSongs(bool)`, ob es bei Apple Music angemeldet ist (beim Betreten des Raums, nach `setupMusic` und bei jedem Wechsel der Anmeldung). Bis zur Meldung gilt „nur Vorschau“. `room.previewOnly` ist wahr, wenn die Raumeinstellung „Nur 30-Sekunden-Vorschau“ (`settings.alwaysPreview`) an ist oder sobald ein Spieler (auch ein getrennter) nicht gemeldet hat, ganze Songs zu können; `players[].fullSongs` zeigt es je Spieler („nur Vorschau“ in der Liste, Hinweis mit Namen unter der Liste). Das Gerät setzt `previewOnly` von MusicKit in der Lobby sofort, im Spiel erst beim nächsten Song; ein laufender Song behält seinen Modus. Anzeige im Spiel: wer am Zug ist, Ticket mit Edition und Nummer, Wiedergabe-Steuerung, für den Spielleiter „Karte verwerfen“, in der Spielerliste die Startkarten in Spielreihenfolge.
+
+### 17.10 Umsetzung Zeitleiste, Legen und Auflösen (10d)
+
+**Zug in Phasen** (`game.phase`): `guess` (Song läuft, der Spieler am Zug legt) → `reveal` (aufgelöst, der Song läuft weiter) → nächster Zug. Das Spiel endet in `over`. In 10e kommt das Anzweifeln zwischen `guess` und `reveal`.
+
+**Hub** (Antwort und Fehlerkennungen wie 17.8, neu: `not-your-turn`, `wrong-phase`, `invalid-gap`):
+
+| Aufruf | Wer, wann | Wirkung |
+|---|---|---|
+| `SelectGap(gap)` | Spieler am Zug, `guess` | Gewählte, noch nicht gelegte Lücke (`null` = keine) für alle sichtbar machen (User-Wunsch 15.10.2026: alle sehen die Überlegungen). Steht in `game.selection`, verfällt beim Legen und bei jeder neuen Karte. |
+| `PlaceCard(gap)` | Spieler am Zug, `guess` | Karte in Lücke `gap` der eigenen Zeitleiste (0 = vor der ersten Karte, Anzahl = nach der letzten). Der Server prüft und löst sofort auf. |
+| `NextTurn()` | nächster Spieler oder Spielleiter, `reveal` | Der Nächste zieht; neue Ziehung = Startsignal (17.9). User-Entscheidung 15.10.2026: Knopf „Nächster Zug“ statt automatischer Pause, damit Zeit zum Lesen und Reden bleibt. |
+| `SkipTurn()` | Spielleiter, `guess` | Die Karte ist weg, ohne Auflösung; der Nächste zieht. |
+| `EndGame()` | Spielleiter, nicht `over` | `over` ohne Sieger. |
+| `BackToLobby()` | Spielleiter, `over` | Spiel verwerfen, `state` = `lobby`; Beitreten und ein neues Spiel gehen wieder. |
+
+**Regeln** (`Rooms/Game.cs`): Richtig, wenn die linke Nachbarkarte nicht später und die rechte nicht früher ist; ein gleiches Jahr daneben zählt also auf beiden Seiten. Richtig → die Karte wird an der Lücke eingefügt (die Zeitleiste bleibt aufsteigend), falsch → sie ist weg. Zugfrist: `startsAt + turnSeconds` (aus bei 0); `RoomManager.Sweep` löst eine abgelaufene Frist auf (`outcome` = `timeout`, die Karte ist weg, der Song wird trotzdem gezeigt). Der `RoomSweeper` läuft dafür jede Sekunde. Sieg: Wer nach richtigem Legen die Zielzahl erreicht (Startkarte zählt mit), gewinnt sofort (`reason` = `target`). Leerer Stapel beim Ziehen: `reason` = `deck-empty`, Sieger sind alle mit den meisten Karten. Verlässt der Spieler am Zug den Raum nach dem Auflösen, geht es mit „Nächster Zug“ beim Spieler nach ihm weiter.
+
+**`room.game`** zusätzlich: `phase`, `timelines` (`[{ playerId, cards: [{ edition, number, year, title, artist }] }]`, aufgedeckt), `deadline` (Unix-ms, nur in `guess` mit Zugfrist), `selection` (Lücke, an der der Spieler am Zug überlegt, nur in `guess`), `reveal` und `result` (`{ reason, winners }`, nur in `over`). **`reveal`** ist ein eigenes Objekt neben `draw`: `{ seq, playerId, edition, card, appleId, year, title, artist, gap, outcome }` mit `outcome` = `correct` | `wrong` | `timeout` (`gap` dann `null`). Erst hier stehen Jahr, Titel und Interpret der gezogenen Karte. `draw` bleibt unverändert und während `reveal` stehen (der Song läuft weiter). Der Hub-Test prüft über ein ganzes Spiel: Jahr, Titel und Interpret stehen nur unter `timelines` und `reveal`, und von der gezogenen Karte steht nichts in einer Nachricht, solange sie nicht aufgelöst ist.
+
+**Gerät:** Der Spieler am Zug sieht seine Zeitleiste mit Lücken-Knöpfen („Hier: zwischen 1975 und 1983“); Antippen wählt (und meldet die Wahl per `SelectGap`), „Karte legen: …“ legt. Die anderen sehen „Ben überlegt: zwischen 1975 und 1983.“ (vorher „Ben überlegt noch.“) und in Bens Zeitleiste die gestrichelte Markierung „Ben überlegt hier“. Zugfrist im Formular „Regeln anpassen“: Häkchen „Zugfrist“ und Sekundenfeld (15–600); ein ungültiger Wert wird gemeldet, nicht still ersetzt. Restzeit für alle („Noch 1:05 zum Legen.“, die letzten 10 s in der Akzentfarbe). Die Auflösung nutzt den Block aus dem Einzelspiel (im Raum in den Spielbereich umgehängt): Jahr, Titel und Interpret vom Server, Cover und Albumdaten von Apple über die Apple-ID, Werk und Titelbild nur aus der Edition (`workImage`), darüber ein Satz zum Ergebnis; „Falscher Song?“ gibt es im Raum nicht. „Nächster Zug“ sehen der nächste Spieler und der Spielleiter, die anderen einen Hinweis. Die Spielerliste zeigt alle Zeitleisten mit „3 von 10 Karten“, die gerade richtig gelegte Karte hervorgehoben. Spielende: Siegertext über dem Ticket, Liste „Ergebnis“ mit dem Sieger oben, für den Spielleiter „Zurück in die Lobby“, für alle „Raum verlassen“.

@@ -38,6 +38,7 @@ const el = {
   revealBox: $("#reveal"), revYear: $("#revYear"), revArt: $("#revArt"), revBody: $("#revBody"),
   revTitle: $("#revTitle"), revArtist: $("#revArtist"), revAlbum: $("#revAlbum"),
   revWorkBox: $("#revWorkBox"), revWork: $("#revWork"), revWorkKicker: $("#revWorkKicker"), revPoster: $("#revPoster"),
+  revealEmpty: $(".reveal-empty"),
   wrong: $("#wrongBtn"),
   scanBtn: $("#scanBtn"), manualForm: $("#manualForm"), manualInput: $("#manualInput"), random: $("#randomBtn"),
   scanner: $("#scanner"), video: $("#scanVideo"), canvas: $("#scanCanvas"), scanClose: $("#scanClose"), scanHint: $("#scanHint"),
@@ -63,7 +64,11 @@ const el = {
   roomPlayParts: document.querySelectorAll(".room-play"),
   gameTurn: $("#gameTurn"), gameEdition: $("#gameEdition"), gameCardNo: $("#gameCardNo"), gameStatus: $("#gameStatus"),
   gameListen: $("#gameListen"), gamePlay: $("#gamePlay"), gameRestart: $("#gameRestart"), gameDiscard: $("#gameDiscard"),
-  gameConn: $("#gameConn"),
+  gameConn: $("#gameConn"), gameSkip: $("#gameSkip"), gameEnd: $("#gameEnd"), gameDeadline: $("#gameDeadline"),
+  gamePlace: $("#gamePlace"), gamePlaceList: $("#gamePlaceList"), gamePlaceBtn: $("#gamePlaceBtn"), gamePlaceInfo: $("#gamePlaceInfo"),
+  gameReveal: $("#gameReveal"), gameRevealText: $("#gameRevealText"), gameRevealSlot: $("#gameRevealSlot"),
+  gameNext: $("#gameNext"), gameNextHint: $("#gameNextHint"),
+  gameOver: $("#gameOver"), gameResult: $("#gameResult"), gameLobby: $("#gameLobby"), gameThinking: $("#gameThinking"),
 };
 
 const state = {
@@ -556,7 +561,14 @@ function bindEvents() {
   el.gamePlay.addEventListener("click", togglePlay);
   el.gameRestart.addEventListener("click", restart);
   el.gameListen.addEventListener("click", listen);
-  el.gameDiscard.addEventListener("click", discardCard);
+  el.gameDiscard.addEventListener("click", () => gameCommand("DiscardCard",
+    "Karte verwerfen? Der Song endet auf allen Geräten, und derselbe Spieler bekommt eine neue Karte."));
+  el.gameSkip.addEventListener("click", () => gameCommand("SkipTurn",
+    "Zug überspringen? Die Karte ist weg, und der nächste Spieler ist dran."));
+  el.gameEnd.addEventListener("click", () => gameCommand("EndGame", "Spiel jetzt beenden? Es gibt dann keinen Sieger."));
+  el.gameNext.addEventListener("click", () => gameCommand("NextTurn"));
+  el.gameLobby.addEventListener("click", () => gameCommand("BackToLobby"));
+  el.gamePlaceBtn.addEventListener("click", placeCard);
   // Enter in einem Nummernfeld öffnet das PDF wie ein Klick auf den Link (ohne Submit-Knopf sendet der Browser
   // ein Formular mit zwei Feldern nicht von selbst ab).
   for (const input of [el.printFrom, el.printTo]) {
@@ -1091,7 +1103,13 @@ function showPoster(on) {
 async function reveal() {
   const song = state.current;
   if (!song) return;
+  setStatus(state.music && state.music.isPlaying ? playingText() : "Aufgelöst.");
+  await showReveal(song, state.music ? state.appleId : null, () => state.current === song);
+}
 
+// Auflösung anzeigen, im Einzelspiel und im Raum (dort mit Jahr, Titel und Interpret vom Server). appleId: Cover und
+// Albumdaten von Apple, null = ohne. stillCurrent: Gilt die Anzeige nach dem Laden des Covers noch?
+async function showReveal(song, appleId, stillCurrent) {
   clearReveal();
   el.revYear.textContent = song.year || "";
   if (song.work) {
@@ -1104,16 +1122,15 @@ async function reveal() {
   }
   el.revTitle.textContent = song.title;
   el.revArtist.textContent = song.artist;
-  const fromApple = !!(state.appleId && state.music);
+  const fromApple = !!(appleId && state.music);
   showArt(fromApple);   // dunkler Platzhalter, bis das Cover da ist
   el.revealBox.hidden = false;
-  setStatus(state.music && state.music.isPlaying ? playingText() : "Aufgelöst.");
 
   if (!fromApple) return;
   let cover = null;
   try {
-    const item = await getCatalogSong(state.appleId);
-    if (!item || state.current !== song) return;
+    const item = await getCatalogSong(appleId);
+    if (!item || !stillCurrent()) return;
     const a = item.attributes;
     el.revTitle.textContent = a.name;
     el.revArtist.textContent = a.artistName;
@@ -1123,7 +1140,7 @@ async function reveal() {
       cover = { src: a.artwork.url.replace("{w}", "600").replace("{h}", "600"), alt: `Cover von ${a.albumName}` };
     }
   } catch { /* Details sind optional */ } finally {
-    if (state.current === song) {
+    if (stillCurrent()) {
       setImage(el.revArt, cover);
       showArt(!!cover);
     }
@@ -1271,11 +1288,11 @@ async function resetTrack() {
   await reveal();
 }
 
-/* ---------- Online-Raum (SPEC 17, Schritte 10b/10c) ---------- */
+/* ---------- Online-Raum (SPEC 17, Schritte 10b–10d) ---------- */
 
 // Raum, Lobby und Spiel über SignalR (/hub/rooms). Der Server entscheidet alles; hier nur Anzeige, Formulare, der
-// Wiederbeitritt mit dem gespeicherten Schlüssel (oz-room) nach Neuladen oder Verbindungsverlust und das Abspielen
-// der gezogenen Karte (syncGameDraw).
+// Wiederbeitritt mit dem gespeicherten Schlüssel (oz-room) nach Neuladen oder Verbindungsverlust, das Abspielen
+// der gezogenen Karte (syncGameDraw), Legen (renderPlace) und die Auflösung (renderGameReveal).
 const online = {
   hub: null,         // signalR.HubConnection
   starting: null,    // Promise von hub.start()
@@ -1286,11 +1303,15 @@ const online = {
   drawSeq: null,     // zuletzt umgesetzte Ziehung (game.draw.seq), Rooms.STOPPED bei leerem Stapel
   offset: 0,         // Serveruhr − Geräteuhr in ms (grob, für den gemeinsamen Start)
   autoTimer: 0,      // Start beim Signal bzw. Prüfung, ob danach Ton kam
+  gap: null,         // gewählte Lücke in der eigenen Zeitleiste (vor dem Legen)
+  placeSeq: null,    // Ziehung, zu der die Lücke gewählt wurde
+  placing: false,    // PlaceCard läuft
+  revealSeq: null,   // angezeigte Auflösung (game.reveal.seq)
+  deadlineTimer: 0,  // Anzeige der Restzeit
 };
 
 const SETTING_SELECTS = [
   ["target", "Zielzahl (Karten)"],
-  ["turnSeconds", "Zugfrist ab Songstart"],
   ["challengeSeconds", "Frist zum Anzweifeln"],
   ["startChips", "Chips zu Beginn"],
   ["maxChips", "Chips höchstens"],
@@ -1307,10 +1328,14 @@ function inRoom() { return !el.roomStage.hidden; }
 function inGame() { return inRoom() && !!online.room && online.room.state === "playing"; }
 
 // Einzelspiel und Lobby schließen sich aus. Beim Wechsel in den Raum endet die Wiedergabe der Einzelkarte.
+// Der Auflösen-Block wandert mit: im Raum in den Spielbereich, sonst zurück vor den Platzhalter
+// (CSS: .reveal:not([hidden]) + .reveal-empty).
 function showRoomStage(on) {
   if (on && !inRoom()) stopPlayback();
   el.stage.hidden = on;
   el.roomStage.hidden = !on;
+  if (on) el.gameRevealSlot.appendChild(el.revealBox);
+  else el.revealEmpty.before(el.revealBox);
 }
 
 function hubConnection() {
@@ -1419,6 +1444,7 @@ function exitRoom(message) {
   applyPlaybackMode();
   if (hadGame) {
     // Die Karte des Spiels gehört nicht ins Einzelspiel.
+    clearReveal();
     el.cardNo.textContent = "––––";
     setState("idle");
     setStatus("Scanne eine Karte, um zu starten.");
@@ -1452,8 +1478,9 @@ function renderRoom(room) {
   const qr = `api/rooms/${room.code}/qr.svg`;
   if (el.roomQr.getAttribute("src") !== qr) el.roomQr.src = qr;
 
-  el.roomPlayersHead.textContent = playing ? "Spieler und Startkarten" : `Spieler (${room.players.length} von ${room.maxPlayers})`;
-  el.roomPlayers.replaceChildren(...Rooms.seatingOrder(room).map((seat) => roomPlayerItem(seat, seat.player.id === me, isHost)));
+  el.roomPlayersHead.textContent = !playing ? `Spieler (${room.players.length} von ${room.maxPlayers})`
+    : room.game.phase === "over" ? "Ergebnis" : "Spieler und Zeitleisten";
+  el.roomPlayers.replaceChildren(...Rooms.seatingOrder(room).map((seat) => roomPlayerItem(seat, room, me, isHost)));
   const start = Rooms.startState(room, me);
   el.roomStatus.textContent = playing
     ? [isHost ? "Du leitest das Spiel." : "", Rooms.playbackNote(room, me)].filter(Boolean).join(" ")
@@ -1463,13 +1490,8 @@ function renderRoom(room) {
   el.roomStart.hidden = !start.show;
   el.roomStart.disabled = !start.ok;
 
-  if (playing) {
-    el.gameTurn.textContent = Rooms.turnText(room, me);
-    el.gameDiscard.hidden = !isHost || !room.game.draw;
-    syncGameDraw();
-  } else if (online.drawSeq !== null) {
-    endGamePlayback();
-  }
+  if (playing) renderGame(room, me, isHost);
+  else if (online.drawSeq !== null) endGamePlayback();
 
   el.roomEditions.replaceChildren(...room.editions.map((slug) => {
     const edition = state.editions.get(slug);
@@ -1488,28 +1510,36 @@ function renderRoom(room) {
   }));
 }
 
-function roomPlayerItem({ player, startCard, isTurn }, isMe, iAmHost) {
+function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHost) {
+  const isMe = player.id === me;
   const li = document.createElement("li");
   li.className = "room-player";
   li.classList.toggle("is-away", !player.connected);
   li.classList.toggle("is-turn", isTurn);
+  li.classList.toggle("is-winner", isWinner);
   const name = document.createElement("span");
   name.className = "room-player-name";
   name.textContent = player.name;
-  const notes = [isMe && "Du", isTurn && "am Zug", !player.fullSongs && "nur Vorschau", !player.connected && "getrennt"].filter(Boolean);
+  const notes = [
+    isMe && "Du", isWinner && "gewonnen", isTurn && "am Zug", timeline && `${timeline.length} von ${room.settings.target} Karten`,
+    !player.fullSongs && "nur Vorschau", !player.connected && "getrennt",
+  ].filter(Boolean);
   if (notes.length) {
     const small = document.createElement("small");
     small.textContent = notes.join(" · ");
     name.appendChild(small);
   }
-  // Startkarte (aufgedeckt): Jahr groß, dahinter Titel und Interpret.
-  if (startCard) {
-    const card = document.createElement("span");
-    card.className = "room-player-card";
-    const year = document.createElement("b");
-    year.textContent = startCard.year;
-    card.append(year, ` · ${Rooms.startCardText(startCard)}`);
-    name.appendChild(card);
+  // Zeitleiste (aufgedeckt, aufsteigend nach Jahr); die gerade richtig gelegte Karte ist hervorgehoben.
+  if (timeline) {
+    const reveal = room.game.reveal;
+    const fresh = reveal && reveal.outcome === "correct" && reveal.playerId === player.id
+      ? { edition: reveal.edition, number: reveal.card } : null;
+    const list = document.createElement("ol");
+    list.className = "timeline";
+    const pending = room.game.turn === player.id ? Rooms.pendingGap(room, me) : null;
+    list.append(...Rooms.timelineSlots(timeline, { fresh, pending }).map((slot) =>
+      slot.kind === "pending" ? pendingItem(player.name) : timelineItem(slot)));
+    name.appendChild(list);
   }
   li.appendChild(name);
   if (player.isHost) {
@@ -1552,14 +1582,147 @@ async function startGame() {
   }
 }
 
-async function discardCard() {
-  if (!confirm("Karte verwerfen? Der Song endet auf allen Geräten, und derselbe Spieler bekommt eine neue Karte.")) return;
+// Spielbefehl ohne Eingaben (Verwerfen, Überspringen, Beenden, Nächster Zug, Lobby); mit Rückfrage, wenn angegeben.
+// Den neuen Stand bringt RoomUpdated.
+async function gameCommand(method, question) {
+  if (question && !confirm(question)) return;
   try {
-    const reply = await invokeRoom("DiscardCard");
+    const reply = await invokeRoom(method);
     if (!reply.ok) setRoomConn(reply.error);
   } catch (err) {
     setRoomConn("Keine Verbindung zum Server: " + errText(err));
   }
+}
+
+// Spielstand anzeigen (SPEC 17.4, Schritt 10d): wer am Zug ist, Legen, Restzeit, Auflösung, Spielende.
+function renderGame(room, me, isHost) {
+  const game = room.game;
+  const guessing = game.phase === "guess" && !!game.draw;
+  const over = game.phase === "over";
+  el.gameTurn.textContent = Rooms.turnText(room, me);
+  el.gameDiscard.hidden = el.gameSkip.hidden = !isHost || !guessing;
+  el.gameEnd.hidden = !isHost || over;
+  el.gameOver.hidden = !over;
+  el.gameResult.textContent = Rooms.resultText(room, me);
+  el.gameLobby.hidden = !isHost || !over;
+  const thinking = Rooms.thinkingText(room, me);
+  el.gameThinking.hidden = !thinking;
+  el.gameThinking.textContent = thinking;
+  syncGameDraw();
+  renderPlace(room, me);
+  renderGameReveal(room, me);
+  updateDeadline();
+}
+
+// Eine Karte der Zeitleiste: Jahr groß, dahinter Titel und Interpret.
+function timelineItem(slot) {
+  const li = document.createElement("li");
+  li.className = "tl-card";
+  li.classList.toggle("is-fresh", !!slot.fresh);
+  const year = document.createElement("b");
+  year.textContent = slot.card.year;
+  const text = document.createElement("span");
+  text.textContent = Rooms.cardText(slot.card);
+  li.append(year, text);
+  return li;
+}
+
+// Markierung in der Zeitleiste des Spielers am Zug: Hier überlegt er gerade (noch nicht gelegt).
+function pendingItem(name) {
+  const li = document.createElement("li");
+  li.className = "tl-pending";
+  li.textContent = `${name} überlegt hier`;
+  return li;
+}
+
+// Legen (nur der Spieler am Zug): die eigene Zeitleiste mit Lücken. Antippen wählt eine Lücke, „Hier legen“ legt;
+// so legt ein versehentlicher Tipp keine Karte. Die Wahl gilt nur für die aktuelle Ziehung und geht per SelectGap an
+// alle (Zuschauer sehen, wo er überlegt); nach dem Neuladen kommt sie aus game.selection zurück.
+function renderPlace(room, me) {
+  const game = room.game;
+  const can = Rooms.canPlace(room, me);
+  el.gamePlace.hidden = !can;
+  if (!can) {
+    online.gap = null;
+    return;
+  }
+  if (online.placeSeq !== game.draw.seq) {
+    online.placeSeq = game.draw.seq;
+    online.gap = Number.isInteger(game.selection) ? game.selection : null;
+    el.gamePlaceInfo.textContent = "";
+  }
+  const cards = (game.timelines.find((t) => t.playerId === me) || { cards: [] }).cards;
+  el.gamePlaceList.replaceChildren(...Rooms.timelineSlots(cards, { gaps: true }).map((slot) => {
+    if (slot.kind === "card") return timelineItem(slot);
+    const li = document.createElement("li");
+    li.className = "tl-gap";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `Hier: ${slot.label}`;
+    button.setAttribute("aria-pressed", String(online.gap === slot.gap));
+    button.addEventListener("click", () => {
+      online.gap = slot.gap;
+      if (online.room) renderPlace(online.room, me);
+      invokeRoom("SelectGap", slot.gap).catch(() => { /* nur Anzeige für die anderen */ });
+    });
+    li.appendChild(button);
+    return li;
+  }));
+  const chosen = online.gap !== null;
+  el.gamePlaceBtn.disabled = !chosen || online.placing;
+  el.gamePlaceBtn.textContent = chosen ? `Karte legen: ${Rooms.gapLabel(cards, online.gap)}` : "Erst eine Lücke wählen";
+}
+
+async function placeCard() {
+  if (online.gap === null || online.placing) return;
+  online.placing = true;
+  el.gamePlaceBtn.disabled = true;
+  try {
+    const reply = await invokeRoom("PlaceCard", online.gap);
+    if (!reply.ok) el.gamePlaceInfo.textContent = reply.error;
+  } catch (err) {
+    el.gamePlaceInfo.textContent = "Keine Verbindung zum Server: " + errText(err);
+  } finally {
+    online.placing = false;
+    if (online.room && online.seat && online.room.game) renderPlace(online.room, online.seat.playerId);
+  }
+}
+
+// Auflösung (SPEC 17.4): Jahr, Titel und Interpret kommen erst jetzt vom Server. Cover von Apple wie im Einzelspiel,
+// Werk und Titelbild nur aus der Edition (workImage), nie das Apple-Cover als Werkbild.
+function renderGameReveal(room, me) {
+  const reveal = room.game.reveal;
+  el.gameReveal.hidden = !reveal;
+  if (!reveal) {
+    if (online.revealSeq !== null) {
+      online.revealSeq = null;
+      clearReveal();
+    }
+    return;
+  }
+  el.gameRevealText.textContent = Rooms.revealText(room, me);
+  el.gameRevealText.dataset.outcome = reveal.outcome;
+  const next = Rooms.nextState(room, me);
+  el.gameNext.hidden = !next.show;
+  el.gameNextHint.textContent = next.hint;
+  if (online.revealSeq === reveal.seq) return;
+
+  online.revealSeq = reveal.seq;
+  const edition = state.editions.get(reveal.edition);
+  const card = (edition && edition.cards.get(reveal.card)) || {};
+  const song = { ...card, year: reveal.year, title: reveal.title, artist: reveal.artist };
+  showReveal(song, reveal.appleId, () => online.revealSeq === reveal.seq);
+}
+
+// Restzeit der Zugfrist, halbsekündlich nachgeführt (Geräteuhr über serverTime abgeglichen).
+function updateDeadline() {
+  clearTimeout(online.deadlineTimer);
+  const game = inGame() ? online.room.game : null;
+  const seconds = game && game.phase === "guess" ? Rooms.remainingSeconds(game.deadline, online.offset, Date.now()) : null;
+  el.gameDeadline.hidden = seconds == null;
+  el.gameDeadline.textContent = Rooms.remainingText(seconds, !!game && game.turn === online.seat.playerId);
+  el.gameDeadline.classList.toggle("is-short", seconds != null && seconds <= 10);
+  if (seconds) online.deadlineTimer = setTimeout(updateDeadline, 500);
 }
 
 // Gezogene Karte umsetzen (SPEC 17.5): Neue Ziehung = Startsignal. Das Gerät bereitet den Song vor (queueSong) und
@@ -1661,10 +1824,13 @@ function listen() {
   state.music.play().catch((err) => setStatus("Wiedergabe nicht möglich: " + errText(err)));
 }
 
-// Spiel vorbei oder Raum verlassen: Song beenden, nichts mehr starten.
+// Zurück in der Lobby oder Raum verlassen: Song beenden, nichts mehr starten, Auflösung und Restzeit weg.
 function endGamePlayback() {
   ++state.loadToken;
   clearTimeout(online.autoTimer);
+  clearTimeout(online.deadlineTimer);
+  online.revealSeq = online.placeSeq = online.gap = null;
+  clearReveal();
   el.gameListen.hidden = true;
   online.drawSeq = null;
   state.current = null;
@@ -1781,7 +1947,38 @@ function renderCreateSettings() {
     label.append(box, span);
     return label;
   });
-  el.createSettings.replaceChildren(...fields, ...switches);
+  const [turnCheck, turnField] = turnSecondsFields(saved);
+  el.createSettings.replaceChildren(fields[0], turnField, ...fields.slice(1), turnCheck, ...switches);
+}
+
+// Zugfrist (SPEC 17.10): Häkchen „Zugfrist“ und frei wählbare Sekunden; ohne Häkchen ist das Zahlenfeld gesperrt.
+function turnSecondsFields(saved) {
+  const check = document.createElement("label");
+  check.className = "print-check";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.name = "turnLimit";
+  box.checked = saved.turnSeconds > 0;
+  const text = document.createElement("span");
+  text.textContent = "Zugfrist ab Songstart (wer nicht rechtzeitig legt, verliert die Karte)";
+  check.append(box, text);
+
+  const field = document.createElement("label");
+  field.className = "print-field";
+  const span = document.createElement("span");
+  span.textContent = `Zugfrist in Sekunden (${Rooms.TURN_SECONDS.min}–${Rooms.TURN_SECONDS.max})`;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.name = "turnSeconds";
+  input.inputMode = "numeric";
+  input.min = String(Rooms.TURN_SECONDS.min);
+  input.max = String(Rooms.TURN_SECONDS.max);
+  input.step = "1";
+  input.value = String(saved.turnSeconds || Rooms.DEFAULT_SETTINGS.turnSeconds);
+  input.disabled = !box.checked;
+  box.addEventListener("change", () => { input.disabled = !box.checked; });
+  field.append(span, input);
+  return [check, field];
 }
 
 function readCreateSettings() {
@@ -1789,6 +1986,8 @@ function readCreateSettings() {
   for (const input of el.createSettings.querySelectorAll("select, input")) {
     values[input.name] = input.type === "checkbox" ? input.checked : input.value;
   }
+  // Ungültige Zugfrist nicht still durch den Standard ersetzen: erst nachfragen (submitCreate prüft).
+  if (values.turnLimit && Rooms.turnSecondsFrom(values.turnSeconds) === null) return null;
   return Rooms.readSettings(values);
 }
 
@@ -1867,6 +2066,11 @@ function submitCreate(e) {
     return;
   }
   const settings = readCreateSettings();
+  if (!settings) {
+    el.createSettings.closest("details").open = true;
+    setRoomInfo(`Die Zugfrist muss eine ganze Zahl zwischen ${Rooms.TURN_SECONDS.min} und ${Rooms.TURN_SECONDS.max} Sekunden sein, oder das Häkchen „Zugfrist“ abwählen.`, true);
+    return;
+  }
   store.set("oz-room-settings", settings);
   runRoomAction(() => invokeRoom("CreateRoom", { name, editions, settings }));
 }
