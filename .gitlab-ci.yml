@@ -80,6 +80,7 @@ build:image:
       --context "$CI_PROJECT_DIR"
       --dockerfile "$CI_PROJECT_DIR/docker/Dockerfile"
       --build-arg "DOTNET_VERSION=$DOTNET_VERSION"
+      --build-arg "TARGETARCH=amd64"
       --cache=true --cache-repo "$CI_REGISTRY_IMAGE/cache"
       --label "org.opencontainers.image.source=$CI_PROJECT_URL"
       --label "org.opencontainers.image.revision=$CI_COMMIT_SHA"

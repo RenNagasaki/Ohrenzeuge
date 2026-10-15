@@ -9,7 +9,8 @@ ARG DOTNET_VERSION=9.0
 # ---- Bauen ---------------------------------------------------------------------------------------
 # Läuft auf der Architektur des Bau-Rechners und erzeugt die Ausgabe für die Zielarchitektur (amd64/arm64).
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS build
-ARG TARGETARCH
+# Docker/BuildKit setzt TARGETARCH selbst; Kaniko (GitLab-Pipeline) nicht → Standard amd64.
+ARG TARGETARCH=amd64
 WORKDIR /src
 
 # Erst nur Projektdateien: Der Restore bleibt im Layer-Cache, solange sich keine Abhängigkeit ändert.
