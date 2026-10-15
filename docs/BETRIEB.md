@@ -12,7 +12,7 @@ Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Co
 
 ## 0. GitLab-Pipeline
 
-`.gitlab-ci.yml` im Wurzelverzeichnis, fünf Jobs:
+`.gitlab-ci.yml` im Wurzelverzeichnis, sechs Jobs:
 
 | Job | Stufe | Was er tut |
 |---|---|---|
@@ -21,6 +21,7 @@ Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Co
 | `build:image` | image | baut `docker/Dockerfile` mit Kaniko und lädt es als `:<commit-sha>` hoch (Merge-Requests: nur bauen) |
 | `smoke:image` | smoke | startet genau dieses Image als Service, wartet auf `/healthz` und lädt ein Karten-PDF |
 | `publish:image` | publish | setzt `:latest` bzw. `:<tag>` erst nach bestandenem Rauchtest auf dasselbe Image (crane, ohne neu zu bauen) |
+| `deploy:cluster` | deploy | nur Standard-Branch: stößt die Renovate-Pipeline im Cluster-Repo `private/<redacted>-cluster` an, die den neuen `:latest`-Digest pinnt; ArgoCD rollt ihn auf `ohrenzeuge.example.org` aus. Braucht dieses Projekt in der Job-Token-Allowlist von `private/<redacted>-cluster` (**Settings** > **CI/CD** > **Job token permissions**). |
 
 Hochgeladen wird nur vom Standard-Branch (`:<commit-sha>` und `:latest`) und von Git-Tags (`:<commit-sha>` und `:<tag>`, z. B. `:v1.0.0`). Merge-Requests bauen nur. Fällt der Rauchtest durch, bleibt `:latest` auf dem alten Stand; nur der `:<commit-sha>` liegt dann ungeprüft in der Registry.
 

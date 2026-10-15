@@ -4,6 +4,7 @@
 #   image    Image aus docker/Dockerfile mit Kaniko bauen und als :<commit-sha> in die Registry schieben
 #   smoke    genau dieses Image als Service starten und prüfen (/healthz, Karten-PDF)
 #   publish  erst nach bestandenem Rauchtest :latest bzw. :<git-tag> auf dasselbe Image setzen
+#   deploy   Renovate im Cluster-Repo anstossen: es pinnt den neuen :latest-Digest, ArgoCD rollt aus
 #
 # Der Runner ist ein Kubernetes-Executor (wie bei den Echotools-Projekten). Deshalb Kaniko statt
 # Docker-in-Docker: dind braucht dort einen privilegierten Runner, und Job und Service teilen sich
@@ -21,6 +22,7 @@ stages:
   - image
   - smoke
   - publish
+  - deploy
 
 variables:
   DOTNET_VERSION: "9.0"          # muss zu Directory.Build.props passen (wie ARG DOTNET_VERSION im Dockerfile)
@@ -51,7 +53,7 @@ test:frontend:
   stage: test
   image: node:24-alpine
   script:
-    - for f in editions.js keys.js app.js sw.js; do node --check "src/Ohrenzeuge.Web/wwwroot/$f"; done
+    - for f in editions.js keys.js matching.js app.js sw.js; do node --check "src/Ohrenzeuge.Web/wwwroot/$f"; done
     - node --test tests/js/*.test.js
 
 build:image:
@@ -133,3 +135,27 @@ publish:image:
       if [ -n "$CI_COMMIT_TAG" ]; then TAG="$CI_COMMIT_TAG"; else TAG=latest; fi
       crane tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" "$TAG"
       echo "$CI_REGISTRY_IMAGE:$TAG → $CI_COMMIT_SHORT_SHA"
+
+# Sofort-Deploy ins Cluster (ohrenzeuge.example.org): Das Deployment im Repo
+# private/<redacted>-cluster pinnt `:latest@sha256:…`. Dieser Job startet dort die Renovate-
+# Pipeline; Renovate sieht den neuen Digest, merged ihn ohne MR (Regel in renovate.json)
+# und ArgoCD rollt binnen ~3 min aus. Ohne den Job kaeme das Update erst mit dem
+# woechentlichen Renovate-Lauf am Montag. Nur vom Standard-Branch, weil das Cluster
+# `:latest` verfolgt; ein Git-Tag aendert :latest nicht.
+#
+# CI_JOB_TOKEN klappt nur, wenn private/<redacted>-cluster dieses Projekt in seiner
+# Job-Token-Allowlist fuehrt (Settings > CI/CD > Job token permissions). Sonst 403, und
+# `curl -sf` laesst den Job sichtbar fehlschlagen, statt es still zu schlucken.
+deploy:cluster:
+  stage: deploy
+  image: curlimages/curl:8.11.1
+  needs: ["publish:image"]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - curl -sf -X POST
+      -F token=$CI_JOB_TOKEN
+      -F ref=main
+      "https://gitlab.example.org/api/v4/projects/private%2F<redacted>-cluster/trigger/pipeline"
