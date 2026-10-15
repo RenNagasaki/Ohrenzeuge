@@ -104,10 +104,10 @@ button:disabled { opacity: .35; cursor: default; }
   display: flex; align-items: center; justify-content: center;
 }
 
-/* Equalizer: einzige Daueranimation, nur während die Musik läuft */
+/* Equalizer: einzige Daueranimation, nur während wirklich Ton kommt (data-audible, nicht schon beim Tipp) */
 .eq { display: flex; align-items: flex-end; gap: 4px; height: 56px; }
 .eq i { width: 6px; height: 10px; background: var(--velvet); border-radius: 2px; }
-body[data-state="playing"] .eq i { animation: eq 900ms ease-in-out infinite alternate; }
+body[data-state="playing"][data-audible] .eq i { animation: eq 900ms ease-in-out infinite alternate; }
 .eq i:nth-child(2) { animation-delay: -300ms; }
 .eq i:nth-child(3) { animation-delay: -600ms; }
 .eq i:nth-child(4) { animation-delay: -150ms; }
@@ -315,5 +315,5 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   .reveal { animation: none; }
-  body[data-state="playing"] .eq i { animation: none; height: 30px; }
+  body[data-state="playing"][data-audible] .eq i { animation: none; height: 30px; }
 }

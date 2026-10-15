@@ -60,6 +60,8 @@ const state = {
   loadToken: 0,         // verhindert, dass alte Ladevorgänge neue überschreiben
   stopping: false,      // eigenes stop() läuft (kein "Song zu Ende")
   playRequestedAt: 0,   // Zeitpunkt des Tipps auf Abspielen (Messung in der Konsole)
+  playFrom: 0,          // Abspielzeit beim Tipp; erst wenn sie darüber hinausläuft, ist Ton zu hören
+  audible: false,       // Ton kommt wirklich (isPlaying meldet MusicKit schon vorher)
   hasPlayed: false,     // aktuelle Karte lief seit dem Laden bzw. seit dem letzten Ende
 };
 
@@ -249,7 +251,7 @@ async function setupMusic() {
     state.music = MK.getInstance();
     state.music.addEventListener("playbackStateDidChange", onPlaybackChange);
     state.music.addEventListener("nowPlayingItemDidChange", maskNowPlaying);
-    state.music.addEventListener("playbackTimeDidChange", logPlayStart);
+    state.music.addEventListener("playbackTimeDidChange", onPlaybackTime);
     state.music.addEventListener("authorizationStatusDidChange", async () => {
       syncAuthorization();
       await checkUserStorefront();
@@ -789,7 +791,7 @@ async function togglePlay() {
     if (state.music.isPlaying) {
       await state.music.pause();
     } else {
-      state.playRequestedAt = performance.now();
+      requestPlay(state.music.currentPlaybackTime);
       await state.music.play();
     }
   } catch (err) {
@@ -802,7 +804,10 @@ async function restart() {
   if (!state.music || !state.appleId) return;
   try {
     const seek = state.music.seekToTime(0);
-    if (!state.music.isPlaying) await state.music.play();
+    if (!state.music.isPlaying) {
+      requestPlay(0);
+      await state.music.play();
+    }
     await seek;
   } catch (err) {
     setStatus("Wiedergabe nicht möglich: " + errText(err));
@@ -821,10 +826,11 @@ function onPlaybackChange() {
   // Am Ende einer Vorschau meldet MusicKit "stopped", sonst "ended"/"completed". Das eigene stop() beim
   // Kartenwechsel zählt nicht.
   const ended = PS && !state.stopping && [PS.completed, PS.ended, PS.stopped].includes(state.music.playbackState);
+  if (!state.music.isPlaying) setAudible(false);
   if (state.music.isPlaying) {
     state.hasPlayed = true;
     setState("playing");
-    setStatus(state.music.previewOnly ? "Läuft … (30-Sekunden-Vorschau)" : "Läuft …");
+    setStatus(playingText());
   } else if (ended && state.hasPlayed) {
     state.hasPlayed = false;
     setState("ready");
@@ -838,11 +844,33 @@ function onPlaybackChange() {
   maskNowPlaying();
 }
 
-// "isPlaying" kommt sofort; hörbar ist der Song erst, wenn die Abspielzeit läuft. Das messen (Konsole).
-function logPlayStart() {
-  if (!state.playRequestedAt || !(state.music.currentPlaybackTime > 0)) return;
-  console.info(`Ohrenzeuge: Ton nach ${Math.round(performance.now() - state.playRequestedAt)} ms`);
-  state.playRequestedAt = 0;
+// "isPlaying" kommt sofort nach dem Tipp; hörbar ist der Song erst, wenn die Abspielzeit läuft (auf dem iPhone
+// 2–3 s später). Bis dahin "Startet …" und ruhender Equalizer, danach "Läuft …". Die Dauer steht in der Konsole.
+function requestPlay(from) {
+  state.playRequestedAt = performance.now();
+  state.playFrom = from || 0;
+  setAudible(false);
+}
+
+function setAudible(on) {
+  state.audible = on;
+  if (on) document.body.dataset.audible = "";
+  else delete document.body.dataset.audible;
+}
+
+function playingText() {
+  if (!state.audible) return "Startet …";
+  return state.music.previewOnly ? "Läuft … (30-Sekunden-Vorschau)" : "Läuft …";
+}
+
+function onPlaybackTime() {
+  if (state.audible || !state.music.isPlaying || !(state.music.currentPlaybackTime > state.playFrom)) return;
+  setAudible(true);
+  if (state.playRequestedAt) {
+    console.info(`Ohrenzeuge: Ton nach ${Math.round(performance.now() - state.playRequestedAt)} ms`);
+    state.playRequestedAt = 0;
+  }
+  if (state.current) setStatus(playingText());
 }
 
 // Sperrbildschirm und Kontrollzentrum: statt des Songtitels nur die Kartennummer zeigen.
@@ -919,7 +947,7 @@ async function reveal() {
   const fromApple = !!(state.appleId && state.music);
   showArt(fromApple);   // dunkler Platzhalter, bis das Cover da ist
   el.revealBox.hidden = false;
-  setStatus(state.music && state.music.isPlaying ? "Läuft …" : "Aufgelöst.");
+  setStatus(state.music && state.music.isPlaying ? playingText() : "Aufgelöst.");
 
   if (!fromApple) return;
   let cover = null;
