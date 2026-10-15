@@ -256,13 +256,15 @@ test("revealText: richtig, falsch, Zeit um – für mich und die anderen", () =>
   assert.equal(Rooms.revealText(playing, "a"), "");
 });
 
-test("nextState: „Nächster Zug“ für den Nächsten und den Spielleiter", () => {
-  const revealed = withGame({ phase: "reveal" });   // Ben am Zug, danach Cleo; Anna leitet
+test("nextState: „Nächster Zug“ für den, der gelegt hat, und den Spielleiter", () => {
+  const revealed = withGame({ phase: "reveal", reveal: { playerId: "b", outcome: "correct" } });   // Ben hat gelegt; Anna leitet
   assert.equal(Rooms.nextPlayer(revealed.game), "c");
-  assert.deepEqual(Rooms.nextState(revealed, "c"), { show: true, hint: "" });
+  assert.deepEqual(Rooms.nextState(revealed, "b"), { show: true, hint: "" });
   assert.deepEqual(Rooms.nextState(revealed, "a"), { show: true, hint: "" });
-  assert.deepEqual(Rooms.nextState(revealed, "b"),
-    { show: false, hint: "Weiter geht es, wenn Cleo oder der Spielleiter „Nächster Zug“ tippt." });
+  assert.deepEqual(Rooms.nextState(revealed, "c"),
+    { show: false, hint: "Weiter geht es, wenn Ben oder der Spielleiter „Nächster Zug“ tippt." });
+  const hostPlaced = withGame({ phase: "reveal", turn: "a", reveal: { playerId: "a", outcome: "wrong" } });
+  assert.deepEqual(Rooms.nextState(hostPlaced, "b"), { show: false, hint: "Weiter geht es, wenn Anna „Nächster Zug“ tippt." });
   assert.equal(Rooms.nextState(playing, "a").show, false);
   assert.equal(Rooms.nextPlayer(withGame({ turn: "a" }).game), "b");   // ringsum
 });
@@ -299,4 +301,22 @@ test("playbackNote: nennt, wer nur die Vorschau hat", () => {
   assert.equal(Rooms.playbackNote(room([true, false]), "a"), "Alle hören die 30-Sekunden-Vorschau, weil Ben nicht mit Apple Music verbunden ist.");
   assert.equal(Rooms.playbackNote(room([true, false]), "b"), "Alle hören die 30-Sekunden-Vorschau, weil du nicht mit Apple Music verbunden bist.");
   assert.equal(Rooms.playbackNote(room([false, false, true]), "c"), "Alle hören die 30-Sekunden-Vorschau, weil 2 Spieler nicht mit Apple Music verbunden sind.");
+});
+
+test("deadlineState: Hinweis vor dem Ton, danach Restzeit; ohne Frist nichts", () => {
+  const timed = (game) => ({ ...withGame(game), settings: { turnSeconds: 60 } });
+  assert.deepEqual(Rooms.deadlineState(timed({}), "b", 0, 0), { seconds: null, text: "Die Zugfrist startet, sobald der Song läuft." });
+  assert.deepEqual(Rooms.deadlineState(timed({}), "a", 0, 0), { seconds: null, text: "Die Zugfrist startet, sobald der Song bei Ben läuft." });
+  assert.deepEqual(Rooms.deadlineState(timed({ deadline: 65_000 }), "b", 0, 0), { seconds: 65, text: "Noch 1:05 zum Legen." });
+  assert.equal(Rooms.deadlineState({ ...playing, settings: { turnSeconds: 0 } }, "b", 0, 0), null);
+  assert.equal(Rooms.deadlineState(timed({ phase: "reveal" }), "b", 0, 0), null);
+});
+
+test("shouldReportHeard: nur der Spieler am Zug, nur die laufende Ziehung, nur ohne Frist", () => {
+  const seq = playing.game.draw.seq;
+  assert.equal(Rooms.shouldReportHeard(playing, "b", seq), true);
+  assert.equal(Rooms.shouldReportHeard(playing, "a", seq), false);
+  assert.equal(Rooms.shouldReportHeard(playing, "b", seq + 1), false);
+  assert.equal(Rooms.shouldReportHeard(withGame({ deadline: 5 }), "b", seq), false);
+  assert.equal(Rooms.shouldReportHeard(null, "b", seq), false);
 });

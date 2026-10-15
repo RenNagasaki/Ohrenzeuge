@@ -91,6 +91,9 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// <summary>Der Spieler am Zug wählt eine Lücke, ohne zu legen; alle sehen, wo er überlegt (<c>null</c> = keine).</summary>
     public Task<HubReply> SelectGap(int? gap) => Publish(rooms.Select(Context.ConnectionId, gap));
 
+    /// <summary>Das Gerät des Spielers am Zug hört die Ziehung <paramref name="seq"/>: Die Zugfrist startet.</summary>
+    public Task<HubReply> SongHeard(int seq) => Publish(rooms.Heard(Context.ConnectionId, seq));
+
     /// <summary>Nach dem Auflösen: nächster Zug (nächster Spieler oder Spielleiter); neue Ziehung = Startsignal.</summary>
     public Task<HubReply> NextTurn() => Publish(rooms.Next(Context.ConnectionId));
 

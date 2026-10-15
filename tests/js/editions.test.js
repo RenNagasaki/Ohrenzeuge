@@ -149,3 +149,11 @@ test("printUrl lässt leere Grenzen weg und hängt die Spielregeln an", () => {
   assert.equal(Ed.printUrl("kino-serie", { from: 1, to: 120 }, true), "api/editions/kino-serie/cards.pdf?from=1&to=120&rules=1");
   assert.equal(Ed.printUrl("kino-serie", { from: null, to: 12 }, false), "api/editions/kino-serie/cards.pdf?to=12");
 });
+
+test("revealYears: groß das Spieljahr, klein das andere nur bei Abweichung", () => {
+  assert.deepEqual(Ed.revealYears({ year: 1939, playYear: 1994, workYear: 1994 }), { year: 1994, kicker: "Song 1939" });
+  assert.deepEqual(Ed.revealYears({ year: 1939, playYear: 1939, workYear: 1994 }), { year: 1939, kicker: "1994" });
+  assert.deepEqual(Ed.revealYears({ year: 1994, playYear: 1994, workYear: 1994 }), { year: 1994, kicker: null });
+  assert.deepEqual(Ed.revealYears({ year: 1985 }), { year: 1985, kicker: null });   // ohne Werk, ohne playYear
+  assert.deepEqual(Ed.revealYears({ playYear: 2001 }), { year: 2001, kicker: null });   // Raum, Karte unbekannt
+});

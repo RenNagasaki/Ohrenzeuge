@@ -121,7 +121,7 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
     private static void Back(IContainer cell, Edition edition, Card card, CardStyle s)
     {
         var k = s.Scale;
-        cell.Background(Color.FromHex(PrintColors.DecadeTint(card.Year)))
+        cell.Background(Color.FromHex(PrintColors.DecadeTint(card.PlayYear)))
             .Padding(3.5f * k, Unit.Millimetre)
             .Layers(layers =>
             {
@@ -130,7 +130,7 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
                     column.Item().Text(t =>
                     {
                         t.AlignCenter();
-                        t.Span(card.Year.ToString(CultureInfo.InvariantCulture))
+                        t.Span(card.PlayYear.ToString(CultureInfo.InvariantCulture))
                             .FontFamily(PdfFonts.Display).Black().FontSize(46 * k).LineHeight(0.9f);
                     });
                     column.Item().PaddingTop(1.2f * k, Unit.Millimetre).Text(t =>
@@ -148,7 +148,7 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
                         column.Item().PaddingTop(2.2f * k, Unit.Millimetre).Text(t =>
                         {
                             t.AlignCenter();
-                            var kicker = string.Join(" · ", new[] { card.Type, card.WorkYear?.ToString(CultureInfo.InvariantCulture) }
+                            var kicker = string.Join(" · ", new[] { card.Type, WorkKickerYear(card) }
                                 .Where(p => !string.IsNullOrWhiteSpace(p)));
                             if (kicker.Length > 0)
                                 t.Line(kicker).FontSize(6.5f * k).LetterSpacing(0.04f).FontColor(Color.FromHex(Muted));
@@ -161,6 +161,13 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
                         .FontColor(Color.FromHex(Muted)));
             });
     }
+
+    // Kleines Jahr über dem Werk, nur wenn es vom großen Spieljahr abweicht: das Songjahr, wenn die Edition mit dem
+    // Werkjahr spielt, sonst das Werkjahr. Gleiche Regel wie OzEditions.revealYears im Frontend.
+    internal static string? WorkKickerYear(Card card) =>
+        card.PlayYear != card.Year ? $"Song {card.Year.ToString(CultureInfo.InvariantCulture)}"
+        : card.WorkYear is { } work && work != card.PlayYear ? work.ToString(CultureInfo.InvariantCulture)
+        : null;
 
     private static void RulesPage(PageDescriptor page, Edition edition, string baseUrl)
     {

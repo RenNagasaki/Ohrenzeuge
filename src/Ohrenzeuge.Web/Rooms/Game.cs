@@ -33,6 +33,7 @@ public sealed class Game
     private RevealView? _reveal;
     private GameResultView? _result;
     private int? _selection;
+    private DateTimeOffset? _heardAt;   // Ton beim Spieler am Zug; erst dann läuft die Zugfrist
 
     private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt);
 
@@ -67,8 +68,11 @@ public sealed class Game
     /// <summary>Spieler am Zug, <c>null</c> ohne Spieler.</summary>
     public string? Turn => _order.Count > 0 ? _order[_turn] : null;
 
-    /// <summary>Wer nach <see cref="Turn"/> drankommt; darf in <see cref="GamePhases.Reveal"/> „Weiter“ tippen.</summary>
+    /// <summary>Wer nach <see cref="Turn"/> drankommt.</summary>
     public string? NextPlayer => _order.Count > 0 ? _order[(_turn + 1) % _order.Count] : null;
+
+    /// <summary>Wessen Karte gerade aufgelöst ist; darf in <see cref="GamePhases.Reveal"/> „Nächster Zug“ tippen.</summary>
+    public string? RevealedFor => _reveal?.PlayerId;
 
     public string Phase => _phase;
 
@@ -77,9 +81,25 @@ public sealed class Game
 
     public int CardsLeft => _stack.Count;
 
-    /// <summary>Ende der Zugfrist (SPEC 17.6: ab Songstart), <c>null</c> ohne Frist oder außerhalb von <see cref="GamePhases.Guess"/>.</summary>
+    /// <summary>
+    /// Ende der Zugfrist (SPEC 17.6: ab Songstart). Sie läuft erst, wenn das Gerät des Spielers am Zug Ton meldet
+    /// (<see cref="Heard"/>); Vorbereiten, verweigerter Autostart und „Hören“ kosten also keine Zeit.
+    /// <c>null</c> ohne Frist, vor dem Ton oder außerhalb von <see cref="GamePhases.Guess"/>.
+    /// </summary>
     public DateTimeOffset? Deadline =>
-        _phase == GamePhases.Guess && _current is { } c && _rules.TurnTime > TimeSpan.Zero ? c.StartsAt + _rules.TurnTime : null;
+        _phase == GamePhases.Guess && _heardAt is { } heard && _rules.TurnTime > TimeSpan.Zero ? heard + _rules.TurnTime : null;
+
+    /// <summary>
+    /// Das Gerät des Spielers am Zug hört Ziehung <paramref name="seq"/>: Ab jetzt läuft die Zugfrist. Nur die erste
+    /// Meldung zählt (neu laden startet die Frist nicht neu). <c>true</c>, wenn sich etwas geändert hat.
+    /// </summary>
+    public bool Heard(string playerId, int seq)
+    {
+        if (_phase != GamePhases.Guess || _current is not { } c || c.Seq != seq || playerId != Turn || _heardAt is not null)
+            return false;
+        _heardAt = _time.GetUtcNow();
+        return true;
+    }
 
     /// <summary>
     /// Der Spieler am Zug legt die verdeckte Karte in Lücke <paramref name="gap"/> seiner Zeitleiste (0 = vor der
@@ -255,6 +275,7 @@ public sealed class Game
         var card = Take();
         _seq++;
         _current = card is null ? null : new Drawn(card, player, _seq, _time.GetUtcNow() + _rules.PlayLead);
+        _heardAt = null;
         _reveal = null;
         _selection = null;
         if (card is null)

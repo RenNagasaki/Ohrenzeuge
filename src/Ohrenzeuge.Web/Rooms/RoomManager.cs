@@ -36,6 +36,7 @@ public interface IRoomManager
 
     /// <summary>Nur der Spieler am Zug, vor dem Legen: gewählte Lücke für alle sichtbar machen (<c>null</c> = keine).</summary>
     RoomResult Select(string connectionId, int? gap);
+    RoomResult Heard(string connectionId, int seq);
 
     /// <summary>Nach dem Auflösen: Der nächste Spieler oder der Spielleiter startet den nächsten Zug.</summary>
     RoomResult Next(string connectionId);
@@ -255,12 +256,27 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     public RoomResult Select(string connectionId, int? gap) =>
         GameAction(connectionId, null, (_, player, game) => game.Select(player.Id, gap));
 
+    /// <summary>
+    /// Ton beim Spieler am Zug (startet die Zugfrist). Ohne Änderung (andere Ziehung, schon gemeldet) bleibt
+    /// <see cref="RoomResult.Room"/> leer, damit der Hub nichts verschickt.
+    /// </summary>
+    public RoomResult Heard(string connectionId, int seq)
+    {
+        var changed = false;
+        var result = GameAction(connectionId, null, (_, player, game) =>
+        {
+            changed = game.Heard(player.Id, seq);
+            return null;
+        });
+        return result.Ok && !changed ? result with { Room = null } : result;
+    }
+
     public RoomResult Next(string connectionId) =>
         GameAction(connectionId, null, (room, player, game) =>
         {
             if (game.Phase != GamePhases.Reveal)
                 return RoomErrors.WrongPhase;
-            if (room.Host != player && game.NextPlayer != player.Id)
+            if (room.Host != player && game.RevealedFor != player.Id)
                 return RoomErrors.NotYourTurn;
             game.NextTurn();   // leerer Stapel beendet das Spiel
             return null;

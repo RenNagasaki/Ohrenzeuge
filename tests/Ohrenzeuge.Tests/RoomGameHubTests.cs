@@ -75,7 +75,7 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         var room = await Do(anna, "StartGame");
         Assert.Equal(annaId, room.Game!.Turn);
         Assert.Equal([20], room.Game.Timelines[0].Cards.Select(c => c.Number));
-        Assert.Equal(room.Game.Draw!.StartsAt + 60_000, room.Game.Deadline);
+        Assert.Null(room.Game.Deadline);   // Frist erst ab Ton bei Anna
         Assert.Equal(RoomErrors.NotYourTurn, (await ben.Invoke("PlaceCard", 0)).ErrorCode);
 
         // Anna überlegt laut: Ben sieht die gewählte Lücke, bevor sie legt.
@@ -90,15 +90,19 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         Assert.Equal((18, RoomGameFactory.YearOf(18), RoomGameFactory.TitleOf(18), RoomGameFactory.ArtistOf(18), RevealOutcomes.Correct),
             (reveal.Card, reveal.Year, reveal.Title, reveal.Artist, reveal.Outcome));
 
-        // Zug 2, Ben falsch: Die Karte ist weg.
-        room = await Do(ben, "NextTurn");
+        // Zug 2, Ben falsch: Die Karte ist weg. Weiter tippt, wer gelegt hat.
+        Assert.Equal(RoomErrors.NotYourTurn, (await ben.Invoke("NextTurn")).ErrorCode);
+        room = await Do(anna, "NextTurn");
         room = await Do(ben, "PlaceCard", Gap(room, right: false));
         Assert.Equal(RevealOutcomes.Wrong, room.Game!.Reveal!.Outcome);
         Assert.Single(room.Game.Timelines[1].Cards);
 
         // Zug 3, Anna legt nicht: Nach Ablauf der Frist löst der Server selbst auf.
-        room = await Do(anna, "NextTurn");
+        room = await Do(ben, "NextTurn");
         seq = room.Game!.Draw!.Seq;
+        Assert.Null(room.Game.Deadline);
+        room = await Do(anna, "SongHeard", seq);   // Annas Gerät hört den Song: die Frist startet
+        Assert.Equal(60_000, room.Game!.Deadline - factory.Time.Now.ToUnixTimeMilliseconds());
         // Der Wert auf der Leitung ist auf Millisekunden gekürzt, die Frist selbst nicht: eine Sekunde drüber.
         factory.Time.Now = DateTimeOffset.FromUnixTimeMilliseconds(room.Game.Deadline!.Value) + TimeSpan.FromSeconds(1);
         var timedOut = (await ben.NextUpdate(r => r.Game?.Reveal?.Seq == seq)).Game!;
@@ -107,7 +111,7 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         Assert.Equal(RoomErrors.WrongPhase, (await anna.Invoke("PlaceCard", 0)).ErrorCode);
 
         // Zug 4, Ben ist dran, die Spielleiterin überspringt ihn.
-        room = await Do(ben, "NextTurn");
+        room = await Do(anna, "NextTurn");
         Assert.Equal(RoomErrors.NotHost, (await ben.Invoke("SkipTurn")).ErrorCode);
         room = await Do(anna, "SkipTurn");
         Assert.Equal(annaId, room.Game!.Turn);
@@ -124,7 +128,7 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
             room = await Do(annaTurn ? anna : ben, "PlaceCard", Gap(room, right));
             if (room.Game!.Phase == GamePhases.Over)
                 break;
-            room = await Do(annaTurn ? ben : anna, "NextTurn");
+            room = await Do(annaTurn ? anna : ben, "NextTurn");
         }
 
         var end = room.Game;

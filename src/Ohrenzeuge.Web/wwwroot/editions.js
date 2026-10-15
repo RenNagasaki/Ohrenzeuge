@@ -162,7 +162,17 @@
     return `api/editions/${encodeURIComponent(slug)}/cards.pdf${qs ? "?" + qs : ""}`;
   }
 
-  const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast, printSelection, printUrl };
+  // Jahre beim Auflösen: groß das Spieljahr (playYear, bei Editionen mit "yearFrom": "work" das Werkjahr), klein über
+  // dem Werk das andere Jahr, nur wenn es abweicht. Gleiche Regel wie CardPdfRenderer.WorkKickerYear.
+  function revealYears(song) {
+    const year = song.playYear != null ? song.playYear : song.year;
+    let kicker = null;
+    if (song.year != null && song.year !== year) kicker = `Song ${song.year}`;
+    else if (song.workYear != null && song.workYear !== year) kicker = String(song.workYear);
+    return { year, kicker };
+  }
+
+  const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast, printSelection, printUrl, revealYears };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzEditions = api;
 })(this);

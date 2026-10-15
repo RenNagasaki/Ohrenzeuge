@@ -3,7 +3,10 @@ using Ohrenzeuge.Web.Overrides;
 
 namespace Ohrenzeuge.Web.Rooms;
 
-/// <summary>Eine Karte im Stapel eines Raums. Titel, Interpret und Jahr bleiben auf dem Server, bis aufgelöst wird.</summary>
+/// <summary>
+/// Eine Karte im Stapel eines Raums. Titel, Interpret und Jahr bleiben auf dem Server, bis aufgelöst wird.
+/// <c>Year</c> ist das Spieljahr (<see cref="Card.PlayYear"/>).
+/// </summary>
 public sealed record DeckCard(string Edition, int Number, string AppleId, int Year, string Title, string Artist);
 
 public static class GameDeck
@@ -22,7 +25,7 @@ public static class GameDeck
             foreach (var card in edition.Cards)
             {
                 if (EffectiveAppleId.For(card, stored.GetValueOrDefault(card.Number)).AppleId is { } id && seen.Add(id))
-                    deck.Add(new DeckCard(edition.Slug, card.Number, id, card.Year, card.Title, card.Artist));
+                    deck.Add(new DeckCard(edition.Slug, card.Number, id, card.PlayYear, card.Title, card.Artist));
             }
         }
         return deck;

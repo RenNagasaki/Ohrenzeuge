@@ -249,6 +249,24 @@
     return Math.max(0, Math.ceil((deadline - offset - now) / 1000));
   }
 
+  // Zeile zur Zugfrist: Restzeit, oder vor dem Ton beim Spieler am Zug ein Hinweis (die Frist startet erst dann).
+  function deadlineState(room, me, offset, now) {
+    const game = room.game;
+    if (!game || game.phase !== "guess" || !game.draw || !room.settings || !(room.settings.turnSeconds > 0)) return null;
+    const mine = game.turn === me;
+    if (!Number.isFinite(game.deadline)) {
+      return { seconds: null, text: mine ? "Die Zugfrist startet, sobald der Song läuft." : `Die Zugfrist startet, sobald der Song bei ${playerName(room, game.turn)} läuft.` };
+    }
+    const seconds = remainingSeconds(game.deadline, offset, now);
+    return { seconds, text: remainingText(seconds, mine) };
+  }
+
+  // Ton beim Spieler am Zug melden (SongHeard)? Nur für die laufende Ziehung, solange die Frist noch nicht läuft.
+  function shouldReportHeard(room, me, seq) {
+    const game = room && room.game;
+    return !!(game && game.phase === "guess" && game.turn === me && game.draw && game.draw.seq === seq && !Number.isFinite(game.deadline));
+  }
+
   function remainingText(seconds, mine) {
     if (seconds == null) return "";
     if (seconds <= 0) return "Die Zeit ist um.";
@@ -270,13 +288,14 @@
     }
   }
 
-  // Knopf „Nächster Zug“ nach dem Auflösen: für den nächsten Spieler und den Spielleiter, sonst ein Hinweis.
+  // Knopf „Nächster Zug“ nach dem Auflösen: für den, der gerade gelegt hat, und den Spielleiter, sonst ein Hinweis.
   function nextState(room, me) {
     const game = room.game;
-    if (!game || game.phase !== "reveal") return { show: false, hint: "" };
-    const next = nextPlayer(game);
-    if (next === me || room.hostId === me) return { show: true, hint: "" };
-    return { show: false, hint: `Weiter geht es, wenn ${playerName(room, next)} oder der Spielleiter „Nächster Zug“ tippt.` };
+    if (!game || game.phase !== "reveal" || !game.reveal) return { show: false, hint: "" };
+    const player = game.reveal.playerId;
+    if (player === me || room.hostId === me) return { show: true, hint: "" };
+    const who = player === room.hostId ? playerName(room, player) : `${playerName(room, player)} oder der Spielleiter`;
+    return { show: false, hint: `Weiter geht es, wenn ${who} „Nächster Zug“ tippt.` };
   }
 
   const names = (room, ids) => {
@@ -334,7 +353,7 @@
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, goneText, validSeat, clockOffset, playPlan, turnText, startState, seatingOrder, cardText,
-    usePreview, playbackNote, nextPlayer, gapLabel, timelineSlots, canPlace, remainingSeconds, remainingText, revealText,
+    usePreview, playbackNote, nextPlayer, gapLabel, timelineSlots, canPlace, remainingSeconds, remainingText, deadlineState, shouldReportHeard, revealText,
     nextState, resultText,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

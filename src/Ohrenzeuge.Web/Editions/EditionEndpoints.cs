@@ -7,8 +7,9 @@ namespace Ohrenzeuge.Web.Editions;
 public sealed record EditionSummaryDto(
     string Slug, string Code, string Name, string? Description, string Color, int CardCount, int PlayableCount);
 
+/// <summary><c>Year</c>: Erscheinungsjahr des Songs (für die Apple-Suche); <c>PlayYear</c>: das Jahr, das im Spiel zählt.</summary>
 public sealed record CardDto(
-    int Card, string Title, string Artist, int Year, string? Work, string? Type, int? WorkYear, bool Cast,
+    int Card, string Title, string Artist, int Year, int PlayYear, string? Work, string? Type, int? WorkYear, bool Cast,
     string? AppleId, string? AppleIdSource, string? WorkImage);
 
 public static class EditionEndpoints
@@ -31,7 +32,7 @@ public static class EditionEndpoints
             return Results.Ok(edition.Cards.Select(c =>
             {
                 var apple = EffectiveAppleId.For(c, stored.GetValueOrDefault(c.Number));
-                return new CardDto(c.Number, c.Title, c.Artist, c.Year, c.Work, c.Type, c.WorkYear, c.Cast,
+                return new CardDto(c.Number, c.Title, c.Artist, c.Year, c.PlayYear, c.Work, c.Type, c.WorkYear, c.Cast,
                     apple.AppleId, apple.Source, c.Work is null ? null : images.GetUrl(WorkRef.KeyFor(c)));
             }));
         });

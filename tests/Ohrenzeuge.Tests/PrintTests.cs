@@ -68,6 +68,22 @@ public class CardSheetLayoutTests
     }
 }
 
+public class WorkKickerYearTests
+{
+    [Theory]
+    [InlineData(1939, 1994, false, "1994")]        // Songjahr groß, Werkjahr klein
+    [InlineData(1994, 1994, false, null)]          // gleich: nicht doppelt
+    [InlineData(1939, 1994, true, "Song 1939")]    // Werkjahr groß, Songjahr klein
+    [InlineData(1994, 1994, true, null)]
+    [InlineData(1994, null, false, null)]
+    public void ShowsTheOtherYearOnlyWhenItDiffers(int year, int? workYear, bool fromWork, string? expected)
+    {
+        var card = new Ohrenzeuge.Web.Editions.Card(1, "T", "A", year, "W", "Film", workYear, false, null, YearFromWork: fromWork);
+
+        Assert.Equal(expected, CardPdfRenderer.WorkKickerYear(card));
+    }
+}
+
 public class PrintColorsTests
 {
     [Fact]

@@ -112,6 +112,19 @@ public static partial class EditionLoader
         else if (!ColorPattern().IsMatch(raw.Color))
             errors.Add($"color \"{raw.Color}\" ist keine gültige Farbe (erwartet #RRGGBB).");
 
+        var yearFromWork = false;
+        switch (raw.YearFrom?.Trim())
+        {
+            case null or "" or "song":
+                break;
+            case "work":
+                yearFromWork = true;
+                break;
+            default:
+                errors.Add($"yearFrom \"{raw.YearFrom}\" ist ungültig (erwartet \"song\" oder \"work\").");
+                break;
+        }
+
         var cards = new List<Card>();
         if (raw.Cards is null || raw.Cards.Count == 0)
         {
@@ -123,7 +136,7 @@ public static partial class EditionLoader
             var cardErrors = new List<string>();
             for (var i = 0; i < raw.Cards.Count; i++)
             {
-                var card = ParseCard(raw.Cards[i], i, seen, cardErrors);
+                var card = ParseCard(raw.Cards[i], i, seen, cardErrors, yearFromWork);
                 if (card is not null) cards.Add(card);
             }
 
@@ -140,7 +153,7 @@ public static partial class EditionLoader
         return (edition, errors);
     }
 
-    private static Card? ParseCard(RawCard? raw, int index, HashSet<int> seen, List<string> errors)
+    private static Card? ParseCard(RawCard? raw, int index, HashSet<int> seen, List<string> errors, bool yearFromWork)
     {
         var where = raw?.Card is { } n ? $"Karte {n}" : $"Eintrag {index + 1} in \"cards\"";
         if (raw is null)
@@ -154,6 +167,7 @@ public static partial class EditionLoader
         if (string.IsNullOrWhiteSpace(raw.Title)) missing.Add("title");
         if (string.IsNullOrWhiteSpace(raw.Artist)) missing.Add("artist");
         if (raw.Year is null) missing.Add("year");
+        if (yearFromWork && raw.WorkYear is null) missing.Add("workYear, weil yearFrom = work");
         if (missing.Count > 0)
         {
             errors.Add($"{where}: Pflichtfeld fehlt ({string.Join(", ", missing)}).");
@@ -183,7 +197,7 @@ public static partial class EditionLoader
         return new Card(
             number, raw.Title!.Trim(), raw.Artist!.Trim(), raw.Year!.Value,
             NullIfBlank(raw.Work), NullIfBlank(raw.Type), raw.WorkYear, raw.Cast ?? false, NullIfBlank(raw.AppleId),
-            workImage);
+            workImage, yearFromWork);
     }
 
     // Nur https: Die App läuft hinter einem Reverse Proxy per HTTPS, http-Bilder blockiert der Browser als Mixed Content.
@@ -200,6 +214,7 @@ public static partial class EditionLoader
         public string? Name { get; set; }
         public string? Description { get; set; }
         public string? Color { get; set; }
+        public string? YearFrom { get; set; }
         public List<RawCard?>? Cards { get; set; }
     }
 

@@ -303,7 +303,17 @@ public class GameTests
     {
         var game = Start(["A", "B"], turnSeconds: 60);
         var draw = game.View().Draw!;
-        var deadline = draw.StartsAt + 60_000;
+        _time.Now += TimeSpan.FromMinutes(5);   // ohne Ton keine Frist
+        Assert.Null(game.View().Deadline);
+        Assert.False(game.Tick());
+
+        Assert.False(game.Heard("B", draw.Seq));       // nur der Spieler am Zug
+        Assert.False(game.Heard("A", draw.Seq + 1));   // nur die laufende Ziehung
+        Assert.True(game.Heard("A", draw.Seq));
+        var deadline = (_time.Now + TimeSpan.FromSeconds(60)).ToUnixTimeMilliseconds();
+        Assert.Equal(deadline, game.View().Deadline);
+        _time.Now += TimeSpan.FromSeconds(30);
+        Assert.False(game.Heard("A", draw.Seq));       // neu laden startet die Frist nicht neu
         Assert.Equal(deadline, game.View().Deadline);
 
         _time.Now = DateTimeOffset.FromUnixTimeMilliseconds(deadline - 1);
@@ -334,9 +344,12 @@ public class GameTests
     public void Deadline_NewDrawStartsNewDeadline()
     {
         var game = Start(["A", "B"], turnSeconds: 90);
+        game.Heard("A", game.View().Draw!.Seq);
         _time.Now += TimeSpan.FromSeconds(80);
         game.Discard();
-        Assert.Equal((_time.Now + Lead + TimeSpan.FromSeconds(90)).ToUnixTimeMilliseconds(), game.View().Deadline);
+        Assert.Null(game.View().Deadline);   // neue Karte: Frist wartet wieder auf den Ton
+        Assert.True(game.Heard("A", game.View().Draw!.Seq));
+        Assert.Equal((_time.Now + TimeSpan.FromSeconds(90)).ToUnixTimeMilliseconds(), game.View().Deadline);
     }
 
     [Fact]
@@ -445,5 +458,16 @@ public class GameTests
         Assert.Equal([("eins", 1, "100"), ("eins", 2, "300"), ("eins", 3, "400"), ("zwei", 2, "200")],
             deck.Select(c => (c.Edition, c.Number, c.AppleId)));
         Assert.Equal(("T3", "A3", 1993), (deck[2].Title, deck[2].Artist, deck[2].Year));
+    }
+
+    [Fact]
+    public void Deck_UsesPlayYear()
+    {
+        var film = new Card(1, "T", "A", 1939, "Film", "Film", 1994, false, "100", YearFromWork: true);
+        var edition = new Edition("film", "FI", "Film", null, "#123456", [film]);
+
+        var deck = GameDeck.Build([edition], new FixedOverrides(new()));
+
+        Assert.Equal(1994, Assert.Single(deck).Year);
     }
 }

@@ -5,8 +5,42 @@ namespace Ohrenzeuge.Tests;
 public class EditionLoaderTests
 {
     private static string EditionJson(
-        string slug = "demo", string code = "DE", string color = "#E8B04A", string cards = """[{ "card": 1, "title": "T", "artist": "A", "year": 2000 }]""") =>
-        $$"""{ "slug": "{{slug}}", "code": "{{code}}", "name": "Demo", "color": "{{color}}", "cards": {{cards}} }""";
+        string slug = "demo", string code = "DE", string color = "#E8B04A", string cards = """[{ "card": 1, "title": "T", "artist": "A", "year": 2000 }]""",
+        string extra = "") =>
+        $$"""{ "slug": "{{slug}}", "code": "{{code}}", "name": "Demo", "color": "{{color}}", {{extra}} "cards": {{cards}} }""";
+
+    private const string WorkCards = """[{ "card": 1, "title": "T", "artist": "A", "year": 1939, "work": "W", "workYear": 1994 }]""";
+
+    [Theory]
+    [InlineData("", 1939)]
+    [InlineData("\"yearFrom\": \"song\",", 1939)]
+    [InlineData("\"yearFrom\": \"work\",", 1994)]
+    public void YearFrom_ChoosesPlayYear(string extra, int playYear)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(cards: WorkCards, extra: extra));
+
+        Assert.Empty(errors);
+        var card = edition!.FindCard(1)!;
+        Assert.Equal((1939, 1994, playYear), (card.Year, card.WorkYear, card.PlayYear));
+    }
+
+    [Fact]
+    public void YearFromWork_NeedsWorkYearOnEveryCard()
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(extra: "\"yearFrom\": \"work\","));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.Contains("Karte 1") && e.Contains("workYear"));
+    }
+
+    [Fact]
+    public void InvalidYearFrom_IsReported()
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(extra: "\"yearFrom\": \"film\","));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.Contains("yearFrom") && e.Contains("film"));
+    }
 
     [Fact]
     public void KinoSerie_LoadsWithoutErrors()
@@ -23,8 +57,9 @@ public class EditionLoaderTests
         var card2 = edition.FindCard(2);
         Assert.NotNull(card2);
         Assert.Equal("If I Didn't Care", card2.Title);
-        Assert.Equal(1939, card2.Year);       // Spieljahr, nicht Werkjahr
+        Assert.Equal(1939, card2.Year);       // Songjahr
         Assert.Equal(1994, card2.WorkYear);
+        Assert.Equal(1994, card2.PlayYear);   // "yearFrom": "work": gespielt wird mit dem Film
         Assert.Equal("Die Verurteilten", card2.Work);
     }
 

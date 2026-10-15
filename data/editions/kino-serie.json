@@ -4,6 +4,7 @@
  "name": "Kino & Serie",
  "description": "Soundtracks, Titelmelodien und Cartoon-Intros aus Filmen und Serien von 1960 bis heute.",
  "color": "#E8B04A",
+ "yearFrom": "work",
  "cards": [
   {
    "card": 1,

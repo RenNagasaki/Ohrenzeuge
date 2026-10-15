@@ -41,6 +41,7 @@ Die Feldnamen sind unabhängig von Groß- und Kleinschreibung. Kommentare (`//`,
 | `name` | ja | frei | Editionsliste, Ticket in der App, Vorderseite der Karte |
 | `description` | nein | frei | Editionsliste |
 | `color` | ja | `#RRGGBB` oder `#RGB` | Akzentfarbe (siehe Abschnitt 5) |
+| `yearFrom` | nein | `song` (Standard) oder `work` | welches Jahr im Spiel zählt: das Songjahr (`year`) oder das Werkjahr (`workYear`, dann bei jeder Karte Pflicht). „Kino & Serie“ spielt mit dem Start des Films bzw. der Serie. Gilt für Kartenrückseite, Auflösung und Zeitleiste im Online-Spiel. |
 | `cards` | ja | mindestens eine Karte | |
 
 ## 3. Felder der Karte
@@ -50,10 +51,10 @@ Die Feldnamen sind unabhängig von Groß- und Kleinschreibung. Kommentare (`//`,
 | `card` | ja | ganze Zahl größer 0, **innerhalb der Edition eindeutig** | Kartennummer, angezeigt vierstellig (`0042`). Lücken sind erlaubt. Andere Editionen dürfen dieselben Nummern haben. |
 | `title` | ja | | Songtitel, Grundlage der Apple-Music-Suche |
 | `artist` | ja | mehrere Interpreten mit `,`, `&`, `feat.`, `ft.`, `and` oder `vs.` trennen | Interpret; für die Suche zählt der erste |
-| `year` | ja | ganze Zahl | **das Jahr, das im Spiel zählt** (Erscheinungsjahr des Songs). Apple Music nennt bei Soundtracks und Remastern oft spätere Jahre; die App zeigt immer dieses hier. |
+| `year` | ja | ganze Zahl | Erscheinungsjahr des Songs; **zählt im Spiel**, außer die Edition setzt `"yearFrom": "work"`. Apple Music nennt bei Soundtracks und Remastern oft spätere Jahre; die App zeigt immer dieses hier. Die Apple-Suche nutzt es immer. |
 | `work` | nein | | Film, Serie, Spiel … zum Song. Editionen ohne Werk (Weihnachten, K-Pop) lassen es weg, die App blendet den Werkblock dann aus. |
 | `type` | nein | z. B. `Film`, `Serie`, `Anime`, `Spiel` | steht über dem Werknamen; hilft der Titelbild-Suche (Abschnitt 4) |
-| `workYear` | nein | ganze Zahl | Erscheinungsjahr des Werks, kann vom Songjahr abweichen |
+| `workYear` | nein (Pflicht bei `"yearFrom": "work"`) | ganze Zahl | Erscheinungsjahr des Werks (Kinostart, Serienstart), kann vom Songjahr abweichen. Weicht es ab, steht das jeweils andere Jahr klein über dem Werk („Film · 1994“ bzw. „Film · Song 1939“). |
 | `cast` | nein | `true`/`false`, Standard `false` | `true`, wenn der Interpret ein Ensemble oder eine Synchronfassung ist („Deutscher Film-Cast“). Die Suche nutzt dann Titel + Werk statt Titel + Interpret und vergleicht den Werktitel mit dem Albumnamen. |
 | `appleId` | nein | Apple-Music-Song-ID als Text | fester Treffer, die App sucht dann nicht selbst |
 | `workImage` | nein | nur `https://…` | eigenes Titelbild für das Werk (Abschnitt 4) |

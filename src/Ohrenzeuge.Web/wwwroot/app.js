@@ -1067,6 +1067,16 @@ function onPlaybackTime() {
     state.playRequestedAt = 0;
   }
   if (state.current) setStatus(playingText());
+  reportHeard();
+}
+
+// Im Raum: Ton beim Spieler am Zug startet die Zugfrist auf dem Server (SongHeard). Fehler sind egal, der nächste
+// Ton (neu laden, „Hören“) meldet erneut.
+function reportHeard() {
+  if (!state.current || !state.current.online || !inGame()) return;
+  const seq = online.drawSeq;
+  if (!Rooms.shouldReportHeard(online.room, online.seat.playerId, seq)) return;
+  invokeRoom("SongHeard", seq).catch(() => {});
 }
 
 // Sperrbildschirm und Kontrollzentrum: statt des Songtitels nur die Kartennummer zeigen.
@@ -1135,10 +1145,11 @@ async function reveal() {
 // Albumdaten von Apple, null = ohne. stillCurrent: Gilt die Anzeige nach dem Laden des Covers noch?
 async function showReveal(song, appleId, stillCurrent) {
   clearReveal();
-  el.revYear.textContent = song.year || "";
+  const years = Ed.revealYears(song);
+  el.revYear.textContent = years.year || "";
   if (song.work) {
     el.revWork.textContent = song.work;
-    el.revWorkKicker.textContent = [song.type, song.workYear].filter(Boolean).join(" · ");
+    el.revWorkKicker.textContent = [song.type, years.kicker].filter(Boolean).join(" · ");
     el.revWorkKicker.hidden = !el.revWorkKicker.textContent;
     if (song.workImage) setImage(el.revPoster, { src: song.workImage, alt: `Titelbild von ${song.work}` });
     showPoster(!!song.workImage);
@@ -1734,17 +1745,17 @@ function renderGameReveal(room, me) {
   online.revealSeq = reveal.seq;
   const edition = state.editions.get(reveal.edition);
   const card = (edition && edition.cards.get(reveal.card)) || {};
-  const song = { ...card, year: reveal.year, title: reveal.title, artist: reveal.artist };
+  const song = { ...card, playYear: reveal.year, title: reveal.title, artist: reveal.artist };   // reveal.year = Spieljahr
   showReveal(song, reveal.appleId, () => online.revealSeq === reveal.seq);
 }
 
 // Restzeit der Zugfrist, halbsekündlich nachgeführt (Geräteuhr über serverTime abgeglichen).
 function updateDeadline() {
   clearTimeout(online.deadlineTimer);
-  const game = inGame() ? online.room.game : null;
-  const seconds = game && game.phase === "guess" ? Rooms.remainingSeconds(game.deadline, online.offset, Date.now()) : null;
-  el.gameDeadline.hidden = seconds == null;
-  el.gameDeadline.textContent = Rooms.remainingText(seconds, !!game && game.turn === online.seat.playerId);
+  const line = inGame() ? Rooms.deadlineState(online.room, online.seat.playerId, online.offset, Date.now()) : null;
+  const seconds = line ? line.seconds : null;
+  el.gameDeadline.hidden = !line;
+  el.gameDeadline.textContent = line ? line.text : "";
   el.gameDeadline.classList.toggle("is-short", seconds != null && seconds <= 10);
   if (seconds) online.deadlineTimer = setTimeout(updateDeadline, 500);
 }

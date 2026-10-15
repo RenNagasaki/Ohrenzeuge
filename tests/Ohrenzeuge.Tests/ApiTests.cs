@@ -95,6 +95,8 @@ public class ApiTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFacto
         Assert.Equal("End Title", first.GetProperty("title").GetString());
         Assert.Equal("Thomas Newman", first.GetProperty("artist").GetString());
         Assert.Equal(1994, first.GetProperty("year").GetInt32());
+        Assert.Equal(1939, json[1].GetProperty("year").GetInt32());       // Songjahr, für die Apple-Suche
+        Assert.Equal(1994, json[1].GetProperty("playYear").GetInt32());   // Werkjahr, weil "yearFrom": "work"
         Assert.Equal("Die Verurteilten", first.GetProperty("work").GetString());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("appleId").ValueKind);
         Assert.Matches(@"^work-images/film-die-verurteilten-1994\.jpg\?v=\d+$", first.GetProperty("workImage").GetString());

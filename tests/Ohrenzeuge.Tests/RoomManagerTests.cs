@@ -455,7 +455,7 @@ public class RoomManagerTests
         Assert.Equal(room.Players.Select(p => p.Id).Order(), game.Order.Order());
         Assert.Equal(2, game.Timelines.Count);
         Assert.Equal(GamePhases.Guess, game.Phase);
-        Assert.Equal(game.Draw!.StartsAt + 90_000, game.Deadline);   // Standard-Zugfrist 90 s
+        Assert.Null(game.Deadline);   // Frist erst ab Ton beim Spieler am Zug
         Assert.Equal(game.Turn, game.Draw!.PlayerId);
         Assert.Equal((_time.Now + new RoomOptions().PlayLead).ToUnixTimeMilliseconds(), game.Draw.StartsAt);
 
@@ -566,7 +566,7 @@ public class RoomManagerTests
     // ScriptedRandom ohne Vorgaben: Reihenfolge Anna, Ben; Anna hat Karte 10 (1970), Ben 9 (1969), Anna zieht 8 (1968).
 
     [Fact]
-    public void Place_OnlyPlayerAtTurn_ThenNextByNextPlayerOrHost()
+    public void Place_OnlyPlayerAtTurn_ThenNextByPlacingPlayerOrHost()
     {
         var (_, guest) = RoomWithTwo(_rooms);
         Assert.Equal(RoomErrors.NotPlaying, _rooms.Place("host", 0).ErrorCode);
@@ -581,18 +581,18 @@ public class RoomManagerTests
         Assert.Equal((8, 1968, "Titel 8", RevealOutcomes.Correct), (placed.Reveal!.Card, placed.Reveal.Year, placed.Reveal.Title, placed.Reveal.Outcome));
         Assert.Equal([8, 10], placed.Timelines[0].Cards.Select(c => c.Number));
 
-        // Ben ist als Nächster dran und darf „Weiter“ tippen.
-        var next = _rooms.Next("guest");
+        // Ben ist als Nächster dran, aber „Nächster Zug“ tippt, wer gelegt hat (oder die Spielleitung).
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.Next("guest").ErrorCode);
+        var next = _rooms.Next("host");
         Assert.True(next.Ok, next.Error);
         var game = next.Room!.Game!;
         Assert.Equal(guest.PlayerId, game.Turn);
         Assert.Equal(GamePhases.Guess, game.Phase);
         Assert.Equal(RoomErrors.NotYourTurn, _rooms.Place("host", 0).ErrorCode);
 
-        // Nach Bens Zug wäre Anna dran; sie ist zugleich Spielleiterin. Ben darf nicht weiter.
+        // Nach Bens Zug darf Ben selbst weiter.
         Assert.True(_rooms.Place("guest", 1).Ok);
-        Assert.Equal(RoomErrors.NotYourTurn, _rooms.Next("guest").ErrorCode);
-        Assert.True(_rooms.Next("host").Ok);
+        Assert.True(_rooms.Next("guest").Ok);
     }
 
     [Fact]
@@ -608,13 +608,15 @@ public class RoomManagerTests
     }
 
     [Fact]
-    public void Next_HostMayContinueForAbsentNextPlayer()
+    public void Next_OthersMayNotContinue_HostMay()
     {
         var rooms = new RoomManager(_time, Options.Create(new RoomOptions()), new ScriptedRandom());
         var (code, _) = RoomWithTwo(rooms);
         Assert.True(rooms.Join("cleo", code, "Cleo").Ok);
         Assert.True(rooms.Start("host", Deck).Ok);
         Assert.True(rooms.Place("host", 0).Ok);   // Anna am Zug, danach Ben
+        Assert.True(rooms.Next("host").Ok);
+        Assert.True(rooms.Place("guest", 0).Ok);   // Ben hat gelegt
 
         Assert.Equal(RoomErrors.NotYourTurn, rooms.Next("cleo").ErrorCode);
         Assert.True(rooms.Next("host").Ok);
@@ -675,7 +677,7 @@ public class RoomManagerTests
             room = _rooms.Place(anna ? "host" : "guest", anna ? 0 : 1).Room!;
             if (room.Game!.Phase == GamePhases.Over)
                 break;
-            Assert.True(_rooms.Next(anna ? "guest" : "host").Ok);
+            Assert.True(_rooms.Next(anna ? "host" : "guest").Ok);
         }
 
         var game = room.Game!;
@@ -690,8 +692,15 @@ public class RoomManagerTests
     {
         RoomWithTwo(_rooms);
         var draw = _rooms.Start("host", Deck).Room!.Game!.Draw!;
+        _time.Now = DateTimeOffset.FromUnixTimeMilliseconds(draw.StartsAt) + TimeSpan.FromSeconds(30);
+        Assert.Empty(_rooms.Sweep().Changed);   // noch kein Ton, keine Frist
 
-        _time.Now = DateTimeOffset.FromUnixTimeMilliseconds(draw.StartsAt) + TimeSpan.FromSeconds(89);
+        Assert.Null(_rooms.Heard("guest", draw.Seq).Room);   // nicht am Zug: nichts zu verschicken
+        var heard = _rooms.Heard("host", draw.Seq);
+        Assert.Equal(90_000, heard.Room!.Game!.Deadline - _time.Now.ToUnixTimeMilliseconds());   // Standard 90 s
+        Assert.True(_rooms.Heard("host", draw.Seq) is { Ok: true, Room: null });   // zweite Meldung ändert nichts
+
+        _time.Now += TimeSpan.FromSeconds(89);
         Assert.Empty(_rooms.Sweep().Changed);
 
         _time.Now += TimeSpan.FromSeconds(1);
