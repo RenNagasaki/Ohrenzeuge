@@ -1,8 +1,9 @@
 // Service Worker: App-Dateien network-first mit Cache-Fallback, jsQR und Schriften cache-first.
-// Anfragen an /api/* und an Apple-Domains werden nie gecacht. VERSION bei jeder Änderung hochzählen.
-const VERSION = "ohrenzeuge-v25";
+// Anfragen an /api/* und an Apple-Domains werden nie gecacht. Die Nummer steht in version.js (dort hochzählen).
+importScripts("version.js");
+const VERSION = `ohrenzeuge-v${self.OZ_VERSION}`;
 const SHELL = [
-  "./", "./index.html", "./style.css", "./editions.js", "./keys.js", "./matching.js", "./prepare.js", "./rooms.js", "./app.js",
+  "./", "./index.html", "./style.css", "./version.js", "./editions.js", "./keys.js", "./matching.js", "./prepare.js", "./rooms.js", "./app.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"
 ];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];

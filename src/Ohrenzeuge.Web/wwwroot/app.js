@@ -32,7 +32,7 @@ const errText = (err) => {
 };
 
 const el = {
-  connect: $("#connectBtn"), notice: $("#notice"),
+  connect: $("#connectBtn"), notice: $("#notice"), appVersion: $("#appVersion"),
   cardEdition: $("#cardEdition"), cardNo: $("#cardNo"), cardStatus: $("#cardStatus"),
   play: $("#playBtn"), restart: $("#restartBtn"), reveal: $("#revealBtn"),
   revealBox: $("#reveal"), revYear: $("#revYear"), revArt: $("#revArt"), revBody: $("#revBody"),
@@ -232,6 +232,8 @@ window.addEventListener("error", (e) => {
 init();
 
 async function init() {
+  // Version im Spielnamen (version.js): zeigt auf jedem Gerät, welcher Stand geladen ist.
+  el.appVersion.textContent = `v.${window.OZ_VERSION}`;
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }

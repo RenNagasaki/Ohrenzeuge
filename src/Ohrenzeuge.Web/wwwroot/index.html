@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@9.0.6/dist/browser/signalr.min.js" defer></script>
+  <script src="version.js" defer></script>
   <script src="editions.js" defer></script>
   <script src="keys.js" defer></script>
   <script src="matching.js" defer></script>
@@ -29,7 +30,7 @@
 </head>
 <body data-state="idle">
   <header class="bar">
-    <span class="brand">Ohrenzeuge</span>
+    <span class="brand">Ohrenzeuge <span class="brand-version" id="appVersion"></span></span>
     <div class="bar-actions">
       <button id="keysBtn" class="chip chip-keys" type="button" aria-keyshortcuts="?">Tastenkürzel</button>
       <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>

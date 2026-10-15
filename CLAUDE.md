@@ -57,7 +57,7 @@
 - PDF ansehen ohne installierte Werkzeuge: `pip install --target <scratchpad>/pylib pymupdf zxing-cpp numpy`, Seiten per PyMuPDF als PNG rendern, QR-Codes mit zxing-cpp dekodieren.
 - `README.md`: Einstieg für Menschen (lokal starten mit user-secrets bzw. lokaler Secrets-Datei, iPhone-Test per mkcert mit `Kestrel__Endpoints__*`, Tests, Kurzfassung Betrieb → `docs/BETRIEB.md`). Betriebsdetails nur in BETRIEB.md, nicht doppelt.
 - iPhone-Test im WLAN: HTTPS per mkcert (SPEC 9, Anleitung in README); zusätzliche Origin in PowerShell per `$env:App__AllowedOrigins = "http://localhost:5080;https://<lan-ip>:<port>"` vor `dotnet run` (Umgebungsvariable schlägt die lokale Datei). Nicht `dotnet run … -- "--App:…"` in PowerShell: kommt als `----App:…` an und wird ignoriert (in Bash geht es).
-- Service-Worker-Cache-Version (`VERSION` in `sw.js`) bei jeder Frontend-Änderung hochzählen.
+- Versionsnummer `OZ_VERSION` in `wwwroot/version.js` bei jeder Frontend-Änderung hochzählen (User-Wunsch 2026-10-15): eine Quelle für die Anzeige im Kopf („Ohrenzeuge v.26“, `#appVersion`) und den Cache-Namen des Service Workers (`sw.js` lädt sie per `importScripts`).
 
 ## Stolperfallen (lokal)
 
