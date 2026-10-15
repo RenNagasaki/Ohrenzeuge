@@ -38,6 +38,27 @@ public interface IRoomManager
     RoomResult Select(string connectionId, int? gap);
     RoomResult Heard(string connectionId, int seq);
 
+    /// <summary>Nach dem Legen, nur die anderen Spieler: Lücke anzweifeln (1 Chip).</summary>
+    RoomResult Challenge(string connectionId, int gap);
+
+    /// <summary>Nach dem Legen, nur die anderen Spieler: „Kein Zweifel“.</summary>
+    RoomResult Pass(string connectionId);
+
+    /// <summary>Nur der Spielleiter: Anzweifeln beenden und auflösen.</summary>
+    RoomResult ResolveChallenges(string connectionId);
+
+    /// <summary>Nur der Spieler am Zug, vor dem Legen: Song überspringen (1 Chip).</summary>
+    RoomResult SkipSong(string connectionId);
+
+    /// <summary>Nur der Spieler am Zug, vor dem Legen: Karte kaufen (3 Chips).</summary>
+    RoomResult BuyCard(string connectionId);
+
+    /// <summary>Nur der Spieler am Zug, vor dem Auflösen: „Ich kenne Titel und Interpret“.</summary>
+    RoomResult ClaimBonus(string connectionId);
+
+    /// <summary>Nur der Spielleiter, nach dem Auflösen: Bonus bestätigen oder ablehnen.</summary>
+    RoomResult ConfirmBonus(string connectionId, bool confirmed);
+
     /// <summary>Nach dem Auflösen: Der nächste Spieler oder der Spielleiter startet den nächsten Zug.</summary>
     RoomResult Next(string connectionId);
 
@@ -271,6 +292,27 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         return result.Ok && !changed ? result with { Room = null } : result;
     }
 
+    public RoomResult Challenge(string connectionId, int gap) =>
+        GameAction(connectionId, null, (_, player, game) => game.Challenge(player.Id, gap));
+
+    public RoomResult Pass(string connectionId) =>
+        GameAction(connectionId, null, (_, player, game) => game.Pass(player.Id));
+
+    public RoomResult ResolveChallenges(string connectionId) =>
+        GameAction(connectionId, "Nur der Spielleiter kann das Anzweifeln beenden.", (_, _, game) => game.ResolveChallenges());
+
+    public RoomResult SkipSong(string connectionId) =>
+        GameAction(connectionId, null, (_, player, game) => game.SkipSong(player.Id));
+
+    public RoomResult BuyCard(string connectionId) =>
+        GameAction(connectionId, null, (_, player, game) => game.BuyCard(player.Id));
+
+    public RoomResult ClaimBonus(string connectionId) =>
+        GameAction(connectionId, null, (_, player, game) => game.ClaimBonus(player.Id));
+
+    public RoomResult ConfirmBonus(string connectionId, bool confirmed) =>
+        GameAction(connectionId, "Nur der Spielleiter kann den Bonus bestätigen.", (_, _, game) => game.ConfirmBonus(confirmed));
+
     public RoomResult Next(string connectionId) =>
         GameAction(connectionId, null, (room, player, game) =>
         {
@@ -323,10 +365,18 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     {
         RoomErrors.NotYourTurn when game.Phase == GamePhases.Reveal => "Weiter geht es mit dem nächsten Spieler oder dem Spielleiter.",
         RoomErrors.NotYourTurn => "Du bist nicht am Zug.",
-        RoomErrors.InvalidGap => "Diese Lücke gibt es in deiner Zeitleiste nicht.",
+        RoomErrors.InvalidGap => "Diese Lücke gibt es in der Zeitleiste nicht.",
+        RoomErrors.NoChips => "Dafür hast du nicht genug Chips.",
+        RoomErrors.GapTaken => "Diese Lücke ist schon vergeben. Bitte eine andere wählen.",
+        RoomErrors.AlreadyDecided => "Du hast dich schon entschieden.",
+        RoomErrors.OwnCard => "Deine eigene Karte kannst du nicht anzweifeln.",
+        RoomErrors.RuleOff => "Das ist in diesem Raum ausgeschaltet.",
+        RoomErrors.NoBonus => "Es gibt keinen Bonus zu bestätigen.",
+        RoomErrors.UnknownPlayer => "Du spielst in dieser Runde nicht mit.",
         _ => game.Phase switch
         {
             GamePhases.Guess => "Erst muss die Karte gelegt werden.",
+            GamePhases.Challenge => "Die Karte liegt schon; gerade wird angezweifelt.",
             GamePhases.Reveal => "Die Karte ist schon aufgelöst.",
             _ => "Das Spiel ist vorbei.",
         },
@@ -386,7 +436,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                     hostMoved = true;
                 }
 
-                // Zugfrist abgelaufen (SPEC 17.6): Die Karte ist weg, aufgelöst wird trotzdem.
+                // Zugfrist abgelaufen (SPEC 17.6): Die Karte ist weg, aufgelöst wird trotzdem. Frist zum Anzweifeln
+                // abgelaufen: auflösen.
                 var timedOut = room.Game?.Tick() == true;
                 if (timedOut)
                     room.LastActivity = now;

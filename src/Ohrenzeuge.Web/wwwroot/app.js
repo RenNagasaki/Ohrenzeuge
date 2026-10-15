@@ -71,6 +71,12 @@ const el = {
   gameReveal: $("#gameReveal"), gameRevealText: $("#gameRevealText"), gameRevealSlot: $("#gameRevealSlot"),
   gameNext: $("#gameNext"), gameNextHint: $("#gameNextHint"),
   gameOver: $("#gameOver"), gameResult: $("#gameResult"), gameLobby: $("#gameLobby"), gameThinking: $("#gameThinking"),
+  gameChips: $("#gameChips"), gameChipsText: $("#gameChipsText"), gameSkipSong: $("#gameSkipSong"), gameBuy: $("#gameBuy"),
+  gameBonus: $("#gameBonus"), gameBonusNote: $("#gameBonusNote"), gameBonusConfirm: $("#gameBonusConfirm"),
+  gameBonusYes: $("#gameBonusYes"), gameBonusNo: $("#gameBonusNo"), gameBonusQuestion: $("#gameBonusQuestion"),
+  gameChallenge: $("#gameChallenge"), gameChallengeText: $("#gameChallengeText"), gameChallengeList: $("#gameChallengeList"),
+  gameChallengeBtn: $("#gameChallengeBtn"), gamePass: $("#gamePass"), gameChallengeWait: $("#gameChallengeWait"),
+  gameResolve: $("#gameResolve"), gameChallengeInfo: $("#gameChallengeInfo"),
 };
 
 const state = {
@@ -575,6 +581,17 @@ function bindEvents() {
   el.gameNext.addEventListener("click", () => gameCommand("NextTurn"));
   el.gameLobby.addEventListener("click", () => gameCommand("BackToLobby"));
   el.gamePlaceBtn.addEventListener("click", placeCard);
+  el.gameSkipSong.addEventListener("click", () => gameCommand("SkipSong",
+    "Song überspringen? Das kostet einen Chip, und du bekommst eine neue Karte."));
+  el.gameBuy.addEventListener("click", () => gameCommand("BuyCard",
+    "Karte kaufen? Das kostet drei Chips, und die Karte kommt ohne Anzweifeln an die richtige Stelle."));
+  el.gameBonus.addEventListener("click", () => gameCommand("ClaimBonus"));
+  el.gameBonusYes.addEventListener("click", () => gameCommand("ConfirmBonus", null, true));
+  el.gameBonusNo.addEventListener("click", () => gameCommand("ConfirmBonus", null, false));
+  el.gameChallengeBtn.addEventListener("click", challengeCard);
+  el.gamePass.addEventListener("click", () => gameCommand("PassChallenge"));
+  el.gameResolve.addEventListener("click", () => gameCommand("ResolveChallenges",
+    "Jetzt auflösen? Wer noch nicht entschieden hat, zweifelt nicht mehr an."));
   // Enter in einem Nummernfeld öffnet das PDF wie ein Klick auf den Link (ohne Submit-Knopf sendet der Browser
   // ein Formular mit zwei Feldern nicht von selbst ab).
   for (const input of [el.printFrom, el.printTo]) {
@@ -1323,11 +1340,12 @@ async function resetTrack() {
   await reveal();
 }
 
-/* ---------- Online-Raum (SPEC 17, Schritte 10b–10d) ---------- */
+/* ---------- Online-Raum (SPEC 17, Schritte 10b–10e) ---------- */
 
 // Raum, Lobby und Spiel über SignalR (/hub/rooms). Der Server entscheidet alles; hier nur Anzeige, Formulare, der
 // Wiederbeitritt mit dem gespeicherten Schlüssel (oz-room) nach Neuladen oder Verbindungsverlust, das Abspielen
-// der gezogenen Karte (syncGameDraw), Legen (renderPlace) und die Auflösung (renderGameReveal).
+// der gezogenen Karte (syncGameDraw), Legen (renderPlace), Chips (renderChips), Anzweifeln (renderChallenge) und die
+// Auflösung (renderGameReveal).
 const online = {
   hub: null,         // signalR.HubConnection
   starting: null,    // Promise von hub.start()
@@ -1342,6 +1360,9 @@ const online = {
   placeSeq: null,    // Ziehung, zu der die Lücke gewählt wurde
   placing: false,    // PlaceCard läuft
   revealSeq: null,   // angezeigte Auflösung (game.reveal.seq)
+  challengeGap: null,  // beim Anzweifeln gewählte, noch nicht abgeschickte Lücke
+  challengeSeq: null,  // Ziehung, zu der sie gewählt wurde
+  challenging: false,  // ChallengeCard läuft
   deadlineTimer: 0,  // Anzeige der Restzeit
 };
 
@@ -1557,7 +1578,7 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
   name.textContent = player.name;
   const notes = [
     isMe && "Du", isWinner && "gewonnen", isTurn && "am Zug", timeline && `${timeline.length} von ${room.settings.target} Karten`,
-    !player.fullSongs && "nur Vorschau", !player.connected && "getrennt",
+    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && "nur Vorschau", !player.connected && "getrennt",
   ].filter(Boolean);
   if (notes.length) {
     const small = document.createElement("small");
@@ -1567,8 +1588,7 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
   // Zeitleiste (aufgedeckt, aufsteigend nach Jahr); die gerade richtig gelegte Karte ist hervorgehoben.
   if (timeline) {
     const reveal = room.game.reveal;
-    const fresh = reveal && reveal.outcome === "correct" && reveal.playerId === player.id
-      ? { edition: reveal.edition, number: reveal.card } : null;
+    const fresh = reveal && reveal.takenBy === player.id ? { edition: reveal.edition, number: reveal.card } : null;
     const list = document.createElement("ol");
     list.className = "timeline";
     const pending = room.game.turn === player.id ? Rooms.pendingGap(room, me) : null;
@@ -1617,12 +1637,12 @@ async function startGame() {
   }
 }
 
-// Spielbefehl ohne Eingaben (Verwerfen, Überspringen, Beenden, Nächster Zug, Lobby); mit Rückfrage, wenn angegeben.
-// Den neuen Stand bringt RoomUpdated.
-async function gameCommand(method, question) {
+// Spielbefehl ohne Formular (Verwerfen, Überspringen, Beenden, Nächster Zug, Lobby, Chips); mit Rückfrage, wenn
+// angegeben. Den neuen Stand bringt RoomUpdated.
+async function gameCommand(method, question, ...args) {
   if (question && !confirm(question)) return;
   try {
-    const reply = await invokeRoom(method);
+    const reply = await invokeRoom(method, ...args);
     if (!reply.ok) setRoomConn(reply.error);
   } catch (err) {
     setRoomConn("Keine Verbindung zum Server: " + errText(err));
@@ -1645,8 +1665,95 @@ function renderGame(room, me, isHost) {
   el.gameThinking.textContent = thinking;
   syncGameDraw();
   renderPlace(room, me);
+  renderChips(room, me);
+  renderChallenge(room, me);
   renderGameReveal(room, me);
   updateDeadline();
+}
+
+// Chips des Spielers am Zug (SPEC 17.6): Song überspringen, Karte kaufen, Bonus ansagen. Der Hinweis zum Bonus
+// steht für alle darunter.
+function renderChips(room, me) {
+  const chips = Rooms.chipActions(room, me);
+  el.gameChips.hidden = !chips.show;
+  el.gameChipsText.textContent = chips.text;
+  el.gameSkipSong.hidden = !chips.skip.show;
+  el.gameSkipSong.disabled = !chips.skip.ok;
+  el.gameBuy.hidden = !chips.buy.show;
+  el.gameBuy.disabled = !chips.buy.ok;
+  el.gameBonus.hidden = !chips.bonus.show;
+  el.gameBonus.disabled = !chips.bonus.ok;
+  el.gameBonus.textContent = chips.bonus.claimed ? "Angesagt: Titel und Interpret" : "Ich kenne Titel und Interpret";
+  const bonus = Rooms.bonusState(room, me);
+  // Die Frage an die Spielleitung steht bei den Knöpfen unter Titel und Interpret, der Hinweis sonst über dem Legen.
+  el.gameBonusNote.hidden = !bonus.text || bonus.confirm;
+  el.gameBonusNote.textContent = bonus.text;
+  el.gameBonusConfirm.hidden = !bonus.confirm;
+  el.gameBonusQuestion.textContent = bonus.confirm ? bonus.text : "";
+}
+
+// Anzweifeln (SPEC 17.4, 10e): Zeitleiste des Spielers am Zug mit seiner gelegten Lücke, vergebenen Lücken und
+// (für mich, wenn ich darf) freien Lücken zum Wählen. Wie beim Legen erst wählen, dann abschicken.
+function renderChallenge(room, me) {
+  const challenge = Rooms.challengeState(room, me);
+  el.gameChallenge.hidden = !challenge.show;
+  if (!challenge.show) {
+    online.challengeGap = null;
+    return;
+  }
+  if (online.challengeSeq !== room.game.draw.seq) {
+    online.challengeSeq = room.game.draw.seq;
+    online.challengeGap = null;
+    el.gameChallengeInfo.textContent = "";
+  }
+  el.gameChallengeText.textContent = challenge.text;
+  el.gameChallengeWait.textContent = challenge.waiting;
+  el.gameResolve.hidden = !challenge.resolve;
+  el.gamePass.hidden = !challenge.canPass;
+  el.gamePass.disabled = online.challenging;
+  const slots = Rooms.challengeSlots(room, me, online.challengeGap);
+  if (!slots.some((slot) => slot.picked)) online.challengeGap = null;
+  el.gameChallengeList.replaceChildren(...slots.map((slot) => {
+    if (slot.kind === "card") return timelineItem(slot);
+    const li = document.createElement("li");
+    if (slot.state !== "free") {
+      li.className = "tl-mark" + (slot.state === "taken" ? " is-taken" : "");
+      li.textContent = slot.state === "placed" ? `${slot.byName} hat hier gelegt` : `${slot.byName} zweifelt hier an`;
+      return li;
+    }
+    li.className = "tl-gap";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `Hier: ${slot.label}`;
+    button.disabled = !slot.selectable;
+    button.setAttribute("aria-pressed", String(slot.picked));
+    button.addEventListener("click", () => {
+      online.challengeGap = slot.gap;
+      if (online.room) renderChallenge(online.room, me);
+    });
+    li.appendChild(button);
+    return li;
+  }));
+  el.gameChallengeBtn.hidden = !challenge.can;
+  const picked = slots.find((slot) => slot.picked);
+  el.gameChallengeBtn.disabled = !picked || online.challenging;
+  el.gameChallengeBtn.textContent = picked ? `Anzweifeln: ${picked.label} (1 Chip)` : "Erst eine Lücke wählen";
+}
+
+async function challengeCard() {
+  if (online.challengeGap === null || online.challenging) return;
+  online.challenging = true;
+  el.gameChallengeBtn.disabled = true;
+  try {
+    const reply = await invokeRoom("ChallengeCard", online.challengeGap);
+    if (!reply.ok) el.gameChallengeInfo.textContent = reply.error;
+  } catch (err) {
+    el.gameChallengeInfo.textContent = "Keine Verbindung zum Server: " + errText(err);
+  } finally {
+    online.challenging = false;
+    online.challengeGap = null;
+    if (online.room && online.seat && online.room.game) renderChallenge(online.room, online.seat.playerId);
+  }
 }
 
 // Eine Karte der Zeitleiste: Jahr groß, dahinter Titel und Interpret.
@@ -1864,7 +1971,7 @@ function endGamePlayback() {
   ++state.loadToken;
   clearTimeout(online.autoTimer);
   clearTimeout(online.deadlineTimer);
-  online.revealSeq = online.placeSeq = online.gap = null;
+  online.revealSeq = online.placeSeq = online.gap = online.challengeGap = online.challengeSeq = null;
   clearReveal();
   el.gameListen.hidden = true;
   online.drawSeq = null;

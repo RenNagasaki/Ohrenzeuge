@@ -339,6 +339,19 @@ kbd {
   font: inherit; font-size: 15px; color: var(--rose); background: transparent; border: 2px dashed rgba(241,227,200,.3);
 }
 .tl-gap button[aria-pressed="true"] { color: var(--ink); background: var(--accent); border: 2px solid var(--accent); font-weight: 700; }
+/* Chips und Anzweifeln (10e) */
+.game-chips, .game-challenge, .game-bonus-confirm { display: flex; flex-direction: column; gap: 10px; }
+.game-chips-text, .game-bonus-note { margin: 0; text-align: center; font-size: 17px; color: var(--rose); }
+.game-chips-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.game-chips-row .btn { flex: 1 1 160px; }
+.game-challenge-text { margin: 0; font-size: 19px; font-weight: 700; color: var(--ticket); }
+.tl-mark {
+  padding: 6px 12px; border-radius: 10px; font-size: 15px; font-weight: 700;
+  border: 2px solid var(--accent); color: var(--accent);
+}
+.tl-mark.is-taken { border-style: dashed; color: var(--rose); border-color: var(--rose); }
+.tl-gap button:disabled { cursor: default; opacity: .45; }
+.room-player-chips { white-space: nowrap; }
 .room-editions li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
 .room-rules-head { margin-top: 18px; }
 .room-rules li { font-size: 15px; }

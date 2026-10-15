@@ -576,7 +576,8 @@ public class RoomManagerTests
         Assert.Equal(RoomErrors.InvalidGap, _rooms.Place("host", 5).ErrorCode);
         Assert.Equal(RoomErrors.WrongPhase, _rooms.Next("host").ErrorCode);
 
-        var placed = _rooms.Place("host", 0).Room!.Game!;
+        Assert.Equal(GamePhases.Challenge, _rooms.Place("host", 0).Room!.Game!.Phase);
+        var placed = _rooms.Pass("guest").Room!.Game!;   // alle haben entschieden → aufgelöst
         Assert.Equal(GamePhases.Reveal, placed.Phase);
         Assert.Equal((8, 1968, "Titel 8", RevealOutcomes.Correct), (placed.Reveal!.Card, placed.Reveal.Year, placed.Reveal.Title, placed.Reveal.Outcome));
         Assert.Equal([8, 10], placed.Timelines[0].Cards.Select(c => c.Number));
@@ -592,6 +593,7 @@ public class RoomManagerTests
 
         // Nach Bens Zug darf Ben selbst weiter.
         Assert.True(_rooms.Place("guest", 1).Ok);
+        Assert.True(_rooms.Pass("host").Ok);
         Assert.True(_rooms.Next("guest").Ok);
     }
 
@@ -615,8 +617,10 @@ public class RoomManagerTests
         Assert.True(rooms.Join("cleo", code, "Cleo").Ok);
         Assert.True(rooms.Start("host", Deck).Ok);
         Assert.True(rooms.Place("host", 0).Ok);   // Anna am Zug, danach Ben
+        Assert.True(rooms.ResolveChallenges("host").Ok);
         Assert.True(rooms.Next("host").Ok);
         Assert.True(rooms.Place("guest", 0).Ok);   // Ben hat gelegt
+        Assert.True(rooms.ResolveChallenges("host").Ok);
 
         Assert.Equal(RoomErrors.NotYourTurn, rooms.Next("cleo").ErrorCode);
         Assert.True(rooms.Next("host").Ok);
@@ -674,7 +678,8 @@ public class RoomManagerTests
         for (var turn = 0; turn < 7; turn++)
         {
             var anna = turn % 2 == 0;
-            room = _rooms.Place(anna ? "host" : "guest", anna ? 0 : 1).Room!;
+            Assert.True(_rooms.Place(anna ? "host" : "guest", anna ? 0 : 1).Ok);
+            room = _rooms.Pass(anna ? "guest" : "host").Room!;
             if (room.Game!.Phase == GamePhases.Over)
                 break;
             Assert.True(_rooms.Next(anna ? "host" : "guest").Ok);
@@ -720,5 +725,74 @@ public class RoomManagerTests
 
         _time.Now += TimeSpan.FromMinutes(20);
         Assert.Empty(_rooms.Sweep().Changed);
+    }
+
+    // ---------- Chips (10e) ----------
+    // Standards: 2 Chips, Frist zum Anzweifeln 15 s. Anna am Zug, Lücke 0 richtig, Lücke 1 falsch.
+
+    [Fact]
+    public void ChallengeSeconds_OffOr10To30()
+    {
+        Assert.Null(new RoomSettings(ChallengeSeconds: 0).Validate());
+        Assert.Null(new RoomSettings(ChallengeSeconds: 30).Validate());
+        Assert.NotNull(new RoomSettings(ChallengeSeconds: 5).Validate());
+        Assert.NotNull(new RoomSettings(ChallengeSeconds: 31).Validate());
+    }
+
+    [Fact]
+    public void Challenge_OthersOnly_HostResolves_SweepEndsDeadline()
+    {
+        RoomWithTwo(_rooms);
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        Assert.Equal(RoomErrors.WrongPhase, _rooms.Challenge("guest", 0).ErrorCode);
+
+        var placed = _rooms.Place("host", 1).Room!.Game!;
+        Assert.Equal(15_000, placed.Deadline - _time.Now.ToUnixTimeMilliseconds());
+        Assert.Equal(RoomErrors.OwnCard, _rooms.Challenge("host", 0).ErrorCode);
+        Assert.Equal(RoomErrors.NotHost, _rooms.ResolveChallenges("guest").ErrorCode);
+
+        _time.Now += TimeSpan.FromSeconds(14);
+        Assert.Empty(_rooms.Sweep().Changed);
+        _time.Now += TimeSpan.FromSeconds(1);
+        var room = Assert.Single(_rooms.Sweep().Changed);
+        Assert.Equal(GamePhases.Reveal, room.Game!.Phase);
+        Assert.Null(room.Game.Reveal!.TakenBy);
+    }
+
+    [Fact]
+    public void Challenge_RightChallengerTakesCard()
+    {
+        var (_, guest) = RoomWithTwo(_rooms);
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        Assert.True(_rooms.Place("host", 1).Ok);
+
+        var room = _rooms.Challenge("guest", 0).Room!;   // Ben war der einzige andere: sofort aufgelöst
+
+        Assert.Equal(guest.PlayerId, room.Game!.Reveal!.TakenBy);
+        Assert.Equal(1, room.Game.Timelines.Single(t => t.PlayerId == guest.PlayerId).Chips);
+        Assert.Equal(RoomErrors.WrongPhase, _rooms.Challenge("guest", 0).ErrorCode);
+    }
+
+    [Fact]
+    public void ChipActions_OnlyPlayerAtTurn_BonusOnlyHostConfirms()
+    {
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(StartChips: 4));
+        Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        var annaId = created.You!.PlayerId;
+
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.SkipSong("guest").ErrorCode);
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.BuyCard("guest").ErrorCode);
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.ClaimBonus("guest").ErrorCode);
+
+        Assert.True(_rooms.SkipSong("host").Ok);
+        Assert.Equal(BonusStates.Claimed, _rooms.ClaimBonus("host").Room!.Game!.Bonus);
+        var bought = _rooms.BuyCard("host").Room!.Game!;
+        Assert.Equal(RevealOutcomes.Bought, bought.Reveal!.Outcome);
+        Assert.Equal(0, bought.Timelines.Single(t => t.PlayerId == annaId).Chips);
+
+        Assert.Equal(RoomErrors.NotHost, _rooms.ConfirmBonus("guest", true).ErrorCode);
+        var confirmed = _rooms.ConfirmBonus("host", true).Room!.Game!;
+        Assert.Equal(1, confirmed.Timelines.Single(t => t.PlayerId == annaId).Chips);
     }
 }

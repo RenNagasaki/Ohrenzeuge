@@ -97,6 +97,27 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// <summary>Nach dem Auflösen: nächster Zug (nächster Spieler oder Spielleiter); neue Ziehung = Startsignal.</summary>
     public Task<HubReply> NextTurn() => Publish(rooms.Next(Context.ConnectionId));
 
+    /// <summary>Nach dem Legen: Lücke <paramref name="gap"/> in der Zeitleiste des Spielers am Zug anzweifeln (1 Chip).</summary>
+    public Task<HubReply> ChallengeCard(int gap) => Publish(rooms.Challenge(Context.ConnectionId, gap));
+
+    /// <summary>Nach dem Legen: „Kein Zweifel“. Haben alle entschieden, wird aufgelöst.</summary>
+    public Task<HubReply> PassChallenge() => Publish(rooms.Pass(Context.ConnectionId));
+
+    /// <summary>Spielleiter: Anzweifeln beenden und auflösen (etwa wenn jemand nicht reagiert).</summary>
+    public Task<HubReply> ResolveChallenges() => Publish(rooms.ResolveChallenges(Context.ConnectionId));
+
+    /// <summary>Spieler am Zug: Song überspringen (1 Chip), neue Karte, der Zug bleibt.</summary>
+    public Task<HubReply> SkipSong() => Publish(rooms.SkipSong(Context.ConnectionId));
+
+    /// <summary>Spieler am Zug: Karte kaufen (3 Chips), sie kommt ohne Anzweifeln an die richtige Stelle.</summary>
+    public Task<HubReply> BuyCard() => Publish(rooms.BuyCard(Context.ConnectionId));
+
+    /// <summary>Spieler am Zug: „Ich kenne Titel und Interpret“; der Spielleiter bestätigt nach dem Auflösen.</summary>
+    public Task<HubReply> ClaimBonus() => Publish(rooms.ClaimBonus(Context.ConnectionId));
+
+    /// <summary>Spielleiter: Bonus bestätigen (+1 Chip) oder ablehnen.</summary>
+    public Task<HubReply> ConfirmBonus(bool confirmed) => Publish(rooms.ConfirmBonus(Context.ConnectionId, confirmed));
+
     public Task<HubReply> SkipTurn() => Publish(rooms.Skip(Context.ConnectionId));
 
     public Task<HubReply> EndGame() => Publish(rooms.End(Context.ConnectionId));

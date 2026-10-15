@@ -1,8 +1,8 @@
 "use strict";
 
-/* Ohrenzeuge – Online-Raum (SPEC 17.3–17.6, Schritte 10b–10d), ohne DOM: Raumcode und Beitrittslink, Anzeigename,
+/* Ohrenzeuge – Online-Raum (SPEC 17.3–17.6, Schritte 10b–10e), ohne DOM: Raumcode und Beitrittslink, Anzeigename,
    Einstellungen mit Auswahlwerten, Texte für Lobby und Spiel, der Plan, wann ein Gerät den gezogenen Song startet,
-   Zeitleisten mit Lücken, Restzeit, Auflösung und Spielende. Entscheiden tut der Server (RoomManager, Game); hier steht
+   Zeitleisten mit Lücken, Restzeit, Anzweifeln, Chips, Auflösung und Spielende. Entscheiden tut der Server (RoomManager, Game); hier steht
    nur, was die Oberfläche vorher prüfen oder anzeigen muss. Im Browser als window.OzRooms, in Node per require(). */
 
 (function (root) {
@@ -21,7 +21,7 @@
   // Auswahlwerte der Zahlen-Einstellungen (die Grenzen prüft der Server noch einmal).
   const SETTING_CHOICES = Object.freeze({
     target: range(5, 15),
-    challengeSeconds: range(10, 30, 5),
+    challengeSeconds: [0, ...range(10, 30, 5)],   // 0 = ohne Frist (User 15.10.2026)
     startChips: range(0, 5),
     maxChips: range(3, 10),
   });
@@ -38,8 +38,13 @@
   const AUTOPLAY_TIMEOUT_MS = 6000;
   const STOPPED = -1;   // lastSeq, nachdem „stop“ umgesetzt ist (Stapel leer)
 
-  // Text einer Auswahl: Sekunden mit Einheit.
-  const choiceLabel = (key, value) => (SECONDS.has(key) ? `${value} s` : String(value));
+  // Kosten in Chips wie GameRules im Backend (SPEC 17.6).
+  const COSTS = Object.freeze({ challenge: 1, skipSong: 1, buyCard: 3, bonus: 1 });
+
+  // Text einer Auswahl: Sekunden mit Einheit, 0 Sekunden = ohne Frist.
+  const choiceLabel = (key, value) => (!SECONDS.has(key) ? String(value) : value === 0 ? "ohne Frist" : `${value} s`);
+
+  const chipText = (n) => (n === 1 ? "1 Chip" : `${n} Chips`);
 
   // Zugfrist aus einer Eingabe: ganze Sekunden im erlaubten Bereich oder 0 (aus), sonst null (ungültig).
   function turnSecondsFrom(value) {
@@ -100,7 +105,7 @@
     const lines = [
       `Ziel: ${s.target} Karten in der Zeitleiste`,
       s.turnSeconds ? `Zugfrist: ${s.turnSeconds} s` : "Keine Zugfrist",
-      `Anzweifeln: ${s.challengeSeconds} s`,
+      s.challengeSeconds ? `Anzweifeln: ${s.challengeSeconds} s` : "Anzweifeln ohne Frist",
       `Chips: ${s.startChips} zu Beginn, höchstens ${s.maxChips}`,
     ];
     if (s.buyCard) lines.push("Karte kaufen für 3 Chips");
@@ -243,15 +248,20 @@
   // Darf ich jetzt legen? Nur der Spieler am Zug, nur vor dem Auflösen, nur mit Karte.
   const canPlace = (room, me) => !!(room.game && room.game.phase === "guess" && room.game.turn === me && room.game.draw);
 
-  // Restzeit der Zugfrist in ganzen Sekunden (aufgerundet), null ohne Frist. offset wie bei playPlan.
+  // Restzeit einer Frist in ganzen Sekunden (aufgerundet), null ohne Frist. offset wie bei playPlan.
   function remainingSeconds(deadline, offset, now) {
     if (!Number.isFinite(deadline)) return null;
     return Math.max(0, Math.ceil((deadline - offset - now) / 1000));
   }
 
-  // Zeile zur Zugfrist: Restzeit, oder vor dem Ton beim Spieler am Zug ein Hinweis (die Frist startet erst dann).
+  // Zeile zur Frist: beim Legen Restzeit oder vor dem Ton beim Spieler am Zug ein Hinweis (die Frist startet erst
+  // dann); beim Anzweifeln die Restzeit, falls der Raum eine Frist hat.
   function deadlineState(room, me, offset, now) {
     const game = room.game;
+    if (game && game.phase === "challenge" && Number.isFinite(game.deadline)) {
+      const seconds = remainingSeconds(game.deadline, offset, now);
+      return { seconds, text: remainingText(seconds, game.turn !== me, "zum Anzweifeln") };
+    }
     if (!game || game.phase !== "guess" || !game.draw || !room.settings || !(room.settings.turnSeconds > 0)) return null;
     const mine = game.turn === me;
     if (!Number.isFinite(game.deadline)) {
@@ -267,11 +277,113 @@
     return !!(game && game.phase === "guess" && game.turn === me && game.draw && game.draw.seq === seq && !Number.isFinite(game.deadline));
   }
 
-  function remainingText(seconds, mine) {
+  // mine: mit Zweck („zum Legen“), sonst nur die Zeit.
+  function remainingText(seconds, mine, what = "zum Legen") {
     if (seconds == null) return "";
     if (seconds <= 0) return "Die Zeit ist um.";
     const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    return mine ? `Noch ${time} zum Legen.` : `Noch ${time}.`;
+    return mine ? `Noch ${time} ${what}.` : `Noch ${time}.`;
+  }
+
+  const chipsOf = (game, id) => ((game.timelines || []).find((t) => t.playerId === id) || { chips: 0 }).chips || 0;
+
+  // Hat der Spieler beim Anzweifeln schon entschieden (angezweifelt oder „Kein Zweifel“)?
+  const decided = (game, id) => (game.passed || []).includes(id) || (game.challenges || []).some((c) => c.playerId === id);
+
+  // Darf ich gerade anzweifeln? Nicht meine Karte, noch nicht entschieden, mindestens ein Chip.
+  function canChallenge(room, me) {
+    const game = room.game;
+    return !!(game && game.phase === "challenge" && game.turn !== me && game.order.includes(me)
+      && !decided(game, me) && chipsOf(game, me) >= COSTS.challenge);
+  }
+
+  // Zeitleiste des Spielers am Zug beim Anzweifeln: Karten und alle Lücken. Jede Lücke ist
+  //  "placed" (dort hat er gelegt), "taken" (by = Anzweifler) oder "free" (selectable, wenn ich anzweifeln darf).
+  // picked = Lücke, die ich gerade ausgewählt, aber noch nicht abgeschickt habe.
+  function challengeSlots(room, me, picked = null) {
+    const game = room.game;
+    if (!game || game.phase !== "challenge") return [];
+    const cards = timelineOf(game, game.turn);
+    const taken = new Map((game.challenges || []).map((c) => [c.gap, c.playerId]));
+    const can = canChallenge(room, me);
+    const slots = [];
+    for (let gap = 0; gap <= cards.length; gap++) {
+      const state = gap === game.placedGap ? "placed" : taken.has(gap) ? "taken" : "free";
+      const by = state === "placed" ? game.turn : taken.get(gap) || null;
+      slots.push({
+        kind: "gap", gap, label: gapLabel(cards, gap), state, by, byName: by ? playerName(room, by) : "",
+        selectable: can && state === "free", picked: can && state === "free" && picked === gap,
+      });
+      if (gap < cards.length) slots.push({ kind: "card", card: cards[gap], fresh: false });
+    }
+    return slots;
+  }
+
+  // Schritt „Anzweifeln“ (SPEC 17.4, 10e): Text für mich, wer noch überlegt, was ich tun kann.
+  function challengeState(room, me) {
+    const game = room.game;
+    if (!game || game.phase !== "challenge") return { show: false };
+    const mine = game.turn === me;
+    const name = playerName(room, game.turn);
+    const line = timelineOf(game, game.turn);
+    const where = gapLabel(line, game.placedGap);
+    const own = (game.challenges || []).find((c) => c.playerId === me);
+    let text;
+    if (mine) text = `Du hast gelegt: ${where}. Jetzt dürfen die anderen anzweifeln.`;
+    else if (own) text = `${name} hat gelegt: ${where}. Du zweifelst an: ${gapLabel(line, own.gap)}.`;
+    else if (decided(game, me)) text = `${name} hat gelegt: ${where}. Du zweifelst nicht.`;
+    else if (!game.order.includes(me)) text = `${name} hat gelegt: ${where}.`;
+    else if (chipsOf(game, me) < COSTS.challenge) text = `${name} hat gelegt: ${where}. Du hast keine Chips zum Anzweifeln.`;
+    else text = `${name} hat gelegt: ${where}. Zweifelst du? Wähle eine andere Lücke (${chipText(COSTS.challenge)}).`;
+    const open = game.order.filter((id) => id !== game.turn && !decided(game, id));
+    return {
+      show: true, mine, text,
+      can: canChallenge(room, me),
+      canPass: !mine && game.order.includes(me) && !decided(game, me),
+      resolve: room.hostId === me,
+      waiting: open.length ? `Noch unentschieden: ${names(room, open)}.` : "",
+    };
+  }
+
+  // Chip-Knöpfe des Spielers am Zug: vor dem Legen Song überspringen und Karte kaufen, bis zum Auflösen der Bonus.
+  function chipActions(room, me) {
+    const game = room.game;
+    const s = room.settings || DEFAULT_SETTINGS;
+    const none = { show: false, chips: 0, text: "", skip: { show: false, ok: false }, buy: { show: false, ok: false }, bonus: { show: false, ok: false, claimed: false } };
+    if (!game || game.turn !== me || !game.draw || !(game.phase === "guess" || game.phase === "challenge")) return none;
+    const chips = chipsOf(game, me);
+    const guess = game.phase === "guess";
+    return {
+      show: true, chips,
+      text: `Du hast ${chipText(chips)}.`,
+      skip: { show: guess, ok: guess && chips >= COSTS.skipSong },
+      buy: { show: guess && !!s.buyCard, ok: guess && !!s.buyCard && chips >= COSTS.buyCard },
+      bonus: { show: !!s.bonus, ok: !!s.bonus && !game.bonus, claimed: game.bonus === "claimed" },
+    };
+  }
+
+  // Bonus für Titel und Interpret: Hinweis für alle, für den Spielleiter nach dem Auflösen die Bestätigung.
+  function bonusState(room, me) {
+    const game = room.game;
+    if (!game || !game.bonus) return { text: "", confirm: false };
+    const player = game.reveal ? game.reveal.playerId : game.turn;
+    const mine = player === me;
+    const name = playerName(room, player);
+    const host = room.hostId === me;
+    switch (game.bonus) {
+      case "claimed":
+        if (game.phase !== "reveal") {
+          return { text: mine ? "Sag Titel und Interpret laut an. Nach dem Auflösen bestätigt der Spielleiter." : `${name} sagt, Titel und Interpret zu kennen.`, confirm: false };
+        }
+        if (host) return { text: mine ? "Hast du Titel und Interpret richtig angesagt? Bestätige selbst." : `Hat ${name} Titel und Interpret richtig angesagt?`, confirm: true };
+        return { text: mine ? "Der Spielleiter bestätigt gleich deinen Bonus." : `Der Spielleiter bestätigt gleich den Bonus von ${name}.`, confirm: false };
+      case "confirmed":
+        return { text: mine ? "Bonus bestätigt: +1 Chip (nicht über das Höchstmaß)." : `Bonus für ${name} bestätigt.`, confirm: false };
+      case "rejected":
+        return { text: mine ? "Bonus abgelehnt." : `Bonus für ${name} abgelehnt.`, confirm: false };
+      default:
+        return { text: "", confirm: false };
+    }
   }
 
   // Ergebnis der Auflösung in einem Satz.
@@ -280,9 +392,18 @@
     if (!reveal) return "";
     const mine = reveal.playerId === me;
     const name = playerName(room, reveal.playerId);
+    const challenged = (reveal.challenges || []).length > 0;
+    const taker = reveal.takenBy;
     switch (reveal.outcome) {
-      case "correct": return mine ? "Richtig! Die Karte bleibt in deiner Zeitleiste." : `Richtig! ${name} behält die Karte.`;
-      case "wrong": return mine ? "Leider falsch. Die Karte ist weg." : `Falsch gelegt. Die Karte von ${name} ist weg.`;
+      case "correct": {
+        const lead = mine ? "Richtig! Die Karte bleibt in deiner Zeitleiste." : `Richtig! ${name} behält die Karte.`;
+        return challenged ? `${lead} Anzweifeln ging daneben.` : lead;
+      }
+      case "wrong":
+        if (taker === me) return `${name} lag falsch, du hast richtig angezweifelt. Die Karte gehört dir!`;
+        if (taker) return `${mine ? "Leider falsch." : "Falsch gelegt."} ${playerName(room, taker)} hat richtig angezweifelt und bekommt die Karte.`;
+        return mine ? "Leider falsch. Die Karte ist weg." : `Falsch gelegt. Die Karte von ${name} ist weg.`;
+      case "bought": return mine ? "Gekauft! Die Karte liegt an der richtigen Stelle." : `${name} hat die Karte für ${chipText(COSTS.buyCard)} gekauft.`;
       case "timeout": return mine ? "Die Zeit ist um. Die Karte ist weg." : `${name} hat nicht rechtzeitig gelegt. Die Karte ist weg.`;
       default: return "";
     }
@@ -350,7 +471,8 @@
   }
 
   const api = {
-    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
+    challengeSlots, challengeState, chipActions, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, goneText, validSeat, clockOffset, playPlan, turnText, startState, seatingOrder, cardText,
     usePreview, playbackNote, nextPlayer, gapLabel, timelineSlots, canPlace, remainingSeconds, remainingText, deadlineState, shouldReportHeard, revealText,

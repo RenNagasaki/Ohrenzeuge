@@ -1,21 +1,40 @@
 namespace Ohrenzeuge.Web.Rooms;
 
-/// <summary>Regeln eines Spiels aus den Raumeinstellungen: Zielzahl, Zugfrist (<see cref="TimeSpan.Zero"/> = aus), Vorlauf.</summary>
-public sealed record GameRules(int Target, TimeSpan TurnTime, TimeSpan PlayLead)
+/// <summary>
+/// Regeln eines Spiels aus den Raumeinstellungen: Zielzahl, Zugfrist und Frist zum Anzweifeln (<see cref="TimeSpan.Zero"/>
+/// = aus), Vorlauf, Chips zu Beginn und höchstens, Karte kaufen und Bonus an/aus (SPEC 17.6).
+/// </summary>
+public sealed record GameRules(
+    int Target,
+    TimeSpan TurnTime,
+    TimeSpan PlayLead,
+    TimeSpan ChallengeTime = default,
+    int StartChips = 2,
+    int MaxChips = 5,
+    bool BuyCard = true,
+    bool Bonus = true)
 {
+    public const int ChallengeCost = 1;
+    public const int SkipSongCost = 1;
+    public const int BuyCardCost = 3;
+    public const int BonusChips = 1;
+
     public static GameRules From(RoomSettings settings, RoomOptions options) =>
-        new(settings.Target, TimeSpan.FromSeconds(settings.TurnSeconds), options.PlayLead);
+        new(settings.Target, TimeSpan.FromSeconds(settings.TurnSeconds), options.PlayLead,
+            TimeSpan.FromSeconds(settings.ChallengeSeconds), settings.StartChips, settings.MaxChips, settings.BuyCard, settings.Bonus);
 }
 
 /// <summary>
-/// Spielablauf eines Raums (SPEC 17.4, Schritte 10c/10d): Reihenfolge, Zeitleisten mit Startkarte, Ziehen reihum,
-/// Legen, Zugfrist, Auflösen, Sieg. Ohne SignalR und ohne eigenes Lock (<see cref="RoomManager"/> ruft nur unter seinem
-/// Lock auf), Zeit über <see cref="TimeProvider"/>, Zufall über <see cref="IGameRandom"/>, damit sich alles mit xUnit
-/// festnageln lässt.
+/// Spielablauf eines Raums (SPEC 17.4, Schritte 10c–10e): Reihenfolge, Zeitleisten mit Startkarte, Ziehen reihum,
+/// Legen, Zugfrist, Anzweifeln, Auflösen, Chips, Sieg. Ohne SignalR und ohne eigenes Lock (<see cref="RoomManager"/>
+/// ruft nur unter seinem Lock auf), Zeit über <see cref="TimeProvider"/>, Zufall über <see cref="IGameRandom"/>, damit
+/// sich alles mit xUnit festnageln lässt.
 /// <para>
-/// Ein Zug: <see cref="GamePhases.Guess"/> (Song läuft, der Spieler am Zug legt) → <see cref="GamePhases.Reveal"/>
-/// (aufgelöst, der Song läuft weiter) → <see cref="NextTurn"/>. Das Spiel endet in <see cref="GamePhases.Over"/>.
-/// Methoden mit Rückgabe <c>string?</c> liefern eine Kennung aus <see cref="RoomErrors"/> oder <c>null</c> = erledigt.
+/// Ein Zug: <see cref="GamePhases.Guess"/> (Song läuft, der Spieler am Zug legt) → <see cref="GamePhases.Challenge"/>
+/// (gelegt; die anderen zweifeln an oder tippen „Kein Zweifel“) → <see cref="GamePhases.Reveal"/> (aufgelöst, der Song
+/// läuft weiter) → <see cref="NextTurn"/>. Kaufen und eine abgelaufene Zugfrist lösen ohne Anzweifeln auf. Das Spiel
+/// endet in <see cref="GamePhases.Over"/>. Methoden mit Rückgabe <c>string?</c> liefern eine Kennung aus
+/// <see cref="RoomErrors"/> oder <c>null</c> = erledigt.
 /// </para>
 /// </summary>
 public sealed class Game
@@ -26,6 +45,9 @@ public sealed class Game
     private readonly List<DeckCard> _stack;
     private readonly List<string> _order;
     private readonly Dictionary<string, List<DeckCard>> _timelines = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _chips = new(StringComparer.Ordinal);
+    private readonly List<ChallengeView> _challenges = [];   // Reihenfolge des Eingangs
+    private readonly List<string> _passed = [];
     private int _turn;
     private int _seq;
     private Drawn? _current;
@@ -33,7 +55,10 @@ public sealed class Game
     private RevealView? _reveal;
     private GameResultView? _result;
     private int? _selection;
-    private DateTimeOffset? _heardAt;   // Ton beim Spieler am Zug; erst dann läuft die Zugfrist
+    private DateTimeOffset? _heardAt;          // Ton beim Spieler am Zug; erst dann läuft die Zugfrist
+    private int? _placedGap;                   // nur in Challenge
+    private DateTimeOffset? _challengeEndsAt;  // nur in Challenge mit Frist
+    private string? _bonus;
 
     private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt);
 
@@ -50,8 +75,8 @@ public sealed class Game
     public static int CardsNeeded(int players) => players + 1;
 
     /// <summary>
-    /// Lost die Reihenfolge aus, gibt jedem eine aufgedeckte Startkarte als Beginn seiner Zeitleiste und zieht die
-    /// erste Karte für den ersten Spieler. Der Aufrufer prüft vorher <see cref="CardsNeeded"/>.
+    /// Lost die Reihenfolge aus, gibt jedem eine aufgedeckte Startkarte als Beginn seiner Zeitleiste und die Chips zu
+    /// Beginn und zieht die erste Karte für den ersten Spieler. Der Aufrufer prüft vorher <see cref="CardsNeeded"/>.
     /// </summary>
     public static Game Start(IReadOnlyList<string> players, IReadOnlyList<DeckCard> deck, TimeProvider time, IGameRandom random, GameRules rules)
     {
@@ -60,7 +85,10 @@ public sealed class Game
         var game = new Game(time, random, rules, deck, players);
         game.Shuffle();
         foreach (var player in game._order)
+        {
             game._timelines[player] = [game.Take()!];
+            game._chips[player] = rules.StartChips;
+        }
         game.DrawFor(game._order[0]);
         return game;
     }
@@ -81,13 +109,20 @@ public sealed class Game
 
     public int CardsLeft => _stack.Count;
 
+    public int ChipsOf(string playerId) => _chips.GetValueOrDefault(playerId);
+
     /// <summary>
-    /// Ende der Zugfrist (SPEC 17.6: ab Songstart). Sie läuft erst, wenn das Gerät des Spielers am Zug Ton meldet
-    /// (<see cref="Heard"/>); Vorbereiten, verweigerter Autostart und „Hören“ kosten also keine Zeit.
-    /// <c>null</c> ohne Frist, vor dem Ton oder außerhalb von <see cref="GamePhases.Guess"/>.
+    /// In <see cref="GamePhases.Guess"/> das Ende der Zugfrist (SPEC 17.6: ab Songstart). Sie läuft erst, wenn das Gerät
+    /// des Spielers am Zug Ton meldet (<see cref="Heard"/>); Vorbereiten, verweigerter Autostart und „Hören“ kosten also
+    /// keine Zeit. In <see cref="GamePhases.Challenge"/> das Ende der Frist zum Anzweifeln (ab dem Legen).
+    /// <c>null</c> ohne Frist, vor dem Ton oder in anderen Phasen.
     /// </summary>
-    public DateTimeOffset? Deadline =>
-        _phase == GamePhases.Guess && _heardAt is { } heard && _rules.TurnTime > TimeSpan.Zero ? heard + _rules.TurnTime : null;
+    public DateTimeOffset? Deadline => _phase switch
+    {
+        GamePhases.Guess when _heardAt is { } heard && _rules.TurnTime > TimeSpan.Zero => heard + _rules.TurnTime,
+        GamePhases.Challenge => _challengeEndsAt,
+        _ => null,
+    };
 
     /// <summary>
     /// Das Gerät des Spielers am Zug hört Ziehung <paramref name="seq"/>: Ab jetzt läuft die Zugfrist. Nur die erste
@@ -103,27 +138,22 @@ public sealed class Game
 
     /// <summary>
     /// Der Spieler am Zug legt die verdeckte Karte in Lücke <paramref name="gap"/> seiner Zeitleiste (0 = vor der
-    /// ersten Karte, Anzahl = nach der letzten). Richtig, wenn die Nachbarn nicht später bzw. früher sind; ein gleiches
-    /// Jahr daneben zählt also auf beiden Seiten (SPEC 17.6). Richtig → die Karte bleibt, falsch → sie ist weg. Danach
-    /// ist aufgelöst; wer die Zielzahl erreicht, gewinnt.
+    /// ersten Karte, Anzahl = nach der letzten). Aufgelöst wird noch nicht: Erst dürfen die anderen anzweifeln
+    /// (<see cref="GamePhases.Challenge"/>; User-Entscheidung 15.10.2026: der Schritt kommt immer, auch ohne Chips).
     /// </summary>
     public string? Place(string playerId, int gap)
     {
-        if (_phase != GamePhases.Guess || _current is null)
-            return RoomErrors.WrongPhase;
-        if (playerId != Turn)
-            return RoomErrors.NotYourTurn;
-        var line = _timelines[playerId];
-        if (gap < 0 || gap > line.Count)
+        if (TurnActionError(playerId) is { } error)
+            return error;
+        if (gap < 0 || gap > _timelines[playerId].Count)
             return RoomErrors.InvalidGap;
 
-        var card = _current.Card;
-        var correct = (gap == 0 || line[gap - 1].Year <= card.Year) && (gap == line.Count || card.Year <= line[gap].Year);
-        if (correct)
-            line.Insert(gap, card);
-        Resolve(correct ? RevealOutcomes.Correct : RevealOutcomes.Wrong, gap);
-        if (correct && line.Count >= _rules.Target)
-            Finish(GameEndReasons.Target, [playerId]);
+        _placedGap = gap;
+        _selection = null;
+        _phase = GamePhases.Challenge;
+        _challengeEndsAt = _rules.ChallengeTime > TimeSpan.Zero ? _time.GetUtcNow() + _rules.ChallengeTime : null;
+        if (AllDecided())   // niemand sonst mehr im Spiel
+            ResolveChallenges();
         return null;
     }
 
@@ -133,22 +163,152 @@ public sealed class Game
     /// </summary>
     public string? Select(string playerId, int? gap)
     {
-        if (_phase != GamePhases.Guess || _current is null)
-            return RoomErrors.WrongPhase;
-        if (playerId != Turn)
-            return RoomErrors.NotYourTurn;
+        if (TurnActionError(playerId) is { } error)
+            return error;
         if (gap is { } g && (g < 0 || g > _timelines[playerId].Count))
             return RoomErrors.InvalidGap;
         _selection = gap;
         return null;
     }
 
-    /// <summary>Zugfrist abgelaufen: Die Karte ist weg, aufgelöst wird trotzdem. <c>true</c>, wenn sich etwas geändert hat.</summary>
+    /// <summary>
+    /// Anzweifeln (SPEC 17.4, 1 Chip): Ein anderer Spieler wählt eine andere Lücke in der Zeitleiste des Spielers am
+    /// Zug. Jeder einmal, jede Lücke nur einmal; wer zuerst kommt, wählt zuerst (Reihenfolge des Eingangs unter dem
+    /// Lock des <see cref="RoomManager"/>). Der Chip ist sofort weg. Haben alle anderen entschieden, wird aufgelöst.
+    /// </summary>
+    public string? Challenge(string playerId, int gap)
+    {
+        if (DecisionError(playerId) is { } error)
+            return error;
+        if (gap < 0 || gap > _timelines[Turn!].Count)
+            return RoomErrors.InvalidGap;
+        if (gap == _placedGap || _challenges.Any(c => c.Gap == gap))
+            return RoomErrors.GapTaken;
+        if (_chips[playerId] < GameRules.ChallengeCost)
+            return RoomErrors.NoChips;
+
+        _chips[playerId] -= GameRules.ChallengeCost;
+        _challenges.Add(new ChallengeView(playerId, gap));
+        if (AllDecided())
+            ResolveChallenges();
+        return null;
+    }
+
+    /// <summary>„Kein Zweifel“. Haben alle anderen entschieden, wird sofort aufgelöst.</summary>
+    public string? Pass(string playerId)
+    {
+        if (DecisionError(playerId) is { } error)
+            return error;
+        _passed.Add(playerId);
+        if (AllDecided())
+            ResolveChallenges();
+        return null;
+    }
+
+    /// <summary>
+    /// Anzweifeln beenden und auflösen (alle haben entschieden, die Frist ist um oder der Spielleiter tippt „Auflösen“).
+    /// Richtig gelegt → die Karte bleibt beim Spieler am Zug. Falsch → sie geht an den ersten Anzweifler mit richtiger
+    /// Lücke (bei gleichen Jahren können zwei Lücken richtig sein) und kommt sortiert in seine Zeitleiste, sonst ist sie
+    /// weg. Wer die Karte bekommt und damit die Zielzahl erreicht, gewinnt.
+    /// </summary>
+    public string? ResolveChallenges()
+    {
+        if (_phase != GamePhases.Challenge || _current is null || Turn is not { } player)
+            return RoomErrors.WrongPhase;
+        var card = _current.Card;
+        var line = _timelines[player];
+        var gap = _placedGap!.Value;
+        var results = _challenges.Select(c => new ChallengeResultView(c.PlayerId, c.Gap, Fits(line, c.Gap, card))).ToArray();
+
+        string? taker = null;
+        if (Fits(line, gap, card))
+        {
+            line.Insert(gap, card);
+            taker = player;
+        }
+        else if (results.FirstOrDefault(c => c.Correct) is { } winner)
+        {
+            InsertSorted(_timelines[winner.PlayerId], card);
+            taker = winner.PlayerId;
+        }
+        Resolve(taker == player ? RevealOutcomes.Correct : RevealOutcomes.Wrong, gap, taker, results);
+        if (taker is not null && _timelines[taker].Count >= _rules.Target)
+            Finish(GameEndReasons.Target, [taker]);
+        return null;
+    }
+
+    /// <summary>Song überspringen (1 Chip, SPEC 17.6): neue Karte, der Spieler bleibt am Zug.</summary>
+    public string? SkipSong(string playerId)
+    {
+        if (TurnActionError(playerId) is { } error)
+            return error;
+        if (_chips[playerId] < GameRules.SkipSongCost)
+            return RoomErrors.NoChips;
+        _chips[playerId] -= GameRules.SkipSongCost;
+        DrawFor(playerId);
+        return null;
+    }
+
+    /// <summary>Karte kaufen (3 Chips, SPEC 17.4): Statt zu legen kommt die Karte an die richtige Stelle, ohne Anzweifeln.</summary>
+    public string? BuyCard(string playerId)
+    {
+        if (TurnActionError(playerId) is { } error)
+            return error;
+        if (!_rules.BuyCard)
+            return RoomErrors.RuleOff;
+        if (_chips[playerId] < GameRules.BuyCardCost)
+            return RoomErrors.NoChips;
+        _chips[playerId] -= GameRules.BuyCardCost;
+        var gap = InsertSorted(_timelines[playerId], _current!.Card);
+        Resolve(RevealOutcomes.Bought, gap, playerId, []);
+        if (_timelines[playerId].Count >= _rules.Target)
+            Finish(GameEndReasons.Target, [playerId]);
+        return null;
+    }
+
+    /// <summary>„Ich kenne Titel und Interpret“: der Spieler am Zug, vor dem Auflösen, einmal je Karte.</summary>
+    public string? ClaimBonus(string playerId)
+    {
+        if (!_rules.Bonus)
+            return RoomErrors.RuleOff;
+        if (_phase is not (GamePhases.Guess or GamePhases.Challenge) || _current is null)
+            return RoomErrors.WrongPhase;
+        if (playerId != Turn)
+            return RoomErrors.NotYourTurn;
+        if (_bonus is not null)
+            return RoomErrors.AlreadyDecided;
+        _bonus = BonusStates.Claimed;
+        return null;
+    }
+
+    /// <summary>
+    /// Der Spielleiter bestätigt den Bonus nach dem Auflösen oder lehnt ihn ab: +1 Chip, nie über das Höchstmaß.
+    /// Entscheidet er bis zum nächsten Zug nicht, verfällt der Bonus.
+    /// </summary>
+    public string? ConfirmBonus(bool confirmed)
+    {
+        if (_phase != GamePhases.Reveal)
+            return RoomErrors.WrongPhase;
+        if (_bonus != BonusStates.Claimed || _reveal is not { } reveal)
+            return RoomErrors.NoBonus;
+        _bonus = confirmed ? BonusStates.Confirmed : BonusStates.Rejected;
+        if (confirmed && _chips.TryGetValue(reveal.PlayerId, out var chips))
+            _chips[reveal.PlayerId] = Math.Min(_rules.MaxChips, chips + GameRules.BonusChips);
+        return null;
+    }
+
+    /// <summary>
+    /// Frist abgelaufen. Zugfrist: Die Karte ist weg, aufgelöst wird trotzdem (ohne Anzweifeln, gelegt ist ja nichts).
+    /// Frist zum Anzweifeln: auflösen. <c>true</c>, wenn sich etwas geändert hat.
+    /// </summary>
     public bool Tick()
     {
         if (Deadline is not { } deadline || _time.GetUtcNow() < deadline)
             return false;
-        Resolve(RevealOutcomes.Timeout, null);
+        if (_phase == GamePhases.Challenge)
+            ResolveChallenges();
+        else
+            Resolve(RevealOutcomes.Timeout, null, null, []);
         return true;
     }
 
@@ -192,9 +352,10 @@ public sealed class Game
     }
 
     /// <summary>
-    /// Spieler verlässt das Spiel (verlassen oder entfernt), seine Zeitleiste mit ihm. War er vor dem Legen am Zug,
-    /// ist der Nächste dran und bekommt eine neue Karte; die alte ist verbraucht. Nach dem Auflösen geht es mit
-    /// <see cref="NextTurn"/> beim Spieler nach ihm weiter.
+    /// Spieler verlässt das Spiel (verlassen oder entfernt), seine Zeitleiste und Chips mit ihm. War er vor dem
+    /// Auflösen am Zug, ist der Nächste dran und bekommt eine neue Karte; die alte ist verbraucht, und wer sie schon
+    /// angezweifelt hat, bekommt seinen Chip zurück. Geht ein Anzweifler, zählt sein Zweifel nicht mehr. Nach dem
+    /// Auflösen geht es mit <see cref="NextTurn"/> beim Spieler nach ihm weiter.
     /// </summary>
     public void RemovePlayer(string playerId)
     {
@@ -204,6 +365,9 @@ public sealed class Game
         var wasTurn = index == _turn;
         _order.RemoveAt(index);
         _timelines.Remove(playerId);
+        _chips.Remove(playerId);
+        _challenges.RemoveAll(c => c.PlayerId == playerId);
+        _passed.Remove(playerId);
         if (_order.Count == 0)
         {
             _turn = 0;
@@ -213,9 +377,15 @@ public sealed class Game
         if (index < _turn)
             _turn--;
         if (!wasTurn)
-            return;
-        if (_phase == GamePhases.Guess)
         {
+            if (_phase == GamePhases.Challenge && AllDecided())
+                ResolveChallenges();
+            return;
+        }
+        if (_phase is GamePhases.Guess or GamePhases.Challenge)
+        {
+            foreach (var challenge in _challenges)
+                _chips[challenge.PlayerId] += GameRules.ChallengeCost;
             _turn %= _order.Count;
             DrawFor(_order[_turn]);
         }
@@ -238,20 +408,74 @@ public sealed class Game
         Deadline?.ToUnixTimeMilliseconds(),
         _reveal,
         _result,
-        _phase == GamePhases.Guess ? _selection : null);
+        _phase == GamePhases.Guess ? _selection : null,
+        _phase == GamePhases.Challenge ? _placedGap : null,
+        _phase == GamePhases.Challenge ? [.. _challenges] : [],
+        _phase == GamePhases.Challenge ? [.. _passed] : [],
+        _bonus);
 
-    // Zeitleisten sind aufgedeckt (SPEC 17.4): Jahr, Titel und Interpret dürfen an alle.
+    // Zeitleisten sind aufgedeckt (SPEC 17.4): Jahr, Titel und Interpret dürfen an alle. Die gelegte, noch nicht
+    // aufgelöste Karte steht nicht darin, nur ihre Lücke (GameView.PlacedGap).
     private TimelineView Timeline(string playerId) => new(playerId,
-        _timelines[playerId].Select(c => new TimelineCardView(c.Edition, c.Number, c.Year, c.Title, c.Artist)).ToArray());
+        _timelines[playerId].Select(c => new TimelineCardView(c.Edition, c.Number, c.Year, c.Title, c.Artist)).ToArray(),
+        _chips.GetValueOrDefault(playerId));
+
+    // Passt die Karte in Lücke gap? Die linke Nachbarkarte darf nicht später, die rechte nicht früher sein; ein
+    // gleiches Jahr daneben zählt also auf beiden Seiten (SPEC 17.6).
+    private static bool Fits(List<DeckCard> line, int gap, DeckCard card) =>
+        (gap == 0 || line[gap - 1].Year <= card.Year) && (gap == line.Count || card.Year <= line[gap].Year);
+
+    // An die richtige Stelle (hinter Karten mit gleichem Jahr); liefert die Lücke.
+    private static int InsertSorted(List<DeckCard> line, DeckCard card)
+    {
+        var gap = line.FindIndex(c => c.Year > card.Year);
+        if (gap < 0)
+            gap = line.Count;
+        line.Insert(gap, card);
+        return gap;
+    }
+
+    private string? TurnActionError(string playerId)
+    {
+        if (_phase != GamePhases.Guess || _current is null)
+            return RoomErrors.WrongPhase;
+        return playerId == Turn ? null : RoomErrors.NotYourTurn;
+    }
+
+    private string? DecisionError(string playerId)
+    {
+        if (_phase != GamePhases.Challenge || _current is null)
+            return RoomErrors.WrongPhase;
+        if (playerId == Turn)
+            return RoomErrors.OwnCard;
+        if (!_chips.ContainsKey(playerId))
+            return RoomErrors.UnknownPlayer;
+        if (_passed.Contains(playerId) || _challenges.Any(c => c.PlayerId == playerId))
+            return RoomErrors.AlreadyDecided;
+        return null;
+    }
+
+    // Alle außer dem Spieler am Zug haben angezweifelt oder „Kein Zweifel“ getippt.
+    private bool AllDecided() =>
+        _order.Where(p => p != Turn).All(p => _passed.Contains(p) || _challenges.Any(c => c.PlayerId == p));
 
     // Erst hier gehen Jahr, Titel und Interpret der gezogenen Karte an die Geräte (SPEC 17.5).
-    private void Resolve(string outcome, int? gap)
+    private void Resolve(string outcome, int? gap, string? takenBy, IReadOnlyList<ChallengeResultView> challenges)
     {
         var c = _current!;
         _reveal = new RevealView(c.Seq, c.PlayerId, c.Card.Edition, c.Card.Number, c.Card.AppleId,
-            c.Card.Year, c.Card.Title, c.Card.Artist, gap, outcome);
+            c.Card.Year, c.Card.Title, c.Card.Artist, gap, outcome, takenBy, challenges);
         _phase = GamePhases.Reveal;
+        ClearChallenge();
+    }
+
+    private void ClearChallenge()
+    {
         _selection = null;
+        _placedGap = null;
+        _challengeEndsAt = null;
+        _challenges.Clear();
+        _passed.Clear();
     }
 
     private void Finish(string reason, IReadOnlyList<string> winners)
@@ -277,7 +501,8 @@ public sealed class Game
         _current = card is null ? null : new Drawn(card, player, _seq, _time.GetUtcNow() + _rules.PlayLead);
         _heardAt = null;
         _reveal = null;
-        _selection = null;
+        _bonus = null;
+        ClearChallenge();
         if (card is null)
         {
             var most = _order.Max(p => _timelines[p].Count);

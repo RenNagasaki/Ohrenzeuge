@@ -414,8 +414,8 @@ Mehrere Spieler an verschiedenen Orten spielen eine Runde Ohrenzeuge gemeinsam, 
 1. Jeder Spieler bekommt eine aufgedeckte Startkarte (Jahr sichtbar) als Beginn seiner Zeitleiste. Die Reihenfolge der Spieler lost der Server beim Start aus.
 2. Reihum ist ein Spieler **am Zug**. Der Server zieht eine Karte aus den gewählten Editionen (gespielte Karten nicht doppelt, nur Karten mit Apple-ID, siehe 17.6). Alle hören den Song.
 3. Der Spieler am Zug legt die verdeckte Karte in seiner Zeitleiste an die Stelle, an der er das Jahr vermutet. Statt zu legen kann er 3 Chips abgeben („Karte kaufen“): Die Karte kommt dann ohne Anzweifeln an die richtige Stelle.
-4. Die anderen können innerhalb einer kurzen Frist **anzweifeln** (kostet einen Chip) und eine andere Lücke in der Zeitleiste des Spielers am Zug wählen. Jede Lücke kann nur einer wählen; wer zuerst zweifelt, wählt zuerst.
-5. **Auflösen** zeigt allen Jahr, Titel, Interpret und Cover. Richtig gelegt → Karte bleibt beim Spieler am Zug. Falsch gelegt → sie geht an den Anzweifler mit der richtigen Lücke (es kann nur einen geben), sonst ist sie weg.
+4. Nach dem Legen kommt immer ein eigener Schritt zum **Anzweifeln** (User-Entscheidung 15.10.2026, aus Fairness auch ohne Chips): Die anderen können eine andere Lücke in der Zeitleiste des Spielers am Zug wählen (kostet einen Chip) oder „Kein Zweifel“ tippen. Jede Lücke kann nur einer wählen; wer zuerst zweifelt, wählt zuerst. Der Schritt endet, wenn alle entschieden haben, der Spielleiter „Jetzt auflösen“ tippt oder die Frist (falls eingestellt) abläuft.
+5. **Auflösen** zeigt allen Jahr, Titel, Interpret und Cover. Richtig gelegt → Karte bleibt beim Spieler am Zug. Falsch gelegt → sie geht an den ersten Anzweifler mit richtiger Lücke (wegen „gleiches Jahr“ können zwei Lücken richtig sein), sonst ist sie weg.
 6. Optional: Wer Titel und Interpret nennt, bekommt einen Chip. Das läuft mündlich; der Spielleiter bestätigt per Tipp.
 7. Wer zuerst die Zielzahl an Karten hat, gewinnt (geprüft am Ende jedes Zugs, auch für Anzweifler).
 
@@ -437,7 +437,7 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 |---|---|---|
 | Zielzahl (Startkarte zählt mit) | 10 | 5–15 |
 | Zugfrist ab Songstart; wer bis dahin nicht gelegt hat, verliert die Karte (sie ist weg) | 90 s | aus oder frei 15–600 s (User 15.10.2026, vorher 60/90/120) |
-| Frist zum Anzweifeln nach dem Legen | 15 s | 10–30 s |
+| Frist zum Anzweifeln nach dem Legen | 15 s | aus oder 10–30 s (User 15.10.2026; ohne Frist endet der Schritt, wenn alle entschieden haben oder der Spielleiter auflöst) |
 | Chips zu Beginn / höchstens | 2 / 5 | 0–5 / 3–10 |
 | Anzweifeln | 1 Chip | — |
 | Song überspringen (Spieler am Zug, neue Karte, Zug bleibt) | 1 Chip | — |
@@ -470,7 +470,7 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 - **10b Raum und Beitritt:** SignalR-Hub, Raum eröffnen (Editionen, Einstellungen aus 17.6), Code, Link `/r/{code}` und QR-Code, Lobby mit Namen, Wiederbeitritt nach Verbindungsverlust, Spieler entfernen, Rolle wandert, Grenzen und Ablauf aus 17.6, WebSockets in `docs/BETRIEB.md`. Abnahme: zwei Browser am PC und ein iPhone in einer Lobby, Neuladen behält den Platz.
 - **10c Ziehen und Start:** Spiel starten, Startkarten, Reihenfolge, Server zieht (nur Karten mit Apple-ID, nicht doppelt), Startsignal, jedes Gerät bereitet vor und spielt; Raumeinstellung „Sofort abspielen“ (Standard an, sonst Knopf „Hören“; Rückfall auf den Knopf, wenn ein Gerät den Start verweigert), iPhone-Test zum Start ohne Tipp (17.5). Karte verwerfen. Abnahme: alle hören denselben Song, niemand sieht vorher Titel oder Jahr.
 - **10d Zeitleiste, Legen und Auflösen:** Zeitleiste je Spieler, Legen in eine Lücke, Zugfrist, Auflösen mit Jahr/Titel/Interpret/Cover, richtig/falsch, gleiches Jahr, nächster Zug, Zug überspringen, Sieg bei Zielzahl, Spiel beenden. Abnahme: ganzes Spiel ohne Chips bis zum Sieg.
-- **10e Chips:** Anzweifeln mit Frist und einmaligen Lücken, Karte an den richtigen Anzweifler, Song überspringen, Karte kaufen, Bonus mit Bestätigung, Höchstmaß. Abnahme: alle Chip-Fälle in einer Runde.
+- **10e Chips:** Anzweifeln als eigener Schritt (Frist optional) mit einmaligen Lücken, Karte an den richtigen Anzweifler, Song überspringen, Karte kaufen, Bonus mit Bestätigung, Höchstmaß. Abnahme: alle Chip-Fälle in einer Runde.
 - **10f Tisch-Ansicht:** Tisch-Gerät, Großanzeige am PC, „Ton nur am Tisch“.
 - **10g Abschluss:** `docs/TESTPLAN.md` um Multiplayer ergänzen, README und CLAUDE.md nachziehen, Testlauf auf dem Server hinter dem Reverse Proxy.
 
@@ -510,7 +510,7 @@ Ereignisse an die Geräte: `RoomUpdated(room)` an alle im Raum bei jeder Änderu
 
 ### 17.10 Umsetzung Zeitleiste, Legen und Auflösen (10d)
 
-**Zug in Phasen** (`game.phase`): `guess` (Song läuft, der Spieler am Zug legt) → `reveal` (aufgelöst, der Song läuft weiter) → nächster Zug. Das Spiel endet in `over`. In 10e kommt das Anzweifeln zwischen `guess` und `reveal`.
+**Zug in Phasen** (`game.phase`): `guess` (Song läuft, der Spieler am Zug legt) → `reveal` (aufgelöst, der Song läuft weiter) → nächster Zug. Das Spiel endet in `over`. Seit 10e liegt der Schritt `challenge` (Anzweifeln) zwischen `guess` und `reveal` (17.11).
 
 **Hub** (Antwort und Fehlerkennungen wie 17.8, neu: `not-your-turn`, `wrong-phase`, `invalid-gap`):
 
@@ -528,3 +528,30 @@ Ereignisse an die Geräte: `RoomUpdated(room)` an alle im Raum bei jeder Änderu
 **`room.game`** zusätzlich: `phase`, `timelines` (`[{ playerId, cards: [{ edition, number, year, title, artist }] }]`, aufgedeckt), `deadline` (Unix-ms, nur in `guess` mit Zugfrist und erst nach `SongHeard`), `selection` (Lücke, an der der Spieler am Zug überlegt, nur in `guess`), `reveal` und `result` (`{ reason, winners }`, nur in `over`). **`reveal`** ist ein eigenes Objekt neben `draw`: `{ seq, playerId, edition, card, appleId, year, title, artist, gap, outcome }` mit `outcome` = `correct` | `wrong` | `timeout` (`gap` dann `null`). Erst hier stehen Jahr, Titel und Interpret der gezogenen Karte. `draw` bleibt unverändert und während `reveal` stehen (der Song läuft weiter). Der Hub-Test prüft über ein ganzes Spiel: Jahr, Titel und Interpret stehen nur unter `timelines` und `reveal`, und von der gezogenen Karte steht nichts in einer Nachricht, solange sie nicht aufgelöst ist.
 
 **Gerät:** Der Spieler am Zug sieht seine Zeitleiste mit Lücken-Knöpfen („Hier: zwischen 1975 und 1983“); Antippen wählt (und meldet die Wahl per `SelectGap`), „Karte legen: …“ legt. Die anderen sehen „Ben überlegt: zwischen 1975 und 1983.“ (vorher „Ben überlegt noch.“) und in Bens Zeitleiste die gestrichelte Markierung „Ben überlegt hier“. Zugfrist im Formular „Regeln anpassen“: Häkchen „Zugfrist“ und Sekundenfeld (15–600); ein ungültiger Wert wird gemeldet, nicht still ersetzt. Restzeit für alle („Noch 1:05 zum Legen.“, die letzten 10 s in der Akzentfarbe). Die Auflösung nutzt den Block aus dem Einzelspiel (im Raum in den Spielbereich umgehängt): Jahr, Titel und Interpret vom Server, Cover und Albumdaten von Apple über die Apple-ID, Werk und Titelbild nur aus der Edition (`workImage`), darüber ein Satz zum Ergebnis; „Falscher Song?“ gibt es im Raum nicht. „Nächster Zug“ sehen, wer gerade gelegt hat, und der Spielleiter, die anderen einen Hinweis. Die Spielerliste zeigt alle Zeitleisten mit „3 von 10 Karten“, die gerade richtig gelegte Karte hervorgehoben. Spielende: Siegertext über dem Ticket, Liste „Ergebnis“ mit dem Sieger oben, für den Spielleiter „Zurück in die Lobby“, für alle „Raum verlassen“.
+
+### 17.11 Umsetzung Chips (10e)
+
+**Zug in Phasen:** `guess` → `challenge` → `reveal`. `PlaceCard` löst nicht mehr sofort auf, sondern öffnet immer den Schritt `challenge` (User-Entscheidung 15.10.2026: aus Fairness auch dann, wenn niemand Chips hat). Ohne Anzweifeln lösen nur „Karte kaufen“ (`outcome` = `bought`) und eine abgelaufene Zugfrist (`timeout`, gelegt ist ja nichts) auf. Der Schritt endet,
+- sobald alle anderen Spieler angezweifelt oder „Kein Zweifel“ getippt haben (auch Spieler ohne Chips entscheiden, sie können nur „Kein Zweifel“),
+- wenn der Spielleiter „Jetzt auflösen“ tippt (etwa wenn jemand nicht reagiert oder getrennt ist), oder
+- wenn die Frist zum Anzweifeln abläuft (`challengeSeconds` ab dem Legen, nicht ab Ton; 0 = ohne Frist). `RoomManager.Sweep` löst dann auf wie bei der Zugfrist.
+
+Die Zugfrist gilt nur in `guess`; nach dem Legen läuft nur noch die Frist zum Anzweifeln. `game.deadline` ist in `challenge` deren Ende.
+
+**Hub** (neue Fehlerkennungen: `no-chips`, `gap-taken`, `already-decided`, `own-card`, `rule-off`, `no-bonus`):
+
+| Aufruf | Wer, wann | Wirkung |
+|---|---|---|
+| `ChallengeCard(gap)` | alle außer dem Spieler am Zug, `challenge`, ≥ 1 Chip, noch nicht entschieden | Lücke in der Zeitleiste des Spielers am Zug anzweifeln. Nicht die gelegte, keine schon gewählte (`gap-taken`). Der Chip ist sofort weg. Reihenfolge = Eingang beim Server (ein Lock). |
+| `PassChallenge()` | wie oben, ohne Chip | „Kein Zweifel“. |
+| `ResolveChallenges()` | Spielleiter, `challenge` | Sofort auflösen. |
+| `SkipSong()` | Spieler am Zug, `guess`, ≥ 1 Chip | Neue Karte, der Zug bleibt; die Zugfrist startet mit dem neuen Ton neu. Ein angesagter Bonus verfällt mit der alten Karte. |
+| `BuyCard()` | Spieler am Zug, `guess`, Regel an, ≥ 3 Chips | Karte sortiert in die eigene Zeitleiste (hinter Karten gleichen Jahres), auflösen ohne Anzweifeln. |
+| `ClaimBonus()` | Spieler am Zug, `guess` oder `challenge`, Regel an, einmal je Karte | „Ich kenne Titel und Interpret“; er sagt es mündlich an. |
+| `ConfirmBonus(bool)` | Spielleiter, `reveal`, nach `ClaimBonus` | Bestätigt: +1 Chip, nie über das Höchstmaß. Wer bis „Nächster Zug“ nicht entscheidet, lässt den Bonus verfallen. |
+
+**Auflösen nach dem Anzweifeln:** Richtig gelegt → die Karte bleibt beim Spieler am Zug, die Anzweifler haben ihren Chip verloren. Falsch gelegt → die Karte geht an den ersten Anzweifler mit richtiger Lücke und kommt sortiert in **seine** Zeitleiste; ohne richtigen Anzweifler ist sie weg. Wer die Karte bekommt und damit die Zielzahl erreicht, gewinnt. Verlässt der Spieler am Zug während `challenge` das Spiel, bekommen die Anzweifler ihre Chips zurück und der Nächste zieht. Geht ein Anzweifler, zählt sein Zweifel nicht mehr (der Chip ist mit ihm weg); haben dann alle anderen entschieden, wird aufgelöst.
+
+**`room.game`** zusätzlich: je Zeitleiste `chips`; `placedGap` (nur `challenge`; die Karte steht noch nicht in der Zeitleiste), `challenges` (`[{ playerId, gap }]`, nur `challenge`), `passed` (Spieler-Ids, nur `challenge`), `bonus` (`null` | `claimed` | `confirmed` | `rejected`). `reveal` zusätzlich: `takenBy` (wer die Karte bekommen hat, `null` = weg) und `challenges` (`[{ playerId, gap, correct }]`). `draw` bleibt unverändert; in `challenge` steht nirgends etwas über den gezogenen Song (Hub-Test über alle Chip-Fälle mit `Spoilers.AssertNone`).
+
+**Gerät:** Der Spieler am Zug sieht „Du hast 2 Chips.“ mit „Song überspringen (1 Chip)“, „Karte kaufen (3 Chips)“ (nur mit der Regel) und „Ich kenne Titel und Interpret“; Knöpfe ohne genug Chips sind gesperrt. Im Schritt Anzweifeln sehen alle die Zeitleiste des Spielers am Zug mit „Ben hat hier gelegt“, vergebenen Lücken („Cleo zweifelt hier an“) und, wer darf, freien Lücken zum Wählen; „Anzweifeln: vor 1985 (1 Chip)“ schickt ab, „Kein Zweifel“ verzichtet. Darunter „Noch unentschieden: …“, die Restzeit („Noch 0:12 zum Anzweifeln.“) und für den Spielleiter „Jetzt auflösen“. Die Auflösung nennt das Ergebnis mit Anzweifler bzw. Kauf; die Karte ist in der Zeitleiste dessen hervorgehoben, der sie bekommen hat. Die Bonus-Frage mit „Bonus bestätigen“ / „Ablehnen“ steht für den Spielleiter unter Titel und Interpret, alle anderen sehen nur den Hinweis. Die Spielerliste zeigt die Chips je Spieler. Im Formular „Regeln anpassen“ gibt es für die Frist zum Anzweifeln „ohne Frist“.

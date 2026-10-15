@@ -165,10 +165,38 @@
         <button id="gamePlaceBtn" class="btn btn-primary btn-wide" type="button" disabled>Erst eine Lücke wählen</button>
         <p id="gamePlaceInfo" class="room-status" aria-live="polite"></p>
       </section>
+      <!-- Chips (10e): nur der Spieler am Zug. Überspringen und Kaufen vor dem Legen, Bonus bis zum Auflösen. -->
+      <section class="game-chips" id="gameChips" aria-labelledby="gameChipsText" hidden>
+        <p id="gameChipsText" class="game-chips-text"></p>
+        <div class="game-chips-row">
+          <button id="gameSkipSong" class="btn btn-quiet" type="button">Song überspringen (1 Chip)</button>
+          <button id="gameBuy" class="btn btn-quiet" type="button">Karte kaufen (3 Chips)</button>
+        </div>
+        <button id="gameBonus" class="btn btn-quiet btn-wide" type="button">Ich kenne Titel und Interpret</button>
+      </section>
+      <p class="game-bonus-note" id="gameBonusNote" aria-live="polite" hidden></p>
+      <!-- Anzweifeln (10e): nach dem Legen, bis alle entschieden haben, der Spielleiter auflöst oder die Frist um ist. -->
+      <section class="game-challenge" id="gameChallenge" aria-labelledby="gameChallengeText" hidden>
+        <p id="gameChallengeText" class="game-challenge-text" aria-live="polite"></p>
+        <ol id="gameChallengeList" class="timeline timeline-place"></ol>
+        <button id="gameChallengeBtn" class="btn btn-primary btn-wide" type="button" hidden>Erst eine Lücke wählen</button>
+        <button id="gamePass" class="btn btn-quiet btn-wide" type="button" hidden>Kein Zweifel</button>
+        <p id="gameChallengeWait" class="room-status" aria-live="polite"></p>
+        <button id="gameResolve" class="btn btn-quiet btn-wide" type="button" hidden>Jetzt auflösen</button>
+        <p id="gameChallengeInfo" class="room-status" aria-live="polite"></p>
+      </section>
       <!-- Auflösung: app.js hängt #reveal aus dem Einzelspiel in #gameRevealSlot (placeReveal). -->
       <section class="game-reveal" id="gameReveal" aria-labelledby="gameRevealText" hidden>
         <p id="gameRevealText" class="game-reveal-text" aria-live="polite"></p>
         <div id="gameRevealSlot"></div>
+        <!-- Bonus: erst Titel und Interpret sehen, dann bestätigen (nur Spielleitung). -->
+        <div class="game-bonus-confirm" id="gameBonusConfirm" hidden>
+          <p id="gameBonusQuestion" class="game-challenge-text"></p>
+          <div class="game-chips-row">
+            <button id="gameBonusYes" class="btn btn-primary" type="button">Bonus bestätigen</button>
+            <button id="gameBonusNo" class="btn btn-quiet" type="button">Ablehnen</button>
+          </div>
+        </div>
         <button id="gameNext" class="btn btn-primary btn-wide" type="button" hidden>Nächster Zug</button>
         <p id="gameNextHint" class="room-status"></p>
       </section>

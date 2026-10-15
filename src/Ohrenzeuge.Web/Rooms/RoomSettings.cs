@@ -2,8 +2,8 @@ namespace Ohrenzeuge.Web.Rooms;
 
 /// <summary>
 /// Spielregeln eines Raums mit den Standards aus SPEC 17.6. <c>AutoPlay</c> werten seit 10c die Geräte aus,
-/// <c>Target</c> und <c>TurnSeconds</c> nutzt das Spiel seit 10d (<see cref="GameRules"/>), die Chip-Regeln ab 10e.
-/// <c>AlwaysPreview</c>: Alle hören nur die 30-Sekunden-Vorschau, auch wenn alle angemeldet sind (schwerer). <c>TurnSeconds</c> = 0 heißt „keine Zugfrist“, sonst frei zwischen <see cref="MinTurnSeconds"/> und <see cref="MaxTurnSeconds"/>.
+/// <c>Target</c> und <c>TurnSeconds</c> nutzt das Spiel seit 10d (<see cref="GameRules"/>), die Chip-Regeln seit 10e.
+/// <c>AlwaysPreview</c>: Alle hören nur die 30-Sekunden-Vorschau, auch wenn alle angemeldet sind (schwerer). <c>TurnSeconds</c> = 0 heißt „keine Zugfrist“, sonst frei zwischen <see cref="MinTurnSeconds"/> und <see cref="MaxTurnSeconds"/>. <c>ChallengeSeconds</c> = 0 heißt „Anzweifeln ohne Frist“ (User 15.10.2026): Der Schritt endet, wenn alle entschieden haben oder der Spielleiter auflöst.
 /// </summary>
 public sealed record RoomSettings(
     int Target = 10,
@@ -25,7 +25,8 @@ public sealed record RoomSettings(
         if (Target is < 5 or > 15) return "Die Zielzahl muss zwischen 5 und 15 Karten liegen.";
         if (TurnSeconds != 0 && TurnSeconds is < MinTurnSeconds or > MaxTurnSeconds)
             return $"Die Zugfrist muss aus sein oder zwischen {MinTurnSeconds} und {MaxTurnSeconds} Sekunden liegen.";
-        if (ChallengeSeconds is < 10 or > 30) return "Die Frist zum Anzweifeln muss zwischen 10 und 30 Sekunden liegen.";
+        if (ChallengeSeconds != 0 && ChallengeSeconds is < 10 or > 30)
+            return "Die Frist zum Anzweifeln muss aus sein oder zwischen 10 und 30 Sekunden liegen.";
         if (StartChips is < 0 or > 5) return "Zu Beginn gibt es 0 bis 5 Chips.";
         if (MaxChips is < 3 or > 10) return "Das Höchstmaß an Chips muss zwischen 3 und 10 liegen.";
         if (StartChips > MaxChips) return "Zu Beginn kann es nicht mehr Chips geben als das Höchstmaß.";

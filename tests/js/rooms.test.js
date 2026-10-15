@@ -54,7 +54,7 @@ test("readSettings: Standard, Texte aus den Auswahlfeldern, ungültige Werte", (
 
 test("SETTING_CHOICES entsprechen den Spielräumen aus SPEC 17.6", () => {
   assert.deepEqual(Rooms.SETTING_CHOICES.target, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-  assert.deepEqual(Rooms.SETTING_CHOICES.challengeSeconds, [10, 15, 20, 25, 30]);
+  assert.deepEqual(Rooms.SETTING_CHOICES.challengeSeconds, [0, 10, 15, 20, 25, 30]);
   assert.deepEqual(Rooms.SETTING_CHOICES.maxChips, [3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(Rooms.choiceLabel("challengeSeconds", 15), "15 s");
   assert.equal(Rooms.choiceLabel("target", 10), "10");
@@ -319,4 +319,107 @@ test("shouldReportHeard: nur der Spieler am Zug, nur die laufende Ziehung, nur o
   assert.equal(Rooms.shouldReportHeard(playing, "b", seq + 1), false);
   assert.equal(Rooms.shouldReportHeard(withGame({ deadline: 5 }), "b", seq), false);
   assert.equal(Rooms.shouldReportHeard(null, "b", seq), false);
+});
+
+// ---------- Chips und Anzweifeln (10e) ----------
+// Ben ist am Zug (Zeitleiste [1985]), Anna leitet. chips: { a, b, c }.
+const withChips = (changes, chips = { a: 2, b: 2, c: 2 }) => {
+  const room = withGame(changes);
+  room.game.timelines = room.game.timelines.map((t) => ({ ...t, chips: chips[t.playerId] }));
+  room.settings = { ...Rooms.DEFAULT_SETTINGS, ...(changes.settings || {}) };
+  return room;
+};
+const challenging = (changes = {}, chips) =>
+  withChips({ phase: "challenge", placedGap: 1, challenges: [], passed: [], ...changes }, chips);
+
+test("Einstellungen: Anzweifeln ohne Frist oder 10–30 s", () => {
+  assert.deepEqual(Rooms.SETTING_CHOICES.challengeSeconds, [0, 10, 15, 20, 25, 30]);
+  assert.equal(Rooms.choiceLabel("challengeSeconds", 0), "ohne Frist");
+  assert.equal(Rooms.readSettings({ challengeSeconds: "0" }).challengeSeconds, 0);
+  assert.equal(Rooms.readSettings({ challengeSeconds: "5" }).challengeSeconds, 15);
+  assert.equal(Rooms.settingsSummary({ ...Rooms.DEFAULT_SETTINGS, challengeSeconds: 0 })[2], "Anzweifeln ohne Frist");
+  assert.equal(Rooms.chipText(1), "1 Chip");
+  assert.equal(Rooms.chipText(0), "0 Chips");
+});
+
+test("chipActions: Überspringen und Kaufen vor dem Legen, Bonus bis zum Auflösen, nur für den Spieler am Zug", () => {
+  const two = Rooms.chipActions(withChips({}), "b");
+  assert.equal(two.text, "Du hast 2 Chips.");
+  assert.deepEqual([two.skip, two.buy, two.bonus], [{ show: true, ok: true }, { show: true, ok: false }, { show: true, ok: true, claimed: false }]);
+  assert.equal(Rooms.chipActions(withChips({}, { a: 0, b: 3, c: 0 }), "b").buy.ok, true);
+  assert.equal(Rooms.chipActions(withChips({}, { a: 0, b: 0, c: 0 }), "b").skip.ok, false);
+  assert.equal(Rooms.chipActions(withChips({ settings: { buyCard: false } }), "b").buy.show, false);
+  assert.equal(Rooms.chipActions(withChips({ settings: { bonus: false } }), "b").bonus.show, false);
+  assert.equal(Rooms.chipActions(withChips({}), "a").show, false);
+
+  const claimed = Rooms.chipActions(challenging({ bonus: "claimed" }), "b");
+  assert.deepEqual([claimed.skip.show, claimed.buy.show, claimed.bonus], [false, false, { show: true, ok: false, claimed: true }]);
+  assert.equal(Rooms.chipActions(withChips({ phase: "reveal" }), "b").show, false);
+});
+
+test("challengeState: Text je Rolle, wer noch überlegt, wer auflösen darf", () => {
+  const open = challenging();
+  assert.equal(Rooms.challengeState(open, "b").text, "Du hast gelegt: nach 1985. Jetzt dürfen die anderen anzweifeln.");
+  const anna = Rooms.challengeState(open, "a");
+  assert.equal(anna.text, "Ben hat gelegt: nach 1985. Zweifelst du? Wähle eine andere Lücke (1 Chip).");
+  assert.deepEqual([anna.can, anna.canPass, anna.resolve, anna.waiting], [true, true, true, "Noch unentschieden: Cleo und Anna."]);
+  const cleo = Rooms.challengeState(open, "c");
+  assert.deepEqual([cleo.resolve, cleo.can], [false, true]);
+  assert.equal(Rooms.challengeState(open, "b").canPass, false);
+
+  const decided = challenging({ challenges: [{ playerId: "a", gap: 0 }], passed: ["c"] });
+  assert.equal(Rooms.challengeState(decided, "a").text, "Ben hat gelegt: nach 1985. Du zweifelst an: vor 1985.");
+  assert.equal(Rooms.challengeState(decided, "c").text, "Ben hat gelegt: nach 1985. Du zweifelst nicht.");
+  assert.equal(Rooms.challengeState(decided, "c").waiting, "");
+  assert.equal(Rooms.challengeState(decided, "c").canPass, false);
+
+  const broke = challenging({}, { a: 2, b: 2, c: 0 });
+  assert.equal(Rooms.challengeState(broke, "c").text, "Ben hat gelegt: nach 1985. Du hast keine Chips zum Anzweifeln.");
+  assert.deepEqual([Rooms.challengeState(broke, "c").can, Rooms.challengeState(broke, "c").canPass], [false, true]);
+  assert.equal(Rooms.challengeState(withChips({}), "a").show, false);
+});
+
+test("challengeSlots: gelegte und vergebene Lücken gesperrt, freie wählbar, nur wer darf", () => {
+  const room = challenging({ placedGap: 1, challenges: [] });
+  const slots = Rooms.challengeSlots(room, "a", 0);
+  assert.deepEqual(slots.map((s) => (s.kind === "card" ? s.card.year : `${s.state}:${s.selectable}:${s.picked}`)),
+    ["free:true:true", 1985, "placed:false:false"]);
+  assert.equal(slots[2].byName, "Ben");
+
+  const taken = Rooms.challengeSlots(challenging({ challenges: [{ playerId: "c", gap: 0 }] }), "a", 0);
+  assert.deepEqual([taken[0].state, taken[0].byName, taken[0].selectable, taken[0].picked], ["taken", "Cleo", false, false]);
+  assert.equal(Rooms.challengeSlots(room, "b").some((s) => s.selectable), false);   // eigene Karte
+  assert.deepEqual(Rooms.challengeSlots(withChips({}), "a"), []);
+});
+
+test("bonusState: Hinweis vor dem Auflösen, Bestätigung nur für den Spielleiter", () => {
+  assert.deepEqual(Rooms.bonusState(withChips({}), "a"), { text: "", confirm: false });
+  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "a").text, "Ben sagt, Titel und Interpret zu kennen.");
+  const revealed = (bonus) => withChips({ phase: "reveal", bonus, reveal: { playerId: "b", outcome: "correct" } });
+  assert.deepEqual(Rooms.bonusState(revealed("claimed"), "a"), { text: "Hat Ben Titel und Interpret richtig angesagt?", confirm: true });
+  assert.equal(Rooms.bonusState(revealed("claimed"), "c").confirm, false);
+  assert.equal(Rooms.bonusState(revealed("claimed"), "b").text, "Der Spielleiter bestätigt gleich deinen Bonus.");
+  assert.equal(Rooms.bonusState(revealed("confirmed"), "c").text, "Bonus für Ben bestätigt.");
+  assert.equal(Rooms.bonusState(revealed("rejected"), "b").text, "Bonus abgelehnt.");
+  // Spielleiterin selbst am Zug: Sie bestätigt sich selbst.
+  const own = withChips({ phase: "reveal", turn: "a", bonus: "claimed", reveal: { playerId: "a", outcome: "correct" } });
+  assert.deepEqual(Rooms.bonusState(own, "a"), { text: "Hast du Titel und Interpret richtig angesagt? Bestätige selbst.", confirm: true });
+});
+
+test("revealText: Anzweifeln und Kauf", () => {
+  const revealed = (reveal) => withChips({ phase: "reveal", reveal: { playerId: "b", challenges: [], ...reveal } });
+  assert.equal(Rooms.revealText(revealed({ outcome: "wrong", takenBy: "a", challenges: [{ playerId: "a", gap: 0, correct: true }] }), "a"),
+    "Ben lag falsch, du hast richtig angezweifelt. Die Karte gehört dir!");
+  assert.equal(Rooms.revealText(revealed({ outcome: "wrong", takenBy: "a" }), "b"), "Leider falsch. Anna hat richtig angezweifelt und bekommt die Karte.");
+  assert.equal(Rooms.revealText(revealed({ outcome: "wrong", takenBy: "a" }), "c"), "Falsch gelegt. Anna hat richtig angezweifelt und bekommt die Karte.");
+  assert.equal(Rooms.revealText(revealed({ outcome: "correct", takenBy: "b", challenges: [{ playerId: "a", gap: 0, correct: false }] }), "c"),
+    "Richtig! Ben behält die Karte. Anzweifeln ging daneben.");
+  assert.equal(Rooms.revealText(revealed({ outcome: "bought", takenBy: "b" }), "b"), "Gekauft! Die Karte liegt an der richtigen Stelle.");
+  assert.equal(Rooms.revealText(revealed({ outcome: "bought", takenBy: "b" }), "a"), "Ben hat die Karte für 3 Chips gekauft.");
+});
+
+test("deadlineState: Frist zum Anzweifeln, ohne Frist nichts", () => {
+  assert.deepEqual(Rooms.deadlineState(challenging({ deadline: 12_000 }), "a", 0, 0), { seconds: 12, text: "Noch 0:12 zum Anzweifeln." });
+  assert.deepEqual(Rooms.deadlineState(challenging({ deadline: 12_000 }), "b", 0, 0), { seconds: 12, text: "Noch 0:12." });
+  assert.equal(Rooms.deadlineState(challenging({ deadline: null }), "a", 0, 0), null);
 });
