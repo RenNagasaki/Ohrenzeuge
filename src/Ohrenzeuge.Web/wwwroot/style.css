@@ -298,6 +298,15 @@ kbd {
   border: 1.5px solid var(--gold); color: var(--gold); white-space: nowrap;
 }
 .room-status { margin: 10px 0 0; font-size: 15px; }
+.room-start { margin-top: 14px; }
+/* Spiel (10c): Zug, Ticket des gezogenen Songs, Wiedergabe; die Startkarten stehen in der Spielerliste */
+.room-game { display: flex; flex-direction: column; gap: 18px; }
+.game-turn { margin: 0; font-family: var(--display); font-weight: 900; font-size: 34px; line-height: 1.05; color: var(--ticket); }
+.game-listen { min-height: 64px; font-size: 22px; font-weight: 700; }
+.room-game .room-status { margin: 0; text-align: center; }
+.room-player.is-turn { outline: 2px solid var(--accent); }
+.room-player-card { display: block; font-weight: 400; font-size: 14px; color: var(--ticket); opacity: .85; }
+.room-player-card b { font-family: var(--display); font-weight: 900; font-size: 18px; color: var(--accent); }
 .room-editions li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
 .room-rules-head { margin-top: 18px; }
 .room-rules li { font-size: 15px; }
@@ -368,7 +377,7 @@ kbd {
       "leave  editions"
       ".      editions";
   }
-  .room-ticket { grid-area: ticket; }
+  .room-ticket, .room-game { grid-area: ticket; }
   .room-share { grid-area: share; grid-template-columns: 168px 1fr; }
   .room-qr { width: 168px; height: 168px; }
   .room-leave { grid-area: leave; }

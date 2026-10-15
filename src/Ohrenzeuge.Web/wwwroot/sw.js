@@ -1,6 +1,6 @@
 // Service Worker: App-Dateien network-first mit Cache-Fallback, jsQR und Schriften cache-first.
 // Anfragen an /api/* und an Apple-Domains werden nie gecacht. VERSION bei jeder Änderung hochzählen.
-const VERSION = "ohrenzeuge-v19";
+const VERSION = "ohrenzeuge-v22";
 const SHELL = [
   "./", "./index.html", "./style.css", "./editions.js", "./keys.js", "./matching.js", "./prepare.js", "./rooms.js", "./app.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"

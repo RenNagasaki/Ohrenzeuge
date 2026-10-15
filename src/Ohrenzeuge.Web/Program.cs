@@ -28,6 +28,7 @@ builder.Services.AddSingleton<ICardPdfRenderer, CardPdfRenderer>();
 // Online-Multiplayer (SPEC 17): Räume nur im Speicher, Echtzeit über SignalR.
 builder.Services.Configure<RoomOptions>(builder.Configuration.GetSection(RoomOptions.Section));
 builder.Services.AddSingleton<IRoomManager, RoomManager>();
+builder.Services.AddSingleton<IGameRandom, SecureGameRandom>();
 builder.Services.AddSingleton<IJoinAttemptLimiter, JoinAttemptLimiter>();
 builder.Services.AddHostedService<RoomSweeper>();
 builder.Services.AddSignalR();

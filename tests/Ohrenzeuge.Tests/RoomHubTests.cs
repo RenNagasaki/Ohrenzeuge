@@ -8,11 +8,21 @@ using Ohrenzeuge.Web.Rooms;
 
 namespace Ohrenzeuge.Tests;
 
-/// <summary>Zusätzlich eine Edition ohne jede Apple-ID (Raum damit lässt sich nicht eröffnen).</summary>
+/// <summary>
+/// Zusätzlich eine Edition ohne jede Apple-ID (Raum damit lässt sich nicht eröffnen) und eine mit sechs spielbaren
+/// Karten, deren Titel, Interpreten und Jahre sich in den Nachrichten leicht wiederfinden lassen.
+/// </summary>
 public sealed class RoomFactory : OhrenzeugeFactory
 {
+    public static string TitleOf(int card) => $"Geheimtitel {card}";
+    public static string ArtistOf(int card) => $"Geheimband {card}";
+
     public RoomFactory()
     {
+        var cards = string.Join(",", Enumerable.Range(1, 6).Select(n =>
+            $$"""{ "card": {{n}}, "title": "{{TitleOf(n)}}", "artist": "{{ArtistOf(n)}}", "year": {{1970 + n}}, "appleId": "50{{n}}" }"""));
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(DataPath)!, "mit-songs.json"),
+            $$"""{ "slug": "mit-songs", "code": "MS", "name": "Mit Songs", "color": "#993366", "cards": [ {{cards}} ] }""");
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(DataPath)!, "ohne-songs.json"), """
             { "slug": "ohne-songs", "code": "OS", "name": "Ohne Songs", "color": "#336699",
               "cards": [ { "card": 1, "title": "Song", "artist": "Band", "year": 1990 } ] }
@@ -25,12 +35,19 @@ internal sealed class Device : IAsyncDisposable
 {
     public HubConnection Connection { get; }
     public Channel<RoomView> Updates { get; } = Channel.CreateUnbounded<RoomView>();
+
+    /// <summary>Jede Nachricht <see cref="RoomHub.RoomUpdated"/> so, wie sie über die Leitung kam (Spoiler-Test).</summary>
+    public List<JsonElement> Raw { get; } = [];
     public Channel<string> Removed { get; } = Channel.CreateUnbounded<string>();
 
     private Device(HubConnection connection)
     {
         Connection = connection;
-        connection.On<RoomView>(RoomHub.RoomUpdated, room => Updates.Writer.TryWrite(room));
+        connection.On<JsonElement>(RoomHub.RoomUpdated, json =>
+        {
+            lock (Raw) Raw.Add(json.Clone());
+            Updates.Writer.TryWrite(json.Deserialize<RoomView>(JsonSerializerOptions.Web)!);
+        });
         connection.On<string>(RoomHub.Removed, reason => Removed.Writer.TryWrite(reason));
     }
 
@@ -53,6 +70,9 @@ internal sealed class Device : IAsyncDisposable
 
     public Task<HubReply> Invoke(string method, params object?[] args) =>
         Connection.InvokeCoreAsync<HubReply>(method, args);
+
+    public Task<JsonElement> InvokeRaw(string method, params object?[] args) =>
+        Connection.InvokeCoreAsync<JsonElement>(method, args);
 
     /// <summary>Wartet auf den nächsten Stand, der die Bedingung erfüllt (ältere werden übersprungen).</summary>
     public async Task<RoomView> NextUpdate(Func<RoomView, bool> match)
@@ -167,6 +187,93 @@ public class RoomHubTests(RoomFactory factory) : IClassFixture<RoomFactory>
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         Assert.Contains("<base href=\"/\">", await page.Content.ReadAsStringAsync());
         Assert.True((await anna.Invoke("LeaveRoom")).Ok);
+    }
+
+    [Fact]
+    public async Task StartAndDiscard_SendNoSongDataBeforeReveal()
+    {
+        await using var anna = await Device.ConnectAsync(factory);
+        await using var ben = await Device.ConnectAsync(factory);
+        await using var cleo = await Device.ConnectAsync(factory);
+
+        var code = (await anna.Invoke("CreateRoom", Request("Anna", "mit-songs"))).Room!.Code;
+        Assert.Equal(RoomErrors.NotEnoughPlayers, (await anna.Invoke("StartGame")).ErrorCode);
+        var benSeat = (await ben.Invoke("JoinRoom", code, "Ben")).You!;
+        Assert.Equal(RoomErrors.NotHost, (await ben.Invoke("StartGame")).ErrorCode);
+
+        // Ganze Songs nur, wenn alle angemeldet sind (SPEC 17.2).
+        Assert.True((await anna.Invoke("SetFullSongs", true)).Room!.PreviewOnly);
+        Assert.False((await ben.Invoke("SetFullSongs", true)).Room!.PreviewOnly);
+        Assert.True((await anna.NextUpdate(r => !r.PreviewOnly)).Players.All(p => p.FullSongs));
+
+        var startReply = await anna.InvokeRaw("StartGame");
+        Assert.True(startReply.GetProperty("ok").GetBoolean());
+        var started = await ben.NextUpdate(r => r.State == RoomStates.Playing);
+        var draw = started.Game!.Draw!;
+        Assert.Equal(2, started.Game.StartCards.Count);
+        Assert.Equal("mit-songs", draw.Edition);
+        Assert.Equal($"50{draw.Card}", draw.AppleId);
+        Assert.InRange(draw.StartsAt - started.ServerTime, 1000, 5000);   // Vorlauf zum Vorbereiten
+
+        // Kein Beitritt mehr, Wiederbeitritt schon.
+        Assert.Equal(RoomErrors.GameRunning, (await cleo.Invoke("JoinRoom", code, "Cleo")).ErrorCode);
+        await ben.Connection.StopAsync();
+        await using var benAgain = await Device.ConnectAsync(factory);
+        var back = await benAgain.InvokeRaw("Rejoin", code, benSeat.Key);
+        Assert.Equal(draw.Seq, back.GetProperty("room").GetProperty("game").GetProperty("draw").GetProperty("seq").GetInt32());
+
+        // Verwerfen: nur der Spielleiter, derselbe Spieler, neue Karte.
+        Assert.Equal(RoomErrors.NotHost, (await benAgain.Invoke("DiscardCard")).ErrorCode);
+        var discardReply = await anna.InvokeRaw("DiscardCard");
+        var next = (await benAgain.NextUpdate(r => r.Game?.Draw?.Seq == draw.Seq + 1)).Game!.Draw!;
+        Assert.Equal(draw.PlayerId, next.PlayerId);
+        Assert.NotEqual(draw.Card, next.Card);
+
+        // Spoiler-Schutz (SPEC 17.5): In keiner Nachricht stehen Titel, Interpret oder Jahr der gezogenen Karten.
+        // Jahr, Titel und Interpret gibt es nur bei den aufgedeckten Startkarten.
+        var drawn = new[] { draw.Card, next.Card };
+        var messages = new List<JsonElement> { startReply, back, discardReply };
+        lock (anna.Raw) messages.AddRange(anna.Raw);
+        lock (benAgain.Raw) messages.AddRange(benAgain.Raw);
+        Assert.Contains(messages, m => m.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.Object);
+        foreach (var message in messages)
+        {
+            var text = message.GetRawText();
+            foreach (var card in drawn)
+            {
+                Assert.DoesNotContain(RoomFactory.TitleOf(card), text);
+                Assert.DoesNotContain(RoomFactory.ArtistOf(card), text);
+            }
+            AssertSongDataOnlyInStartCards(message, inStartCards: false);
+            var room = message.TryGetProperty("room", out var inner) ? inner : message;
+            if (room.ValueKind == JsonValueKind.Object && room.TryGetProperty("game", out var game)
+                && game.ValueKind == JsonValueKind.Object && game.GetProperty("draw") is { ValueKind: JsonValueKind.Object } d)
+            {
+                Assert.Equal(["seq", "playerId", "edition", "card", "appleId", "startsAt"], d.EnumerateObject().Select(p => p.Name));
+            }
+        }
+
+        Assert.True((await benAgain.Invoke("LeaveRoom")).Ok);
+        Assert.True((await anna.Invoke("LeaveRoom")).Ok);
+    }
+
+    private static void AssertSongDataOnlyInStartCards(JsonElement element, bool inStartCards)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    Assert.False(!inStartCards && property.Name is "year" or "title" or "artist",
+                        $"„{property.Name}“ außerhalb der Startkarten: {element.GetRawText()}");
+                    AssertSongDataOnlyInStartCards(property.Value, inStartCards || property.Name == "startCards");
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                    AssertSongDataOnlyInStartCards(item, inStartCards);
+                break;
+        }
     }
 }
 

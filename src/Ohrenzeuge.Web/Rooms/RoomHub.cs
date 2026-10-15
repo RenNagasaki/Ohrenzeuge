@@ -20,6 +20,8 @@ public sealed record HubReply(bool Ok, string? ErrorCode = null, string? Error =
 /// Echtzeit für den Multiplayer (SPEC 17.5). Reicht nur an <see cref="IRoomManager"/> weiter und verteilt den neuen
 /// Stand an die Gruppe des Raums (Gruppenname = Raumcode). Ereignisse an die Geräte: <see cref="RoomUpdated"/>,
 /// <see cref="RoomClosed"/> (an alle im Raum) und <see cref="Removed"/> (an ein Gerät, das seinen Platz verloren hat).
+/// Das Startsignal ist kein eigenes Ereignis: <see cref="RoomUpdated"/> trägt den Spielstand, und eine neue
+/// <see cref="DrawView.Seq"/> heißt „neue Karte, ab <see cref="DrawView.StartsAt"/> abspielen“.
 /// </summary>
 public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEditionCatalog catalog, IOverrideStore overrides) : Hub
 {
@@ -70,6 +72,18 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     }
 
     public Task<HubReply> KickPlayer(string? playerId) => Publish(rooms.Kick(Context.ConnectionId, playerId));
+
+    /// <summary>
+    /// Spiel starten (SPEC 17.4). Der Stapel entsteht jetzt aus Katalog und Zuordnungen; später vorbereitete Karten
+    /// kommen erst im nächsten Spiel dazu.
+    /// </summary>
+    public Task<HubReply> StartGame() =>
+        Publish(rooms.Start(Context.ConnectionId, slugs => GameDeck.Build(slugs.Select(catalog.Find).OfType<Edition>(), overrides)));
+
+    public Task<HubReply> DiscardCard() => Publish(rooms.Discard(Context.ConnectionId));
+
+    /// <summary>Ganze Songs oder nur Vorschau auf diesem Gerät (SPEC 17.2): Sobald einer nur die Vorschau hat, spielen alle sie.</summary>
+    public Task<HubReply> SetFullSongs(bool fullSongs) => Publish(rooms.SetFullSongs(Context.ConnectionId, fullSongs));
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {

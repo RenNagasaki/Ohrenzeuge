@@ -99,3 +99,96 @@ test("goneText nennt den Code", () => {
   assert.match(Rooms.goneText("idle", "AB23"), /AB23.*30 Minuten/);
   assert.match(Rooms.goneText("etwas", "AB23"), /AB23/);
 });
+
+// ---------- Spiel (Schritt 10c) ----------
+
+const draw = (seq, startsAt) => ({ seq, playerId: "b", edition: "kino-serie", card: 42, appleId: "123", startsAt });
+
+test("clockOffset: Serveruhr minus Geräteuhr, ohne Serverzeit 0", () => {
+  assert.equal(Rooms.clockOffset(10500, 10000), 500);
+  assert.equal(Rooms.clockOffset(undefined, 10000), 0);
+});
+
+test("playPlan: neue Ziehung mit Sofort abspielen startet zum Serverzeitpunkt", () => {
+  // Server ist 500 ms voraus: Start um 12000 Serverzeit = 11500 Gerätezeit, jetzt 10000 → 1500 ms warten.
+  assert.deepEqual(Rooms.playPlan({ lastSeq: null, draw: draw(1, 12000), autoPlay: true, offset: 500, now: 10000 }),
+    { action: "queue", auto: true, late: false, delay: 1500 });
+  // Vorbereitung dauert länger als der Vorlauf: sofort.
+  assert.equal(Rooms.playPlan({ lastSeq: 1, draw: draw(2, 12000), autoPlay: true, offset: 0, now: 13000 }).delay, 0);
+});
+
+test("playPlan: ohne Sofort abspielen und bei spätem Beitritt Knopf „Hören“", () => {
+  assert.deepEqual(Rooms.playPlan({ lastSeq: 1, draw: draw(2, 12000), autoPlay: false, offset: 0, now: 10000 }),
+    { action: "queue", auto: false, late: false, delay: 2000 });
+  const late = Rooms.playPlan({ lastSeq: null, draw: draw(2, 12000), autoPlay: true, offset: 0, now: 12000 + Rooms.LATE_MS + 1 });
+  assert.equal(late.auto, false);
+  assert.equal(late.late, true);
+  assert.equal(Rooms.playPlan({ lastSeq: null, draw: draw(2, 12000), autoPlay: true, offset: 0, now: 12000 + Rooms.LATE_MS }).auto, true);
+});
+
+test("playPlan: gleiche Ziehung bleibt, leerer Stapel stoppt einmal", () => {
+  assert.deepEqual(Rooms.playPlan({ lastSeq: 3, draw: draw(3, 0), autoPlay: true, now: 99999 }), { action: "keep" });
+  assert.deepEqual(Rooms.playPlan({ lastSeq: 3, draw: null, autoPlay: true, now: 0 }), { action: "stop" });
+  assert.deepEqual(Rooms.playPlan({ lastSeq: null, draw: null, autoPlay: true, now: 0 }), { action: "stop" });
+  assert.deepEqual(Rooms.playPlan({ lastSeq: Rooms.STOPPED, draw: null, autoPlay: true, now: 0 }), { action: "keep" });
+});
+
+const players = [
+  { id: "a", name: "Anna", connected: true, isHost: true },
+  { id: "b", name: "Ben", connected: true, isHost: false },
+  { id: "c", name: "Cleo", connected: false, isHost: false },
+];
+const lobby = { state: "lobby", hostId: "a", players: players.slice(0, 1), minPlayers: 2, maxPlayers: 8 };
+const playing = {
+  state: "playing", hostId: "a", players, minPlayers: 2, maxPlayers: 8,
+  game: {
+    order: ["b", "c", "a"], turn: "b", cardsLeft: 10, draw: draw(1, 0),
+    startCards: [
+      { playerId: "b", edition: "kino-serie", number: 7, year: 1985, title: "Erster", artist: "Band" },
+      { playerId: "c", edition: "kino-serie", number: 8, year: 1999, title: "Zweiter", artist: "Chor" },
+      { playerId: "a", edition: "kino-serie", number: 9, year: 2012, title: "Dritter", artist: "Solo" },
+    ],
+  },
+};
+
+test("startState: nur der Spielleiter in der Lobby, ab zwei Spielern", () => {
+  assert.deepEqual(Rooms.startState(lobby, "a"), { show: true, ok: false, hint: "Zum Starten braucht es mindestens 2 Spieler." });
+  assert.deepEqual(Rooms.startState({ ...lobby, players: players.slice(0, 2) }, "a"), { show: true, ok: true, hint: "" });
+  assert.equal(Rooms.startState({ ...lobby, players: players.slice(0, 2) }, "b").show, false);
+  assert.equal(Rooms.startState(playing, "a").show, false);
+});
+
+test("turnText und seatingOrder: Reihenfolge des Spiels mit Startkarten", () => {
+  assert.equal(Rooms.turnText(playing, "b"), "Du bist am Zug.");
+  assert.equal(Rooms.turnText(playing, "a"), "Ben ist am Zug.");
+  assert.equal(Rooms.turnText(lobby, "a"), "");
+
+  const seats = Rooms.seatingOrder(playing);
+  assert.deepEqual(seats.map((s) => [s.player.name, s.isTurn, s.startCard.year]), [["Ben", true, 1985], ["Cleo", false, 1999], ["Anna", false, 2012]]);
+  assert.equal(Rooms.startCardText(seats[0].startCard), "Erster – Band");
+  assert.deepEqual(Rooms.seatingOrder(lobby).map((s) => [s.player.name, s.startCard]), [["Anna", null]]);
+});
+
+test("usePreview: im Raum Vorschau für alle, sobald einer sie braucht", () => {
+  assert.equal(Rooms.usePreview(null, true), false);
+  assert.equal(Rooms.usePreview(null, false), true);
+  assert.equal(Rooms.usePreview({ previewOnly: true }, true), true);
+  assert.equal(Rooms.usePreview({ previewOnly: false }, true), false);
+  assert.equal(Rooms.usePreview({ previewOnly: false }, false), true);
+});
+
+test("playbackNote und settingsSummary: Raumregel „nur Vorschau“", () => {
+  const room = { previewOnly: true, settings: { ...Rooms.DEFAULT_SETTINGS, alwaysPreview: true }, players: [{ id: "a", name: "Anna", fullSongs: true }] };
+  assert.equal(Rooms.playbackNote(room, "a"), "Alle hören die 30-Sekunden-Vorschau (Regel des Raums).");
+  assert.ok(Rooms.settingsSummary(room.settings).includes("Nur 30-Sekunden-Vorschau"));
+  assert.ok(!Rooms.settingsSummary(Rooms.DEFAULT_SETTINGS).includes("Nur 30-Sekunden-Vorschau"));
+  assert.equal(Rooms.readSettings({ alwaysPreview: true }).alwaysPreview, true);
+});
+
+test("playbackNote: nennt, wer nur die Vorschau hat", () => {
+  const room = (flags) => ({ previewOnly: flags.some((f) => !f), players: flags.map((f, i) => ({ id: "abc"[i], name: ["Anna", "Ben", "Cleo"][i], fullSongs: f })) });
+  assert.equal(Rooms.playbackNote(room([true, true]), "a"), "Alle hören ganze Songs.");
+  assert.equal(Rooms.playbackNote(room([true, false]), "a"), "Alle hören die 30-Sekunden-Vorschau, weil Ben nicht mit Apple Music verbunden ist.");
+  assert.equal(Rooms.playbackNote(room([true, false]), "b"), "Alle hören die 30-Sekunden-Vorschau, weil du nicht mit Apple Music verbunden bist.");
+  assert.equal(Rooms.playbackNote(room([false, false, true]), "c"), "Alle hören die 30-Sekunden-Vorschau, weil 2 Spieler nicht mit Apple Music verbunden sind.");
+});

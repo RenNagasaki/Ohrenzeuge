@@ -59,6 +59,11 @@ const el = {
   roomDialog: $("#roomDialog"), roomName: $("#roomName"), joinForm: $("#joinForm"), joinCode: $("#joinCode"),
   joinBtn: $("#joinBtn"), joinPreview: $("#joinPreview"), createForm: $("#createForm"), createEditions: $("#createEditions"),
   createSettings: $("#createSettings"), createBtn: $("#createBtn"), roomInfo: $("#roomInfo"),
+  roomStart: $("#roomStart"), roomLobbyParts: document.querySelectorAll(".room-lobby"),
+  roomPlayParts: document.querySelectorAll(".room-play"),
+  gameTurn: $("#gameTurn"), gameEdition: $("#gameEdition"), gameCardNo: $("#gameCardNo"), gameStatus: $("#gameStatus"),
+  gameListen: $("#gameListen"), gamePlay: $("#gamePlay"), gameRestart: $("#gameRestart"), gameDiscard: $("#gameDiscard"),
+  gameConn: $("#gameConn"),
 };
 
 const state = {
@@ -119,7 +124,8 @@ function notice(text) {
   el.notice.hidden = !text;
 }
 
-function setStatus(text) { el.cardStatus.textContent = text; }
+// Die Wiedergabe-Logik ist für Einzelspiel und Online-Spiel dieselbe; nur die Anzeige liegt im Spiel woanders.
+function setStatus(text) { (inGame() ? el.gameStatus : el.cardStatus).textContent = text; }
 
 function updateConnectChip() {
   const ok = state.music && state.music.isAuthorized;
@@ -134,7 +140,7 @@ const PREVIEW_NOTICE = "Nicht verbunden: Es laufen nur 30-Sekunden-Vorschauen. F
 function syncAuthorization() {
   const music = state.music;
   if (!music) return;
-  music.previewOnly = !music.isAuthorized;
+  applyPlaybackMode();
   updateConnectChip();
   if (!music.isAuthorized) {
     notice(PREVIEW_NOTICE);
@@ -144,6 +150,11 @@ function syncAuthorization() {
   } else {
     notice("");
   }
+}
+
+// Vorschau oder ganzer Song: im Raum für alle gleich (Rooms.usePreview, SPEC 17.2).
+function applyPlaybackMode() {
+  if (state.music) state.music.previewOnly = Rooms.usePreview(inRoom() ? online.room : null, state.music.isAuthorized);
 }
 
 // Geladene Karte neu einreihen: nach einem Wechsel des Anmeldestatus (richtiger Modus) und nach dem Ende
@@ -173,6 +184,10 @@ function readyText() {
 }
 
 function enableControls(on) {
+  if (inGame()) {
+    el.gamePlay.disabled = el.gameRestart.disabled = !on;
+    return;
+  }
   el.play.disabled = !on;
   el.restart.disabled = !on;
   el.reveal.disabled = !state.current;
@@ -232,6 +247,9 @@ async function init() {
   // Raum nicht abwarten: Lobby und Wiederbeitritt brauchen MusicKit nicht.
   startOnline(isRoomPath, roomCode);
   await setupMusic();
+  // Lief beim Wiederbeitritt schon ein Song, konnte er ohne MusicKit nicht vorbereitet werden.
+  reportFullSongs();
+  if (inGame()) syncGameDraw(true);
 
   if (link) openCardLink(link);
   else if (isCardPath) notice("Dieser Kartenlink ist unvollständig. Bitte die Karte scannen oder die Nummer eintippen.");
@@ -270,6 +288,7 @@ async function setupMusic() {
     state.music.addEventListener("playbackTimeDidChange", onPlaybackTime);
     state.music.addEventListener("authorizationStatusDidChange", async () => {
       syncAuthorization();
+      reportFullSongs();
       await checkUserStorefront();
       requeueCurrent();
     });
@@ -525,6 +544,11 @@ function bindEvents() {
   el.roomShare.addEventListener("click", shareRoom);
   el.roomShare.textContent = shareLabel();
   el.roomLeave.addEventListener("click", leaveRoom);
+  el.roomStart.addEventListener("click", startGame);
+  el.gamePlay.addEventListener("click", togglePlay);
+  el.gameRestart.addEventListener("click", restart);
+  el.gameListen.addEventListener("click", listen);
+  el.gameDiscard.addEventListener("click", discardCard);
   // Enter in einem Nummernfeld öffnet das PDF wie ein Klick auf den Link (ohne Submit-Knopf sendet der Browser
   // ein Formular mit zwei Feldern nicht von selbst ab).
   for (const input of [el.printFrom, el.printTo]) {
@@ -957,14 +981,14 @@ function onPlaybackChange() {
   if (!state.music.isPlaying) setAudible(false);
   if (state.music.isPlaying) {
     state.hasPlayed = true;
+    el.gameListen.hidden = true;
     setState("playing");
     setStatus(playingText());
   } else if (ended && state.hasPlayed) {
     state.hasPlayed = false;
     setState("ready");
-    requeueCurrent(state.music.previewOnly
-      ? "Vorschau zu Ende. Noch einmal abspielen oder auflösen."
-      : "Zu Ende. Noch einmal abspielen oder auflösen.");
+    const again = inGame() ? "Noch einmal abspielen?" : "Noch einmal abspielen oder auflösen.";
+    requeueCurrent(`${state.music.previewOnly ? "Vorschau zu Ende" : "Zu Ende"}. ${again}`);
   } else if (document.body.dataset.state === "playing") {
     setState("ready");
     setStatus("Pausiert.");
@@ -1239,10 +1263,11 @@ async function resetTrack() {
   await reveal();
 }
 
-/* ---------- Online-Raum (SPEC 17, Schritt 10b) ---------- */
+/* ---------- Online-Raum (SPEC 17, Schritte 10b/10c) ---------- */
 
-// Raum und Lobby über SignalR (/hub/rooms). Der Server entscheidet alles; hier nur Anzeige, Formulare und der
-// Wiederbeitritt mit dem gespeicherten Schlüssel (oz-room) nach Neuladen oder Verbindungsverlust.
+// Raum, Lobby und Spiel über SignalR (/hub/rooms). Der Server entscheidet alles; hier nur Anzeige, Formulare, der
+// Wiederbeitritt mit dem gespeicherten Schlüssel (oz-room) nach Neuladen oder Verbindungsverlust und das Abspielen
+// der gezogenen Karte (syncGameDraw).
 const online = {
   hub: null,         // signalR.HubConnection
   starting: null,    // Promise von hub.start()
@@ -1250,6 +1275,9 @@ const online = {
   room: null,        // letzter Stand vom Server (RoomView)
   retryTimer: 0,
   busy: false,       // Eröffnen/Beitreten läuft
+  drawSeq: null,     // zuletzt umgesetzte Ziehung (game.draw.seq), Rooms.STOPPED bei leerem Stapel
+  offset: 0,         // Serveruhr − Geräteuhr in ms (grob, für den gemeinsamen Start)
+  autoTimer: 0,      // Start beim Signal bzw. Prüfung, ob danach Ton kam
 };
 
 const SETTING_SELECTS = [
@@ -1263,9 +1291,12 @@ const SETTING_SWITCHES = [
   ["buyCard", "Karte kaufen für 3 Chips"],
   ["bonus", "Bonus-Chip für Titel und Interpret"],
   ["autoPlay", "Sofort abspielen beim Startsignal (sonst Knopf „Hören“)"],
+  ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer)"],
 ];
 
 function inRoom() { return !el.roomStage.hidden; }
+
+function inGame() { return inRoom() && !!online.room && online.room.state === "playing"; }
 
 // Einzelspiel und Lobby schließen sich aus. Beim Wechsel in den Raum endet die Wiedergabe der Einzelkarte.
 function showRoomStage(on) {
@@ -1307,7 +1338,7 @@ async function invokeRoom(method, ...args) {
   return hub.invoke(method, ...args);
 }
 
-function setRoomConn(text) { el.roomConn.textContent = text; }
+function setRoomConn(text) { el.roomConn.textContent = el.gameConn.textContent = text; }
 
 function scheduleRejoin(ms = 5000) {
   clearTimeout(online.retryTimer);
@@ -1344,6 +1375,14 @@ function enterRoom(reply) {
   showRoomStage(true);
   setRoomConn("Verbunden.");
   renderRoom(reply.room);
+  reportFullSongs();
+}
+
+// Dem Raum melden, ob dieses Gerät ganze Songs spielen kann. Ohne MusicKit noch nicht: Der Server nimmt bis dahin
+// „nur Vorschau“ an, und nach setupMusic kommt die Meldung.
+function reportFullSongs() {
+  if (!online.seat || !state.music) return;
+  invokeRoom("SetFullSongs", !!state.music.isAuthorized).catch(() => { /* beim nächsten Wiederbeitritt */ });
 }
 
 function onRoomUpdated(room) {
@@ -1361,11 +1400,22 @@ function leftRoom(reason) {
 
 function exitRoom(message) {
   clearTimeout(online.retryTimer);
+  const hadGame = online.drawSeq !== null;
+  if (hadGame) endGamePlayback();
   online.seat = null;
   online.room = null;
+  online.drawSeq = null;
   store.remove("oz-room");
   if (online.hub) online.hub.stop().catch(() => {});
   showRoomStage(false);
+  applyPlaybackMode();
+  if (hadGame) {
+    // Die Karte des Spiels gehört nicht ins Einzelspiel.
+    el.cardNo.textContent = "––––";
+    setState("idle");
+    setStatus("Scanne eine Karte, um zu starten.");
+    enableControls(false);
+  }
   notice(message);
   // Akzentfarbe wieder wie im Einzelspiel (die Lobby färbt nach der ersten Edition des Raums).
   if (state.current) showEdition(state.edition);
@@ -1380,19 +1430,38 @@ async function leaveRoom() {
 
 function renderRoom(room) {
   online.room = room;
+  online.offset = Rooms.clockOffset(room.serverTime, Date.now());
   const me = online.seat.playerId;
   const isHost = room.hostId === me;
+  const playing = room.state === "playing";
+  for (const part of el.roomLobbyParts) part.hidden = playing;
+  for (const part of el.roomPlayParts) part.hidden = !playing;
   const first = state.editions.get(room.editions[0]);
-  if (first) applyAccent(first.color);
+  if (first && !(playing && state.edition && online.drawSeq !== null)) applyAccent(first.color);
 
   el.roomCode.textContent = room.code;
   el.roomLink.textContent = Rooms.roomLink(location.origin, room.code);
   const qr = `api/rooms/${room.code}/qr.svg`;
   if (el.roomQr.getAttribute("src") !== qr) el.roomQr.src = qr;
 
-  el.roomPlayersHead.textContent = `Spieler (${room.players.length} von ${room.maxPlayers})`;
-  el.roomPlayers.replaceChildren(...room.players.map((p) => roomPlayerItem(p, p.id === me, isHost)));
-  el.roomStatus.textContent = Rooms.lobbyStatus(room) + (isHost ? " Du leitest den Raum." : "");
+  el.roomPlayersHead.textContent = playing ? "Spieler und Startkarten" : `Spieler (${room.players.length} von ${room.maxPlayers})`;
+  el.roomPlayers.replaceChildren(...Rooms.seatingOrder(room).map((seat) => roomPlayerItem(seat, seat.player.id === me, isHost)));
+  const start = Rooms.startState(room, me);
+  el.roomStatus.textContent = playing
+    ? [isHost ? "Du leitest das Spiel." : "", Rooms.playbackNote(room, me)].filter(Boolean).join(" ")
+    : [Rooms.lobbyStatus(room), isHost ? "Du leitest den Raum." : "", start.hint, Rooms.playbackNote(room, me)].filter(Boolean).join(" ");
+  // Ein laufender Song behält seinen Modus; der neue gilt ab der nächsten Karte (syncGameDraw).
+  if (!playing) applyPlaybackMode();
+  el.roomStart.hidden = !start.show;
+  el.roomStart.disabled = !start.ok;
+
+  if (playing) {
+    el.gameTurn.textContent = Rooms.turnText(room, me);
+    el.gameDiscard.hidden = !isHost || !room.game.draw;
+    syncGameDraw();
+  } else if (online.drawSeq !== null) {
+    endGamePlayback();
+  }
 
   el.roomEditions.replaceChildren(...room.editions.map((slug) => {
     const edition = state.editions.get(slug);
@@ -1411,18 +1480,28 @@ function renderRoom(room) {
   }));
 }
 
-function roomPlayerItem(player, isMe, iAmHost) {
+function roomPlayerItem({ player, startCard, isTurn }, isMe, iAmHost) {
   const li = document.createElement("li");
   li.className = "room-player";
   li.classList.toggle("is-away", !player.connected);
+  li.classList.toggle("is-turn", isTurn);
   const name = document.createElement("span");
   name.className = "room-player-name";
   name.textContent = player.name;
-  const notes = [isMe && "Du", !player.connected && "getrennt"].filter(Boolean);
+  const notes = [isMe && "Du", isTurn && "am Zug", !player.fullSongs && "nur Vorschau", !player.connected && "getrennt"].filter(Boolean);
   if (notes.length) {
     const small = document.createElement("small");
     small.textContent = notes.join(" · ");
     name.appendChild(small);
+  }
+  // Startkarte (aufgedeckt): Jahr groß, dahinter Titel und Interpret.
+  if (startCard) {
+    const card = document.createElement("span");
+    card.className = "room-player-card";
+    const year = document.createElement("b");
+    year.textContent = startCard.year;
+    card.append(year, ` · ${Rooms.startCardText(startCard)}`);
+    name.appendChild(card);
   }
   li.appendChild(name);
   if (player.isHost) {
@@ -1451,6 +1530,138 @@ async function kickPlayer(player) {
   } catch (err) {
     el.roomStatus.textContent = "Keine Verbindung zum Server: " + errText(err);
   }
+}
+
+async function startGame() {
+  el.roomStart.disabled = true;
+  try {
+    const reply = await invokeRoom("StartGame");
+    if (!reply.ok) el.roomStatus.textContent = reply.error;
+  } catch (err) {
+    el.roomStatus.textContent = "Keine Verbindung zum Server: " + errText(err);
+  } finally {
+    if (online.room) el.roomStart.disabled = !Rooms.startState(online.room, online.seat.playerId).ok;
+  }
+}
+
+async function discardCard() {
+  if (!confirm("Karte verwerfen? Der Song endet auf allen Geräten, und derselbe Spieler bekommt eine neue Karte.")) return;
+  try {
+    const reply = await invokeRoom("DiscardCard");
+    if (!reply.ok) setRoomConn(reply.error);
+  } catch (err) {
+    setRoomConn("Keine Verbindung zum Server: " + errText(err));
+  }
+}
+
+// Gezogene Karte umsetzen (SPEC 17.5): Neue Ziehung = Startsignal. Das Gerät bereitet den Song vor (queueSong) und
+// spielt mit „Sofort abspielen“ zum gemeinsamen Zeitpunkt selbst los, sonst zeigt es „Hören“. Der Server wartet nicht.
+// Vom Song kennt das Gerät nur Apple-ID und Nummer; state.current bekommt deshalb nur die Nummer.
+// again: dieselbe Ziehung noch einmal umsetzen (MusicKit war beim Wiederbeitritt noch nicht bereit).
+async function syncGameDraw(again = false) {
+  const room = online.room;
+  const draw = room.game.draw;
+  const plan = Rooms.playPlan({
+    lastSeq: again ? null : online.drawSeq, draw, autoPlay: room.settings.autoPlay, offset: online.offset, now: Date.now(),
+  });
+  if (plan.action === "keep") return;
+  online.drawSeq = draw ? draw.seq : Rooms.STOPPED;
+
+  const myLoad = ++state.loadToken;
+  clearTimeout(online.autoTimer);
+  el.gameListen.hidden = true;
+  await stopPlayback();
+  state.current = null;
+  state.appleId = null;
+  state.hasPlayed = false;
+  enableControls(false);
+
+  if (plan.action === "stop") {
+    el.gameEdition.textContent = "Stapel leer";
+    el.gameCardNo.textContent = "––––";
+    setState("idle");
+    setStatus("Es sind keine spielbaren Karten mehr übrig.");
+    return;
+  }
+
+  const edition = state.editions.get(draw.edition);
+  state.edition = edition || null;
+  if (edition) applyAccent(edition.color);
+  el.gameEdition.textContent = edition ? edition.name : "Karte";
+  el.gameCardNo.textContent = pad(draw.card);
+  state.current = { card: draw.card, online: true };
+  setState("loading");
+  if (!state.music) {
+    setStatus("Apple Music ist noch nicht bereit …");
+    return;
+  }
+  setStatus("Song wird vorbereitet …");
+  applyPlaybackMode();
+  try {
+    state.appleId = draw.appleId;
+    await queueSong(draw.appleId);
+  } catch (err) {
+    if (myLoad !== state.loadToken) return;
+    setState("idle");
+    setStatus("Fehler beim Laden: " + errText(err));
+    return;
+  }
+  if (myLoad !== state.loadToken) return;
+  setState("ready");
+  enableControls(true);
+  if (!plan.auto) {
+    offerListen(plan.late ? "Der Song läuft schon. Tippe auf „Hören“." : "Bereit. Tippe auf „Hören“.");
+    return;
+  }
+  const wait = Rooms.playPlan({ lastSeq: null, draw, autoPlay: true, offset: online.offset, now: Date.now() }).delay;
+  setStatus(wait > 0 ? "Gleich geht es los …" : "Startet …");
+  online.autoTimer = setTimeout(() => autoStart(myLoad), wait);
+}
+
+// Start ohne Tipp. Ob iOS das zulässt, ist offen (SPEC 17.5); verweigert das Gerät, kommt der Knopf „Hören“.
+function autoStart(myLoad) {
+  if (myLoad !== state.loadToken || !state.appleId) return;
+  console.info("Ohrenzeuge: Start ohne Tipp (Startsignal).");
+  requestPlay(0);
+  state.music.play().catch((err) => {
+    console.warn("Ohrenzeuge: Start ohne Tipp verweigert.", err);
+    if (myLoad === state.loadToken) refusedStart();
+  });
+  online.autoTimer = setTimeout(() => {
+    if (myLoad === state.loadToken && !state.audible) refusedStart();
+  }, Rooms.AUTOPLAY_TIMEOUT_MS);
+}
+
+function refusedStart() {
+  console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Hören“.");
+  clearTimeout(online.autoTimer);
+  if (state.music && state.music.isPlaying) state.music.pause().catch(() => {});
+  offerListen("Dein Gerät startet den Song nicht von selbst. Tippe auf „Hören“.");
+}
+
+function offerListen(text) {
+  setState("ready");
+  setStatus(text);
+  el.gameListen.hidden = false;
+}
+
+// Tipp auf „Hören“: play() ohne vorheriges await, sonst verweigert iOS den Ton.
+function listen() {
+  el.gameListen.hidden = true;
+  if (!state.music || !state.appleId) return;
+  requestPlay(state.music.currentPlaybackTime);
+  state.music.play().catch((err) => setStatus("Wiedergabe nicht möglich: " + errText(err)));
+}
+
+// Spiel vorbei oder Raum verlassen: Song beenden, nichts mehr starten.
+function endGamePlayback() {
+  ++state.loadToken;
+  clearTimeout(online.autoTimer);
+  el.gameListen.hidden = true;
+  online.drawSeq = null;
+  state.current = null;
+  state.appleId = null;
+  stopPlayback();
 }
 
 async function shareRoom() {

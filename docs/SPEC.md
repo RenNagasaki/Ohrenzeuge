@@ -381,7 +381,7 @@ Mehrere Spieler an verschiedenen Orten spielen eine Runde Ohrenzeuge gemeinsam, 
 
 ### 17.2 Ton
 
-- Jedes Gerät spielt selbst über MusicKit JS. **Spieler mit Apple-Music-Abo** hören den ganzen Song, **alle anderen die 30-Sekunden-Vorschau** (kein Konto, keine App nötig). Das Gerät zeigt an, was es spielt.
+- Jedes Gerät spielt selbst über MusicKit JS. **Spieler mit Apple-Music-Abo** können den ganzen Song hören, **alle anderen die 30-Sekunden-Vorschau** (kein Konto, keine App nötig). **Sobald ein Spieler im Raum nur die Vorschau hat, spielen alle die Vorschau** (User-Entscheidung 15.10.2026: Ganzer Song und Vorschau laufen an verschiedenen Stellen, gemeinsames Mithören klappt sonst nicht). Das Gerät zeigt an, was es spielt und warum.
 - Der Server schickt nur das Startsignal, keine Audiodaten und keine Weiterleitung von Streams.
 - Genaue Gleichzeitigkeit ist nicht nötig, weil jeder für sich hört. Ein grober Start (Signal mit Serverzeit) genügt.
 - Vorschauen sind ein Ausschnitt aus der Songmitte. Das ist im Spiel in Ordnung.
@@ -428,6 +428,7 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 | Karte kaufen (Spieler am Zug, vor dem Legen) | 3 Chips | an/aus, Standard an |
 | Bonus für Titel + Interpret | an, +1 Chip | an/aus |
 | Sofort abspielen beim Startsignal (sonst Knopf „Hören“ auf jedem Gerät, 17.5) | an | an/aus |
+| Nur 30-Sekunden-Vorschau, auch wenn alle Apple Music haben (schwerer; ergänzt 15.10.2026) | aus | an/aus |
 
 - **Gleiches Jahr:** Liegt eine Karte mit demselben Jahr daneben, zählen beide Seiten als richtig.
 - **Bonus:** Der Spieler am Zug tippt vor dem Auflösen „Ich kenne Titel und Interpret“, sagt es an, und nach dem Auflösen bestätigt der Spielleiter per Tipp. Ist der Spielleiter selbst am Zug, bestätigt er sich selbst. Keine Texteingabe, kein Textabgleich auf dem Server. Mehr als das Höchstmaß an Chips gibt es nicht.
@@ -476,3 +477,17 @@ Ereignisse an die Geräte: `RoomUpdated(room)` an alle im Raum bei jeder Änderu
 `room` enthält `code`, `state` (`lobby`), `hostId`, `editions`, `settings`, `players` (`id`, `name`, `connected`, `isHost`), `minPlayers`, `maxPlayers`, nie Schlüssel. `you` = `{ playerId, key }`; `key` sind 128 Bit Zufall (Base64url), gespeichert nur im Gerät unter `oz-room` zusammen mit dem Code. Getrennte Spieler behalten ihren Platz (und ihren Namen), bis der Raum endet oder der Spielleiter sie entfernt.
 
 **Frontend:** Knopf „Online mit anderen spielen“ öffnet den Dialog (Name, Beitreten per Code, Eröffnen mit Editionen und „Regeln anpassen“). Im Raum ersetzt die Lobby die Einzelspiel-Ansicht: Code groß auf dem Ticket, QR-Code und Link (Teilen bzw. Kopieren), Spieler mit Spielleitung und „getrennt“, für den Spielleiter „Entfernen“, Editionen, Regeln, „Raum verlassen“. Beim Laden und nach jedem Wiederverbinden tritt das Gerät mit dem gespeicherten Schlüssel automatisch wieder bei; `/r/{code}` öffnet den Dialog mit dem Code. Die Einstellungen werden in 10b nur gespeichert und angezeigt.
+
+### 17.9 Umsetzung Ziehen und Start (10c)
+
+**Hub:** `StartGame()` (nur Spielleiter, nur in der Lobby, ab 2 Spielern; Fehler `not-host`, `game-running`, `not-enough-players`, `not-enough-cards`) und `DiscardCard()` (nur Spielleiter; `not-playing`, `no-cards-left`). Nach dem Start antwortet `JoinRoom` mit `game-running`; `Rejoin` geht weiter. Ein eigenes Startsignal-Ereignis gibt es nicht: `RoomUpdated` trägt den Spielstand, und eine neue Ziehungsnummer ist das Startsignal.
+
+**`room`** bekommt `state` = `lobby` | `playing`, `serverTime` (Unix-ms, zum groben Abgleich der Geräteuhr) und `game`:
+
+- `order`: Spieler-Ids in der ausgelosten Reihenfolge, `turn`: wer am Zug ist, `cardsLeft`.
+- `startCards`: je Spieler `{ playerId, edition, number, year, title, artist }`. Startkarten sind aufgedeckt.
+- `draw`: `{ seq, playerId, edition, card, appleId, startsAt }` oder `null` (Stapel leer). **Nur das** geht vor dem Auflösen an die Geräte, nie Titel, Interpret oder Jahr (Hub-Test prüft die rohen Nachrichten). `startsAt` = Ziehzeit + `App:Rooms:PlayLead` (2 s).
+
+**Ablauf auf dem Server:** `Rooms/Game.cs` (reine Klasse, `TimeProvider`, Zufall über `IGameRandom`, im Betrieb kryptografisch). Der Stapel (`GameDeck.Build`) entsteht beim Start aus den Editionen des Raums: nur Karten mit gültiger Apple-ID (`EffectiveAppleId`), derselbe Song aus zwei Editionen nur einmal. Gezogene Karten verlassen den Stapel, also kommt im Raum keine Karte zweimal. Reihenfolge per Fisher-Yates, dann je Spieler eine Startkarte, dann die erste Karte für den ersten Spieler. Verwerfen: neue Karte, derselbe Spieler. Verlässt der Spieler am Zug den Raum oder wird entfernt, ist der Nächste dran und bekommt eine neue Karte. `NextTurn` (der Nächste zieht) steckt schon in der Klasse; der Hub ruft es ab 10d nach dem Auflösen auf.
+
+**Gerät:** Neue `seq` → laufenden Song stoppen, neuen vorbereiten (`queueSong`). Mit „Sofort abspielen“ startet das Gerät zum Zeitpunkt `startsAt` (Geräteuhr über `serverTime` grob abgeglichen; wer später fertig ist, startet sofort) ohne Tipp. Lehnt `play()` ab oder kommt nach 6 s kein Ton, hält das Gerät an und zeigt den Knopf „Hören“. Ohne „Sofort abspielen“ und bei einem Start, der mehr als 10 s zurückliegt (Neuladen, Wiederbeitritt), gibt es gleich den Knopf. **Vorschau für alle:** Jedes Gerät meldet per `SetFullSongs(bool)`, ob es bei Apple Music angemeldet ist (beim Betreten des Raums, nach `setupMusic` und bei jedem Wechsel der Anmeldung). Bis zur Meldung gilt „nur Vorschau“. `room.previewOnly` ist wahr, wenn die Raumeinstellung „Nur 30-Sekunden-Vorschau“ (`settings.alwaysPreview`) an ist oder sobald ein Spieler (auch ein getrennter) nicht gemeldet hat, ganze Songs zu können; `players[].fullSongs` zeigt es je Spieler („nur Vorschau“ in der Liste, Hinweis mit Namen unter der Liste). Das Gerät setzt `previewOnly` von MusicKit in der Lobby sofort, im Spiel erst beim nächsten Song; ein laufender Song behält seinen Modus. Anzeige im Spiel: wer am Zug ist, Ticket mit Edition und Nummer, Wiedergabe-Steuerung, für den Spielleiter „Karte verwerfen“, in der Spielerliste die Startkarten in Spielreihenfolge.

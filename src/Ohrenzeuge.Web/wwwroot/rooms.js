@@ -1,7 +1,7 @@
 "use strict";
 
-/* Ohrenzeuge – Online-Raum (SPEC 17.3, 17.6, Schritt 10b), ohne DOM: Raumcode und Beitrittslink, Anzeigename,
-   Einstellungen mit Auswahlwerten und Texte für die Lobby. Entscheiden tut der Server (RoomManager); hier steht nur,
+/* Ohrenzeuge – Online-Raum (SPEC 17.3–17.6, Schritte 10b/10c), ohne DOM: Raumcode und Beitrittslink, Anzeigename,
+   Einstellungen mit Auswahlwerten, Texte für Lobby und Spiel und der Plan, wann ein Gerät den gezogenen Song startet. Entscheiden tut der Server (RoomManager); hier steht nur,
    was die Oberfläche vorher prüfen oder anzeigen muss. Im Browser als window.OzRooms, in Node per require(). */
 
 (function (root) {
@@ -12,7 +12,7 @@
   // Standards aus SPEC 17.6; Schlüssel wie RoomSettings im Backend (camelCase über SignalR).
   const DEFAULT_SETTINGS = Object.freeze({
     target: 10, turnSeconds: 90, challengeSeconds: 15, startChips: 2, maxChips: 5,
-    buyCard: true, bonus: true, autoPlay: true,
+    buyCard: true, bonus: true, autoPlay: true, alwaysPreview: false,
   });
 
   const range = (from, to, step = 1) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
@@ -27,6 +27,13 @@
   });
 
   const SECONDS = new Set(["turnSeconds", "challengeSeconds"]);
+
+  // Startsignal (SPEC 17.5): Liegt der gemeinsame Start länger als das zurück (Wiederbeitritt, Neuladen), startet das
+  // Gerät nicht mehr von selbst, sondern zeigt „Hören“. Kommt nach einem Start ohne Tipp so lange kein Ton, gilt
+  // der Start als verweigert (iOS) und das Gerät zeigt ebenfalls „Hören“. Auf dem iPhone dauert der Start 2–3 s.
+  const LATE_MS = 10000;
+  const AUTOPLAY_TIMEOUT_MS = 6000;
+  const STOPPED = -1;   // lastSeq, nachdem „stop“ umgesetzt ist (Stapel leer)
 
   // Text einer Auswahl: Sekunden mit Einheit, Zugfrist 0 = „aus“.
   function choiceLabel(key, value) {
@@ -70,7 +77,7 @@
       const n = Number(values && values[key]);
       if (SETTING_CHOICES[key].includes(n)) result[key] = n;
     }
-    for (const key of ["buyCard", "bonus", "autoPlay"]) {
+    for (const key of ["buyCard", "bonus", "autoPlay", "alwaysPreview"]) {
       if (values && typeof values[key] === "boolean") result[key] = values[key];
     }
     return result;
@@ -87,6 +94,7 @@
     if (s.buyCard) lines.push("Karte kaufen für 3 Chips");
     if (s.bonus) lines.push("Bonus-Chip für Titel und Interpret");
     lines.push(s.autoPlay ? "Song startet sofort auf allen Geräten" : "Jedes Gerät startet den Song mit „Hören“");
+    if (s.alwaysPreview) lines.push("Nur 30-Sekunden-Vorschau");
     return lines;
   }
 
@@ -119,6 +127,71 @@
     }
   }
 
+  // Abstand Serveruhr − Geräteuhr aus serverTime eines Stands; die Laufzeit der Nachricht fällt dabei unter den Tisch
+  // (grober Start genügt, SPEC 17.2).
+  const clockOffset = (serverTime, receivedAt) => (Number.isFinite(serverTime) ? serverTime - receivedAt : 0);
+
+  // Was das Gerät mit dem gezogenen Song tun soll.
+  //  "keep":  dieselbe Ziehung wie bisher (Stand hat sich nur sonst geändert)
+  //  "stop":  keine Karte (Stapel leer); danach lastSeq = STOPPED, damit es bei „keep“ bleibt
+  //  "queue": neue Karte vorbereiten; auto = beim Startsignal selbst losspielen (nach delay ms), sonst Knopf „Hören“.
+  //           late = der Start ist schon länger vorbei (deshalb Knopf statt Selbststart).
+  function playPlan({ lastSeq, draw, autoPlay, offset = 0, now }) {
+    if (!draw) return { action: lastSeq === STOPPED ? "keep" : "stop" };
+    if (draw.seq === lastSeq) return { action: "keep" };
+    const delay = draw.startsAt - offset - now;
+    if (-delay > LATE_MS) return { action: "queue", auto: false, late: true, delay: 0 };
+    return { action: "queue", auto: !!autoPlay, late: false, delay: Math.max(0, delay) };
+  }
+
+  const playerName = (room, id) => (room.players.find((p) => p.id === id) || { name: "Ein Spieler" }).name;
+
+  // Zeile über dem Ticket im Spiel.
+  function turnText(room, me) {
+    const game = room.game;
+    if (!game || !game.turn) return "";
+    return game.turn === me ? "Du bist am Zug." : `${playerName(room, game.turn)} ist am Zug.`;
+  }
+
+  // Knopf „Spiel starten“: nur der Spielleiter in der Lobby sieht ihn; startbar ab minPlayers.
+  function startState(room, me) {
+    if (room.state !== "lobby") return { show: false, ok: false };
+    if (room.hostId !== me) return { show: false, ok: false, hint: "Der Spielleiter startet das Spiel." };
+    const missing = room.minPlayers - room.players.length;
+    return missing > 0
+      ? { show: true, ok: false, hint: `Zum Starten braucht es mindestens ${room.minPlayers} Spieler.` }
+      : { show: true, ok: true, hint: "" };
+  }
+
+  // Spieler in der Reihenfolge des Spiels (in der Lobby in Beitrittsreihenfolge), mit Startkarte und „am Zug“.
+  function seatingOrder(room) {
+    const game = room.game;
+    if (!game) return room.players.map((player) => ({ player, startCard: null, isTurn: false }));
+    const byId = new Map(room.players.map((p) => [p.id, p]));
+    const cards = new Map(game.startCards.map((c) => [c.playerId, c]));
+    return game.order.filter((id) => byId.has(id))
+      .map((id) => ({ player: byId.get(id), startCard: cards.get(id) || null, isTurn: id === game.turn }));
+  }
+
+  // Vorschau oder ganzer Song (SPEC 17.2): Im Raum spielen alle die Vorschau, sobald einer nur sie hat, damit alle
+  // denselben Ausschnitt hören. Ohne Raum entscheidet allein die Anmeldung.
+  const usePreview = (room, authorized) => !authorized || !!(room && room.previewOnly);
+
+  // Hinweis unter der Spielerliste, warum der Raum ganze Songs oder nur die Vorschau spielt.
+  function playbackNote(room, me) {
+    if (!room.previewOnly) return "Alle hören ganze Songs.";
+    if (room.settings && room.settings.alwaysPreview) return "Alle hören die 30-Sekunden-Vorschau (Regel des Raums).";
+    const without = room.players.filter((p) => !p.fullSongs);
+    const reason = without.length > 1 ? `${without.length} Spieler nicht mit Apple Music verbunden sind`
+      : without.length === 1 && without[0].id === me ? "du nicht mit Apple Music verbunden bist"
+      : without.length === 1 ? `${without[0].name} nicht mit Apple Music verbunden ist`
+      : "noch nicht alle Geräte gemeldet haben";
+    return `Alle hören die 30-Sekunden-Vorschau, weil ${reason}.`;
+  }
+
+  // Startkarte neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4).
+  const startCardText = (card) => `${card.title} – ${card.artist}`;
+
   // Gespeicherter Platz aus localStorage; nur mit gültigem Code und Schlüssel.
   function validSeat(stored) {
     if (!stored || typeof stored !== "object") return null;
@@ -127,9 +200,10 @@
   }
 
   const api = {
-    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES,
+    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
-    playableLine, goneText, validSeat,
+    playableLine, goneText, validSeat, clockOffset, playPlan, turnText, startState, seatingOrder, startCardText,
+    usePreview, playbackNote,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzRooms = api;

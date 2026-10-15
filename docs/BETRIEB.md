@@ -211,6 +211,7 @@ Räume (SPEC 17) liegen nur im Speicher; ein Neustart des Containers beendet all
 | `App:Rooms:IdleTimeout` | `00:30:00` | Raum endet nach dieser Zeit ohne Aktivität |
 | `App:Rooms:MaxLifetime` | `06:00:00` | Raum endet spätestens nach dieser Zeit |
 | `App:Rooms:HostGrace` | `00:02:00` | so lange darf der Spielleiter getrennt sein, dann übernimmt der nächste verbundene Spieler |
+| `App:Rooms:PlayLead` | `00:00:02` | Vorlauf zwischen Ziehen einer Karte und dem gemeinsamen Start, damit die Geräte den Song vorbereiten können |
 
 Auch hier gilt: Ohne `X-Forwarded-For` (Abschnitt 3) sehen alle Besucher wie der Proxy aus und teilen sich die Grenzen je IP.
 

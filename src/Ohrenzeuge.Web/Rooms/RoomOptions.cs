@@ -22,4 +22,10 @@ public sealed class RoomOptions
 
     /// <summary>So lange darf der Spielleiter getrennt sein, dann übernimmt der nächste verbundene Spieler.</summary>
     public TimeSpan HostGrace { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Vorlauf zwischen Ziehen und gemeinsamem Start (SPEC 17.5): Zeit für die Geräte, den Song vorzubereiten.
+    /// Der Server wartet nicht auf sie; wer später fertig ist, startet sofort.
+    /// </summary>
+    public TimeSpan PlayLead { get; set; } = TimeSpan.FromSeconds(2);
 }

@@ -12,7 +12,7 @@ public class RoomManagerTests
 
     public RoomManagerTests()
     {
-        _rooms = new RoomManager(_time, Options.Create(new RoomOptions()));
+        _rooms = new RoomManager(_time, Options.Create(new RoomOptions()), new ScriptedRandom());
     }
 
     private RoomResult Create(string connection = "host", string? ip = "10.0.0.1", string name = "Anna", RoomSettings? settings = null) =>
@@ -101,7 +101,7 @@ public class RoomManagerTests
     [Fact]
     public void Create_LimitsRoomsPerIpAndInTotal()
     {
-        var rooms = new RoomManager(_time, Options.Create(new RoomOptions { MaxRooms = 4, MaxRoomsPerIp = 2 }));
+        var rooms = new RoomManager(_time, Options.Create(new RoomOptions { MaxRooms = 4, MaxRoomsPerIp = 2 }), new ScriptedRandom());
         RoomResult Open(int i, string ip) => rooms.Create($"c{i}", ip, "Anna", Editions, new RoomSettings());
 
         Assert.True(Open(1, "10.0.0.1").Ok);
@@ -400,5 +400,143 @@ public class RoomManagerTests
         Assert.Equal(TimeSpan.FromSeconds(1), limiter.Blocked(ip));
         _time.Now += TimeSpan.FromSeconds(1);
         Assert.Null(limiter.Blocked(ip));
+    }
+
+    // ---------- Spiel (10c) ----------
+
+    private static IReadOnlyList<DeckCard> Deck(IReadOnlyList<string> editions)
+    {
+        Assert.Equal(Editions, editions);   // der Stapel entsteht aus den Editionen des Raums
+        return GameTests.Deck(10);
+    }
+
+    private static (string Code, Seat Guest) RoomWithTwo(RoomManager rooms)
+    {
+        var created = rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings());
+        Assert.True(created.Ok, created.Error);
+        var guest = rooms.Join("guest", created.Room!.Code, "Ben");
+        Assert.True(guest.Ok, guest.Error);
+        return (created.Room.Code, guest.You!);
+    }
+
+    [Fact]
+    public void Start_OnlyHostWithTwoPlayersAndEnoughCards()
+    {
+        var (code, _) = NewRoom();
+        Assert.Equal(RoomErrors.NotEnoughPlayers, _rooms.Start("host", Deck).ErrorCode);
+        Assert.Equal(RoomErrors.NotInRoom, _rooms.Start("fremd", Deck).ErrorCode);
+
+        Assert.True(_rooms.Join("guest", code, "Ben").Ok);
+        Assert.Equal(RoomErrors.NotHost, _rooms.Start("guest", Deck).ErrorCode);
+        Assert.Equal(RoomErrors.NotEnoughCards, _rooms.Start("host", _ => GameTests.Deck(2)).ErrorCode);
+
+        var started = _rooms.Start("host", Deck);
+        Assert.True(started.Ok, started.Error);
+        var room = started.Room!;
+        Assert.Equal(RoomStates.Playing, room.State);
+        Assert.Equal(_time.Now.ToUnixTimeMilliseconds(), room.ServerTime);
+        var game = room.Game!;
+        Assert.Equal(room.Players.Select(p => p.Id).Order(), game.Order.Order());
+        Assert.Equal(2, game.StartCards.Count);
+        Assert.Equal(game.Turn, game.Draw!.PlayerId);
+        Assert.Equal((_time.Now + new RoomOptions().PlayLead).ToUnixTimeMilliseconds(), game.Draw.StartsAt);
+
+        Assert.Equal(RoomErrors.GameRunning, _rooms.Start("host", Deck).ErrorCode);
+        Assert.Equal(RoomStates.Playing, _rooms.Preview(code)!.State);
+    }
+
+    [Fact]
+    public void Lobby_HasNoGame()
+    {
+        var room = Create().Room!;
+        Assert.Equal(RoomStates.Lobby, room.State);
+        Assert.Null(room.Game);
+    }
+
+    [Fact]
+    public void Running_NoNewPlayersButRejoinWorks()
+    {
+        var (code, guest) = RoomWithTwo(_rooms);
+        Assert.True(_rooms.Start("host", Deck).Ok);
+
+        Assert.Equal(RoomErrors.GameRunning, _rooms.Join("cleo", code, "Cleo").ErrorCode);
+
+        _rooms.Disconnected("guest");
+        var back = _rooms.Rejoin("guest-neu", code, guest.Key);
+        Assert.True(back.Ok, back.Error);
+        Assert.NotNull(back.Room!.Game!.Draw);
+    }
+
+    [Fact]
+    public void Discard_OnlyHostSamePlayerNewCard()
+    {
+        RoomWithTwo(_rooms);
+        Assert.Equal(RoomErrors.NotPlaying, _rooms.Discard("host").ErrorCode);
+        var before = _rooms.Start("host", Deck).Room!.Game!.Draw!;
+
+        Assert.Equal(RoomErrors.NotHost, _rooms.Discard("guest").ErrorCode);
+        var after = _rooms.Discard("host").Room!.Game!.Draw!;
+
+        Assert.Equal(before.PlayerId, after.PlayerId);
+        Assert.Equal(before.Seq + 1, after.Seq);
+        Assert.NotEqual(before.Card, after.Card);
+    }
+
+    [Fact]
+    public void Discard_WhenDeckIsEmpty_SaysSo()
+    {
+        RoomWithTwo(_rooms);
+        Assert.True(_rooms.Start("host", _ => GameTests.Deck(3)).Ok);   // 2 Startkarten + 1 gezogene
+
+        var last = _rooms.Discard("host");
+        Assert.True(last.Ok);
+        Assert.Null(last.Room!.Game!.Draw);
+        Assert.Equal(RoomErrors.NoCardsLeft, _rooms.Discard("host").ErrorCode);
+    }
+
+    [Fact]
+    public void PreviewOnly_AsSoonAsOnePlayerHasNoFullSongs()
+    {
+        RoomWithTwo(_rooms);
+
+        Assert.True(_rooms.SetFullSongs("host", true).Room!.PreviewOnly);   // Ben hat sich noch nicht gemeldet
+        var both = _rooms.SetFullSongs("guest", true).Room!;
+        Assert.False(both.PreviewOnly);
+        Assert.All(both.Players, p => Assert.True(p.FullSongs));
+
+        Assert.Null(_rooms.SetFullSongs("guest", true).Room);   // keine Änderung, nichts zu verteilen
+        var benWithout = _rooms.SetFullSongs("guest", false).Room!;
+        Assert.True(benWithout.PreviewOnly);
+        Assert.Equal(RoomErrors.NotInRoom, _rooms.SetFullSongs("fremd", true).ErrorCode);
+    }
+
+    [Fact]
+    public void PreviewOnly_AlwaysWhenTheRoomSaysSo()
+    {
+        var room = Create(settings: new RoomSettings(AlwaysPreview: true)).Room!;
+        Assert.True(room.PreviewOnly);
+        Assert.True(room.Settings.AlwaysPreview);
+
+        // Auch wenn der einzige Spieler ganze Songs kann.
+        Assert.True(_rooms.SetFullSongs("host", true).Room!.PreviewOnly);
+    }
+
+    [Fact]
+    public void Kick_PlayerAtTurn_NextPlayerDraws()
+    {
+        // Fisher-Yates mit 0, 0: Anna, Ben, Cleo → Ben, Cleo, Anna. Ben ist am Zug.
+        var rooms = new RoomManager(_time, Options.Create(new RoomOptions()), new ScriptedRandom(0, 0));
+        var (code, guest) = RoomWithTwo(rooms);
+        Assert.True(rooms.Join("cleo", code, "Cleo").Ok);
+        var before = rooms.Start("host", Deck).Room!.Game!;
+        Assert.Equal(guest.PlayerId, before.Turn);
+
+        var after = rooms.Kick("host", guest.PlayerId).Room!.Game!;
+
+        Assert.Equal(2, after.Order.Count);
+        Assert.DoesNotContain(guest.PlayerId, after.Order);
+        Assert.Equal(before.Order[1], after.Turn);
+        Assert.Equal(after.Turn, after.Draw!.PlayerId);
+        Assert.Equal(before.Draw!.Seq + 1, after.Draw.Seq);
     }
 }

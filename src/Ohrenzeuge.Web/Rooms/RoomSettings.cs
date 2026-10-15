@@ -1,8 +1,9 @@
 namespace Ohrenzeuge.Web.Rooms;
 
 /// <summary>
-/// Spielregeln eines Raums mit den Standards aus SPEC 17.6. In 10b nur gespeichert und angezeigt; das Spiel nutzt
-/// sie ab 10c. <c>TurnSeconds</c> = 0 heißt „keine Zugfrist“.
+/// Spielregeln eines Raums mit den Standards aus SPEC 17.6. <c>AutoPlay</c> werten seit 10c die Geräte aus, die
+/// übrigen Regeln nutzt das Spiel ab 10d/10e.
+/// <c>AlwaysPreview</c>: Alle hören nur die 30-Sekunden-Vorschau, auch wenn alle angemeldet sind (schwerer). <c>TurnSeconds</c> = 0 heißt „keine Zugfrist“.
 /// </summary>
 public sealed record RoomSettings(
     int Target = 10,
@@ -12,7 +13,8 @@ public sealed record RoomSettings(
     int MaxChips = 5,
     bool BuyCard = true,
     bool Bonus = true,
-    bool AutoPlay = true)
+    bool AutoPlay = true,
+    bool AlwaysPreview = false)
 {
     public static readonly int[] TurnSecondsChoices = [0, 60, 90, 120];
 

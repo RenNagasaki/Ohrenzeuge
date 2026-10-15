@@ -109,9 +109,10 @@
     </section>
   </main>
 
-  <!-- Online-Raum (SPEC 17, Schritt 10b): ersetzt im Raum die Einzelspiel-Ansicht -->
+  <!-- Online-Raum (SPEC 17, Schritte 10b/10c): ersetzt im Raum die Einzelspiel-Ansicht. Lobby-Teile tragen
+       .room-lobby, Spiel-Teile .room-play; app.js blendet je nach Raumzustand um. -->
   <main class="room-stage" id="roomStage" hidden>
-    <div class="ticket room-ticket">
+    <div class="ticket room-ticket room-lobby">
       <div class="ticket-main">
         <span class="ticket-label">Raumcode</span>
         <span class="ticket-no room-code" id="roomCode">––––</span>
@@ -120,7 +121,34 @@
       <div class="ticket-stub" aria-hidden="true"></div>
     </div>
 
-    <section class="room-share" aria-label="Mitspieler einladen">
+    <!-- Spiel: wer am Zug ist und der gezogene Song. Vor dem Auflösen nur Edition und Nummer, nie Titel oder Jahr. -->
+    <section class="room-game room-play" id="roomGame" aria-label="Spiel" hidden>
+      <p class="game-turn" id="gameTurn" aria-live="polite"></p>
+      <div class="ticket game-ticket">
+        <div class="ticket-main">
+          <span class="ticket-label" id="gameEdition">Karte</span>
+          <span class="ticket-no" id="gameCardNo">––––</span>
+          <span class="ticket-status" id="gameStatus" aria-live="polite"></span>
+        </div>
+        <div class="ticket-stub" aria-hidden="true">
+          <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+      </div>
+      <button id="gameListen" class="btn btn-primary btn-wide game-listen" type="button" hidden>Hören</button>
+      <div class="controls">
+        <button id="gameRestart" class="round round-small" type="button" aria-label="Von vorn abspielen" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+        </button>
+        <button id="gamePlay" class="round round-big" type="button" aria-label="Abspielen oder anhalten" disabled>
+          <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+        </button>
+      </div>
+      <button id="gameDiscard" class="btn btn-quiet btn-wide" type="button" hidden>Karte verwerfen</button>
+      <p class="room-status" id="gameConn" aria-live="polite"></p>
+    </section>
+
+    <section class="room-share room-lobby" aria-label="Mitspieler einladen">
       <img id="roomQr" class="room-qr" alt="QR-Code zum Beitreten" width="168" height="168">
       <div class="room-share-text">
         <p class="picker-info">Mitspieler scannen den Code mit der Kamera oder öffnen den Link:</p>
@@ -133,9 +161,10 @@
       <h2 id="roomPlayersHead" class="editions-head">Spieler</h2>
       <ul id="roomPlayers" class="room-players"></ul>
       <p id="roomStatus" class="room-status" aria-live="polite"></p>
+      <button id="roomStart" class="btn btn-primary btn-wide room-start" type="button" hidden>Spiel starten</button>
     </section>
 
-    <section class="room-block" aria-labelledby="roomEditionsHead">
+    <section class="room-block room-lobby" aria-labelledby="roomEditionsHead">
       <h2 id="roomEditionsHead" class="editions-head">Editionen</h2>
       <ul id="roomEditions" class="room-editions"></ul>
       <h2 class="editions-head room-rules-head">Regeln</h2>

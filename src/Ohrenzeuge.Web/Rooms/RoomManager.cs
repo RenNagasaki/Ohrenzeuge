@@ -22,6 +22,21 @@ public interface IRoomManager
     /// <summary>Nur der Spielleiter: einen Spieler entfernen (auch einen getrennten).</summary>
     RoomResult Kick(string connectionId, string? playerId);
 
+    /// <summary>
+    /// Nur der Spielleiter, nur in der Lobby, ab <see cref="MinPlayers"/> Spielern: Spiel starten (SPEC 17.4).
+    /// <paramref name="deckFor"/> baut aus den Editionen des Raums den Stapel (nur Karten mit Apple-ID).
+    /// </summary>
+    RoomResult Start(string connectionId, Func<IReadOnlyList<string>, IReadOnlyList<DeckCard>> deckFor);
+
+    /// <summary>Nur der Spielleiter, nur im Spiel: Karte verwerfen; neue Karte, derselbe Spieler (SPEC 17.6).</summary>
+    RoomResult Discard(string connectionId);
+
+    /// <summary>
+    /// Das Gerät meldet, ob es ganze Songs spielen kann (bei Apple Music angemeldet). Liefert nur bei einer Änderung
+    /// einen neuen Stand.
+    /// </summary>
+    RoomResult SetFullSongs(string connectionId, bool fullSongs);
+
     /// <summary>Verbindung weg; der Platz bleibt für den Wiederbeitritt. Liefert den neuen Stand oder <c>null</c>.</summary>
     RoomView? Disconnected(string connectionId);
 
@@ -41,7 +56,7 @@ public interface IRoomManager
 /// mit xUnit testen lässt; <see cref="RoomHub"/> reicht nur weiter. Ein Lock für alles: Es gibt höchstens 20 Räume mit je
 /// 8 Spielern, und jede Aktion ist kurz.
 /// </summary>
-public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options) : IRoomManager
+public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options, IGameRandom random) : IRoomManager
 {
     public const int MinPlayers = 2;
     public const int MaxPlayers = 8;
@@ -63,6 +78,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         public DateTimeOffset LastActivity { get; set; } = now;
         public List<Player> Players { get; } = [];
         public Player? Host { get; set; }
+        public Game? Game { get; set; }
     }
 
     private sealed class Player(string id, string name, byte[] key)
@@ -72,6 +88,9 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         public byte[] Key { get; } = key;
         public string? ConnectionId { get; set; }
         public DateTimeOffset? DisconnectedAt { get; set; }
+
+        /// <summary>Bis das Gerät sich meldet: nur Vorschau (die sichere Annahme für den gemeinsamen Ausschnitt).</summary>
+        public bool FullSongs { get; set; }
     }
 
     public int Count
@@ -113,6 +132,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return AlreadyInRoom();
             if (FindRoom(code) is not { } room)
                 return UnknownRoom();
+            if (room.Game is not null)
+                return RoomResult.Fail(RoomErrors.GameRunning, "In diesem Raum läuft das Spiel schon. Beitreten geht nur vor dem Start.");
             if (NormalizeName(name) is not { } displayName)
                 return InvalidName();
             if (room.Players.Count >= MaxPlayers)
@@ -181,6 +202,64 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         }
     }
 
+    public RoomResult Start(string connectionId, Func<IReadOnlyList<string>, IReadOnlyList<DeckCard>> deckFor)
+    {
+        lock (_gate)
+        {
+            if (!_connections.TryGetValue(connectionId, out var seat))
+                return NotInRoom();
+            var (room, caller) = seat;
+            if (room.Host != caller)
+                return RoomResult.Fail(RoomErrors.NotHost, "Nur der Spielleiter kann das Spiel starten.");
+            if (room.Game is not null)
+                return RoomResult.Fail(RoomErrors.GameRunning, "Das Spiel läuft schon.");
+            if (room.Players.Count < MinPlayers)
+                return RoomResult.Fail(RoomErrors.NotEnoughPlayers, $"Zum Starten braucht es mindestens {MinPlayers} Spieler.");
+            var deck = deckFor(room.Editions);
+            if (deck.Count < Game.CardsNeeded(room.Players.Count))
+                return RoomResult.Fail(RoomErrors.NotEnoughCards,
+                    $"Die Editionen haben zu wenige spielbare Karten ({deck.Count}). Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
+
+            room.Game = Game.Start(room.Players.Select(p => p.Id).ToArray(), deck, time, random, Limits.PlayLead);
+            room.LastActivity = time.GetUtcNow();
+            return new RoomResult(Room: View(room));
+        }
+    }
+
+    public RoomResult Discard(string connectionId)
+    {
+        lock (_gate)
+        {
+            if (!_connections.TryGetValue(connectionId, out var seat))
+                return NotInRoom();
+            var (room, caller) = seat;
+            if (room.Host != caller)
+                return RoomResult.Fail(RoomErrors.NotHost, "Nur der Spielleiter kann eine Karte verwerfen.");
+            if (room.Game is not { } game)
+                return RoomResult.Fail(RoomErrors.NotPlaying, "Das Spiel hat noch nicht begonnen.");
+            if (game.Current is null)
+                return RoomResult.Fail(RoomErrors.NoCardsLeft, "Es sind keine Karten mehr übrig.");
+
+            game.Discard();
+            room.LastActivity = time.GetUtcNow();
+            return new RoomResult(Room: View(room));
+        }
+    }
+
+    public RoomResult SetFullSongs(string connectionId, bool fullSongs)
+    {
+        lock (_gate)
+        {
+            if (!_connections.TryGetValue(connectionId, out var seat))
+                return NotInRoom();
+            var (room, player) = seat;
+            if (player.FullSongs == fullSongs)
+                return new RoomResult();
+            player.FullSongs = fullSongs;
+            return new RoomResult(Room: View(room));
+        }
+    }
+
     public RoomView? Disconnected(string connectionId)
     {
         lock (_gate)
@@ -229,7 +308,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         lock (_gate)
         {
             return FindRoom(code) is { } room
-                ? new RoomPreview(room.Code, "lobby", room.Editions, room.Players.Count, MaxPlayers)
+                ? new RoomPreview(room.Code, StateOf(room), room.Editions, room.Players.Count, MaxPlayers)
                 : null;
         }
     }
@@ -255,6 +334,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         if (room.Host == player)
             room.Host = NextHost(room, player, connectedOnly: true) ?? NextHost(room, player, connectedOnly: false);
         room.Players.Remove(player);
+        room.Game?.RemovePlayer(player.Id);
         room.LastActivity = time.GetUtcNow();
         if (room.Players.Count == 0)
             CloseRoom(room);
@@ -331,15 +411,20 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     private RoomResult Success(Room room, Player player) =>
         new(Room: View(room), You: new Seat(player.Id, Base64Url.EncodeToString(player.Key)));
 
-    private static RoomView View(Room room) => new(
+    private static string StateOf(Room room) => room.Game is null ? RoomStates.Lobby : RoomStates.Playing;
+
+    private RoomView View(Room room) => new(
         room.Code,
-        "lobby",
+        StateOf(room),
         room.Host?.Id ?? "",
         room.Editions,
         room.Settings,
-        room.Players.Select(p => new PlayerView(p.Id, p.Name, p.ConnectionId is not null, p == room.Host)).ToArray(),
+        room.Players.Select(p => new PlayerView(p.Id, p.Name, p.ConnectionId is not null, p == room.Host, p.FullSongs)).ToArray(),
         MinPlayers,
-        MaxPlayers);
+        MaxPlayers,
+        time.GetUtcNow().ToUnixTimeMilliseconds(),
+        room.Settings.AlwaysPreview || room.Players.Any(p => !p.FullSongs),
+        room.Game?.View());
 
     private static RoomResult InvalidName() =>
         RoomResult.Fail(RoomErrors.InvalidName, $"Bitte einen Namen mit 1 bis {MaxNameLength} Zeichen eingeben.");
