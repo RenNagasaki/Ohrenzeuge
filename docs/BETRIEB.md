@@ -1,0 +1,197 @@
+# Ohrenzeuge betreiben: Docker
+
+Diese Anleitung bringt Ohrenzeuge per Docker auf einen eigenen Server. Das Image baut die GitLab-Pipeline und legt es in der Container-Registry des Projekts ab; der Server zieht es von dort. Der Container spricht nur HTTP und lauscht auf `0.0.0.0:8080` (SPEC 10). HTTPS, Domain und Weiterleitung übernimmt die vorhandene Umgebung davor (Reverse Proxy wie nginx, Ingress); die gehört nicht zu diesem Projekt. Lokal ohne Docker geht es weiterhin mit `dotnet run` (README).
+
+```
+git push ──> GitLab-Pipeline (Tests, Image bauen und prüfen) ──> Container-Registry
+                                                                        │ docker compose pull
+Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Container „ohrenzeuge“ (Port 8080)
+                                                              ├─ Volume /data: overrides.json, work-images/
+                                                              └─ data/editions (vom Server, schreibgeschützt)
+```
+
+## 0. GitLab-Pipeline
+
+`.gitlab-ci.yml` im Wurzelverzeichnis, drei Jobs:
+
+| Job | Stufe | Was er tut |
+|---|---|---|
+| `test:dotnet` | test | `dotnet build` und alle xUnit-Tests (Image `mcr.microsoft.com/dotnet/sdk`) |
+| `test:frontend` | test | `node --check` für die Frontend-Skripte und `node --test tests/js` (Image `node:24-alpine`) |
+| `image` | image | baut `docker/Dockerfile`, startet das Image, wartet auf „healthy“, prüft Nicht-root, `/healthz` und ein Karten-PDF; lädt es dann hoch |
+
+Hochgeladen wird nur vom Standard-Branch (`:<commit-sha>` und `:latest`) und von Git-Tags (`:<commit-sha>` und `:<tag>`, z. B. `:v1.0.0`). Merge-Requests bauen und prüfen nur.
+
+Voraussetzungen in GitLab:
+
+- Ein **Linux-Runner mit Docker-Executor**. Der Job `image` nutzt Docker-in-Docker (`docker:27-dind`); der Runner braucht dafür in seiner `config.toml` unter `[runners.docker]` die Einstellung `privileged = true`. Ohne das scheitert der Job mit „Cannot connect to the Docker daemon“.
+- Die **Container-Registry** muss für das Projekt aktiv sein (**Settings** > **General** > **Visibility** > **Container registry**). Anmeldedaten bekommt der Job automatisch (`CI_REGISTRY_*`), es sind keine eigenen CI-Variablen nötig.
+- Die .NET-Version steht in der Pipeline als `DOTNET_VERSION` und im Dockerfile als `ARG DOTNET_VERSION`; beide müssen zu `Directory.Build.props` passen.
+
+Ohne Pipeline lässt sich das Image auch von Hand bauen: `docker build -f docker/Dockerfile -t ohrenzeuge .` im Wurzelverzeichnis, dann `OZ_IMAGE=ohrenzeuge`.
+
+## 1. Voraussetzungen
+
+- Linux-Server mit Docker Engine (ab Version 25) und Compose v2 (`docker compose version`). amd64; arm64 nur, wenn das Image für arm64 gebaut wird (die Pipeline baut für die Architektur ihres Runners).
+- Von außen muss die App per **HTTPS** erreichbar sein. Ohne HTTPS funktionieren auf dem iPhone weder MusicKit noch Kamera noch Service Worker (nur `localhost` gilt ohne HTTPS als sicher).
+- Der MusicKit-Schlüssel (`AuthKey_XXXXXXXXXX.p8`), die Key ID und die Team ID (SPEC 16).
+- Ausgehend HTTPS zu `de.wikipedia.org`, `en.wikipedia.org` und `upload.wikimedia.org` für die Titelbilder der Werke (Abschnitt 6). Sonst braucht der Server keine ausgehende Verbindung; mit Apple spricht nur der Browser.
+
+## 2. Einrichten
+
+```sh
+git clone <repository> ohrenzeuge
+cd ohrenzeuge/docker
+cp .env.example .env
+nano .env                         # Werte eintragen (Tabelle unten)
+mkdir -p secrets
+cp ~/AuthKey_XXXXXXXXXX.p8 secrets/musickit.p8
+sudo chown 1654:1654 secrets/musickit.p8 && sudo chmod 400 secrets/musickit.p8
+docker login <registry>           # einmalig, mit einem Deploy-Token (siehe unten)
+```
+
+Vom Repository braucht der Server nur den Ordner `docker/` und `data/editions/`; ein `git clone` ist der einfachste Weg dahin.
+
+**Zugang zur Registry:** In GitLab unter **Settings** > **Repository** > **Deploy tokens** ein Token mit dem Recht `read_registry` anlegen. Beim `docker login` dient der Token-Name als Benutzer und der Token als Passwort. Die Registry-Adresse steht unter **Deploy** > **Container Registry**.
+
+Der Container läuft als Benutzer `app` (UID 1654), nicht als root. Docker Compose reicht die Schlüsseldatei mit den Rechten vom Server durch; ohne `chown` kann die App sie nicht lesen (`/api/musickit/token` meldet das dann). Wer kein `sudo` hat, nimmt `chmod 444` – dann kann allerdings jeder Benutzer des Servers den Schlüssel lesen.
+
+Die `.env` und `docker/secrets/` sind gitignored. Den Schlüssel nie ins Repository legen.
+
+| Variable in `.env` | Bedeutung (SPEC 6) |
+|---|---|
+| `OZ_IMAGE` | **Pflicht.** Image aus der Registry, z. B. `<registry>/game-projects/ohrenzeuge:latest`; für einen festen Stand ein Git-Tag (`:v1.0.0`) oder einen Commit (`:<commit-sha>`) |
+| `MUSICKIT_TEAM_ID`, `MUSICKIT_KEY_ID` | Apple Team ID und Key ID |
+| `MUSICKIT_KEY_FILE` | Pfad zur `.p8` auf dem Server, Standard `./secrets/musickit.p8`; im Container immer `/run/secrets/musickit.p8` |
+| `OZ_ALLOWED_ORIGINS` | **Pflicht.** Jede Adresse, unter der die App aufgerufen wird, z. B. `https://ohrenzeuge.example.de`. Mehrere mit `;` trennen. Fehlt eine, lehnt Apple den Token ab. |
+| `OZ_PUBLIC_BASE_URL` | **Pflicht.** Adresse in den QR-Codes der gedruckten Karten. Nachträglich ändern heißt Karten neu drucken. |
+| `OZ_ADMIN_PIN` | Schützt das Speichern von Song-Zuordnungen. Empfohlen, sobald die Adresse öffentlich ist (Abschnitt 8). |
+| `OZ_TRUSTED_PROXIES` | Absender, deren `X-Forwarded-*`-Header gelten (Abschnitt 3). Standard: private Netze |
+| `OZ_EDITIONS_DIR` | Editionsordner auf dem Server, Standard `../data/editions` (der aus dem Repository) |
+| `OZ_BIND`, `OZ_PORT` | Wo der Server den Container anbietet, Standard `0.0.0.0:8080` |
+| `OZ_STOREFRONT`, `OZ_WORK_IMAGE_LOOKUP`, `OZ_CARD_SIZE_MM`, `MUSICKIT_TOKEN_LIFETIME_DAYS` | wie in SPEC 6, Standardwerte in `.env.example` |
+
+Starten und prüfen:
+
+```sh
+docker compose pull
+docker compose up -d
+docker compose ps                            # STATUS „healthy“ nach etwa 20 Sekunden
+curl http://127.0.0.1:8080/healthz           # {"status":"ok","editions":1}
+docker compose logs -f ohrenzeuge            # geladene Editionen, Fehler, Werkbilder
+```
+
+Der Docker-Healthcheck ruft `/healthz` über die App selbst ab (`dotnet Ohrenzeuge.Web.dll --healthcheck`), weil das Image weder `curl` noch `wget` enthält. `/healthz` taugt genauso als Liveness- oder Readiness-Probe.
+
+## 3. Hinter einem Reverse Proxy
+
+Der Proxy davor nimmt HTTPS an und leitet per HTTP auf Port 8080 weiter. Die App braucht von ihm zwei Header:
+
+- `X-Forwarded-Proto: https` – sonst hält sie die Verbindung für HTTP (wichtig für die QR-Adresse, falls `OZ_PUBLIC_BASE_URL` leer ist),
+- `X-Forwarded-For` mit der Besucher-IP – für die Sperre nach falschen PINs (Abschnitt 8).
+
+Beispiel nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Die meisten Ingress-Controller setzen beide Header von selbst.
+
+Die App glaubt diesen Headern nur von Absendern aus `App:TrustedProxies` und von Loopback. Der Standard der Compose-Datei (`10.0.0.0/8;172.16.0.0/12;192.168.0.0/16`) deckt Docker-Netze, Pod-Netze und das Heimnetz ab. Hat der Proxy eine öffentliche Adresse, gehört sie in `OZ_TRUSTED_PROXIES` (einzelne Adressen oder CIDR-Netze, mit `;` getrennt). Ungültige Einträge stehen beim Start als Warnung im Log.
+
+HTTPS-Weiterleitung und HSTS macht der Proxy, nicht der Container.
+
+## 4. Cache-Header der App
+
+Die App setzt passende `Cache-Control`-Header selbst; der Proxy soll sie nur durchreichen und nichts darüber hinaus zwischenspeichern.
+
+| Pfad | Header | Grund |
+|---|---|---|
+| `/api/*`, `/healthz` | `no-store` | immer frisch, nie zwischenspeichern |
+| `/`, `index.html`, `sw.js`, `manifest.webmanifest`, `*.js`, `*.css`, `/c/…` | `no-cache` | Dateinamen ohne Version: bei jedem Abruf per ETag neu prüfen (meist `304`), damit nach einem Update nie neue und alte Dateien gemischt werden |
+| `/icons/*` | `public, max-age=86400` | ändern sich praktisch nie |
+| `/work-images/*` | `public, max-age=86400` | Adresse trägt eine Version (`?v=…`) |
+
+Nach einem Update muss also kein Cache geleert werden.
+
+## 5. Daten und Sicherung
+
+Das Volume `ohrenzeuge_ohrenzeuge-data` (im Container `/data`) enthält alles Veränderliche:
+
+- `overrides.json`: Song-Zuordnungen (gespeicherte Treffer und Korrekturen),
+- `work-images/`: Titelbilder der Werke samt `sources.json`.
+
+Es bleibt bei `docker compose down`, Updates und Neubau erhalten. Nur `docker compose down -v` löscht es.
+
+Sichern und zurückspielen:
+
+```sh
+docker run --rm -v ohrenzeuge_ohrenzeuge-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/ohrenzeuge-data-$(date +%F).tgz -C /data .
+docker run --rm -v ohrenzeuge_ohrenzeuge-data:/data -v "$PWD":/backup alpine \
+  sh -c 'tar xzf /backup/ohrenzeuge-data-JJJJ-MM-TT.tgz -C /data && chown -R 1654:1654 /data'
+```
+
+Eine kaputte `overrides.json` legt die App beim Start als `overrides.kaputt-*.json` beiseite und beginnt leer; die Datei bleibt also zum Retten im Volume.
+
+## 6. Titelbilder der Werke
+
+Beim Start sucht der Server im Hintergrund Titelbilder auf Wikipedia (SPEC 4.4). Der erste Abgleich von „Kino & Serie“ dauert etwa 30 bis 45 Minuten (Wikipedia erlaubt anonym nur etwa 20 Anfragen pro Minute); die App ist währenddessen voll nutzbar, Werke ohne Bild zeigen einfach keins. Gefundene Bilder liegen im Volume und werden nie neu gesucht, fehlende bei jedem Start erneut.
+
+Ohne ausgehenden Zugang zu Wikipedia stehen Warnungen im Log, sonst passiert nichts. Abschalten mit `OZ_WORK_IMAGE_LOOKUP=false`. Ein falsches Bild ersetzen: Datei im Volume unter `work-images/files/` gegen ein eigenes Bild mit demselben Namen tauschen, z. B. per `docker compose cp bild.jpg ohrenzeuge:/data/work-images/files/film-die-verurteilten-1994.jpg`.
+
+## 7. Updates und neue Editionen
+
+**App aktualisieren:**
+
+Nach einem grünen Pipeline-Lauf auf dem Standard-Branch (bzw. nach einem neuen Tag, dann `OZ_IMAGE` anpassen):
+
+```sh
+cd ohrenzeuge/docker
+docker compose pull
+docker compose up -d
+docker image prune -f        # alte Images aufräumen
+```
+
+`git pull` ist nur nötig, wenn sich die Compose-Datei oder die Editionen im Repository geändert haben. Zurück auf einen älteren Stand: `OZ_IMAGE` auf dessen `:<commit-sha>` setzen, `pull`, `up -d`.
+
+Zuordnungen und Titelbilder bleiben erhalten (Volume). Die Geräte holen die neue Version beim nächsten Öffnen (Service Worker).
+
+**Neue Edition hinzufügen** (kein Neubau nötig, SPEC 4.3):
+
+1. JSON-Datei nach dem Schema aus `docs/EDITIONEN.md` bzw. SPEC 4.1 in den Editionsordner des Servers legen (`OZ_EDITIONS_DIR`, Standard `data/editions/` im Repository).
+2. `docker compose restart ohrenzeuge`.
+3. `docker compose logs ohrenzeuge | grep -i edition` zeigt „Edition geladen: … mit n Karten“ oder verständliche Fehler. Eine fehlerhafte Edition wird übersprungen, die anderen laden weiter.
+
+Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig. Wer `OZ_EDITIONS_DIR` auf einen eigenen Ordner setzt, legt dort also auch `kino-serie.json` ab.
+
+## 8. Apple-Schlüssel und Admin-PIN
+
+**MusicKit-Schlüssel:** Die `.p8`-Datei selbst läuft nicht ab. Ablaufen tun nur die daraus signierten Tokens (Standard 7 Tage), und die erneuert die App selbst, sobald weniger als 24 Stunden übrig sind. Zu tun ist nur etwas, wenn der Schlüssel im Apple-Developer-Portal widerrufen wurde oder in falsche Hände geraten ist:
+
+1. Unter **Certificates, IDs & Profiles** > **Keys** einen neuen MusicKit-Schlüssel mit derselben Media ID anlegen, `.p8` herunterladen, Key ID notieren.
+2. Datei nach `docker/secrets/musickit.p8` (Rechte wie in Abschnitt 2), `MUSICKIT_KEY_ID` in `.env` ändern.
+3. `docker compose up -d` (übernimmt die neue `.env`; ein bloßes `restart` tut das nicht).
+4. Den alten Schlüssel im Portal widerrufen.
+
+**Admin-PIN:** Mit `OZ_ADMIN_PIN` fragt die App beim Ändern einer Zuordnung einmal nach der PIN und merkt sie sich auf dem Gerät. Nach 5 falschen PINs innerhalb von 15 Minuten antwortet der Server dieser Besucher-IP bis zum Ende der 15 Minuten mit „Zu viele falsche PINs“ (`429`). Ein Neustart des Containers hebt die Sperre auf. Damit die Sperre den richtigen Besucher trifft, muss `X-Forwarded-For` ankommen (Abschnitt 3); sonst sieht die App nur die Adresse des Proxys und sperrt alle zugleich.
+
+## 9. Fehlersuche
+
+| Beobachtung | Ursache und Abhilfe |
+|---|---|
+| App meldet, die Adresse sei bei Apple nicht freigegeben (`UNAUTHORIZED_ERROR`) | Die aufgerufene Adresse fehlt in `OZ_ALLOWED_ORIGINS` (genau so, mit `https://`, ohne `/` am Ende). Ändern, dann `docker compose up -d`. |
+| `/api/musickit/token` liefert 503 | Team ID, Key ID oder Schlüsseldatei fehlen bzw. sind nicht lesbar; die genaue Meldung steht in der Antwort und im Log. Rechte der `.p8` prüfen (Abschnitt 2). |
+| `docker compose ps` zeigt `unhealthy` | `docker compose logs ohrenzeuge`; häufig falsche Rechte am Volume nach einem Zurückspielen (`chown -R 1654:1654`). |
+| Auf dem iPhone keine Wiedergabe, kein Scanner, keine Installation | Seite läuft nicht über HTTPS (Abschnitt 1). |
+| Nach einem Update alte Oberfläche | App einmal schließen und neu öffnen; der Service Worker übernimmt die neue Version beim nächsten Start. Bleibt es dabei: Cacht der Proxy selbst? (Abschnitt 4) |
+| Gedruckte QR-Codes zeigen `http://…` oder eine interne Adresse | `OZ_PUBLIC_BASE_URL` setzen. |
+| Pipeline-Job `image`: „Cannot connect to the Docker daemon“ | Runner nicht `privileged` oder kein Docker-Executor (Abschnitt 0). |
+| Pipeline-Job `image` wartet und bricht mit „Container: starting“ ab | Log des Containers steht im Job-Protokoll; meist ein Startfehler der App. |
+| `docker compose pull`: „unauthorized“ / „denied“ | `docker login <registry>` mit Deploy-Token (`read_registry`) fehlt oder ist abgelaufen. |

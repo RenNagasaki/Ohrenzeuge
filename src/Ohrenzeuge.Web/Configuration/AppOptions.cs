@@ -26,6 +26,12 @@ public sealed class AppOptions
     /// <summary>Kantenlänge der gedruckten Karten in mm (quadratisch); bestimmt, wie viele auf einen A4-Bogen passen.</summary>
     public double CardSizeMm { get; set; } = 60;
 
+    /// <summary>
+    /// Proxys, deren X-Forwarded-For/-Proto gelten (Adressen oder CIDR-Netze, Semikolon-getrennt); Loopback immer.
+    /// Im Container das Netz des Reverse Proxys davor, siehe docs/BETRIEB.md.
+    /// </summary>
+    public string TrustedProxies { get; set; } = "";
+
     /// <summary>Apple-Music-Land.</summary>
     public string Storefront { get; set; } = "de";
 

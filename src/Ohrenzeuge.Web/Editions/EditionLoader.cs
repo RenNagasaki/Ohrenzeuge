@@ -186,7 +186,7 @@ public static partial class EditionLoader
             workImage);
     }
 
-    // Nur https: Die App läuft hinter Cloudflare per HTTPS, http-Bilder blockiert der Browser als Mixed Content.
+    // Nur https: Die App läuft hinter einem Reverse Proxy per HTTPS, http-Bilder blockiert der Browser als Mixed Content.
     private static bool IsHttpsUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length > 0;
 

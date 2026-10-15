@@ -181,13 +181,6 @@ public sealed class MusicKitTokenTests : IDisposable
         Assert.Null(result.Error);
     }
 
-    private sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = now;
-
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private sealed class TestHostEnvironment(string contentRoot) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Test";

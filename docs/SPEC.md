@@ -24,8 +24,8 @@ Diese Punkte sind entschieden und sollen nicht neu diskutiert werden.
 - **Backend: ASP.NET Core (C#)**, Minimal API. Der Nutzer programmiert hauptsächlich in C#. Ziel-Framework: aktuelle .NET-LTS-Version. Vorher mit `dotnet --list-sdks` prüfen, welche SDKs installiert sind, und den Nutzer informieren, falls ein SDK fehlt.
 - **Frontend: Vanilla HTML, CSS und JavaScript ohne Build-Schritt**, ausgeliefert als statische Dateien aus `wwwroot` des Backends. Kein React, kein Bundler. Bibliotheken nur per `<script>` mit fest gepinnter Version.
 - **Sprache:** Oberfläche komplett auf Deutsch. Code, Bezeichner und Commit-Nachrichten auf Englisch. Kommentare dürfen deutsch sein.
-- **Betrieb:** Docker-Container auf einem eigenen Server **hinter Cloudflare**. Cloudflare terminiert TLS, der Container spricht nur HTTP.
-- **Lokal testbar ohne Docker und ohne Cloudflare** per `dotnet run`.
+- **Betrieb:** Docker-Container auf einem eigenen Server. Der Container lauscht ganz normal auf `0.0.0.0:8080` und spricht nur HTTP; HTTPS, Domain und Weiterleitung übernimmt die vorhandene Umgebung des Nutzers davor (Reverse Proxy, Kubernetes). Das Projekt enthält keine Anbindung an CDN- oder Tunnel-Dienste (entschieden am 15.10.2026). Das Image baut eine GitLab-Pipeline (Abschnitt 10).
+- **Lokal testbar ohne Docker** per `dotnet run`.
 
 ## 3. Ausgangsmaterial im Repository
 
@@ -102,7 +102,7 @@ Entschieden am 14.10.2026. Karten mit `work` zeigen beim Auflösen ein Titelbild
 ## 5. Architektur
 
 ```
-Browser / iPhone-PWA ──HTTPS──> Cloudflare ──HTTP──> Docker-Container (ASP.NET Core, Port 8080)
+Browser / iPhone-PWA ──HTTPS──> Reverse Proxy ──HTTP──> Docker-Container (ASP.NET Core, Port 8080)
                                                      ├─ wwwroot/        statisches Frontend (PWA)
                                                      ├─ /api/...        kleine JSON-API
                                                      ├─ editions/       Editionsdateien (im Image oder gemountet)
@@ -131,9 +131,10 @@ tests/Ohrenzeuge.Tests/         xUnit-Tests
 data/editions/                  eine JSON-Datei pro Edition
 docker/Dockerfile
 docker/docker-compose.yml
+.gitlab-ci.yml                  Pipeline: Tests, Image bauen und prüfen, in die Registry
 docs/SPEC.md                    diese Datei
 docs/EDITIONEN.md               Anleitung neue Edition (wird erstellt)
-docs/BETRIEB.md                 Anleitung Docker, Cloudflare, Apple-Schlüssel (wird erstellt)
+docs/BETRIEB.md                 Anleitung Docker, Reverse Proxy, Apple-Schlüssel (wird erstellt)
 docs/TESTPLAN.md                manueller Testplan (wird erstellt)
 README.md                       Schnellstart lokal (wird erstellt)
 ```
@@ -153,6 +154,7 @@ Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (
 | `App:EditionsPath` | Ordner mit den Editionsdateien | `data/editions` |
 | `App:DataPath` | Ordner für veränderliche Daten | `/data` |
 | `App:AdminPin` | optional; schützt Schreibzugriffe | `4711` |
+| `App:TrustedProxies` | Proxys, deren `X-Forwarded-*`-Header gelten (Adressen oder CIDR-Netze, Abschnitt 10); Loopback immer | `172.16.0.0/12;10.0.0.0/8` |
 | `App:Storefront` | Apple-Music-Land | `de` |
 | `App:WorkImageLookup` | Titelbilder beim Start auf Wikipedia suchen (Abschnitt 4.4) | `true` |
 | `App:CardSizeMm` | Kantenlänge der gedruckten Karten in mm (Abschnitt 11) | `60` |
@@ -168,7 +170,7 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | `GET /api/musickit/token` | Liefert `{ token, expiresAt, storefront }`. Der Token wird im Speicher zwischengespeichert und erst neu signiert, wenn er weniger als 24 h gültig ist. Header `Cache-Control: no-store`. |
 | `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, Kartenanzahl. Ohne Karten. |
 | `GET /api/editions/{slug}/cards` | Alle Karten einer Edition, zusammengeführt mit `overrides.json`: Gibt es eine Zuordnung, steht sie in `appleId`, zusätzlich `appleIdSource: "auto" \| "manual"`. |
-| `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. |
+| `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. Nach 5 falschen PINs in 15 Minuten antwortet der Server dieser Besucher-IP bis zum Ende des Zeitfensters mit 429 und `Retry-After`. |
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
 | `GET /api/editions/{slug}/cards.pdf?from=&to=&rules=1` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11), `inline` ausgeliefert. |
 | `GET /work-images/{datei}` | Abgelegte Titelbilder (Abschnitt 4.4). In `/cards` steht die Adresse samt Version (`?v=…`) in `workImage`, solange kein Bild da ist `null`. |
@@ -250,41 +252,44 @@ Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit 
 - Einzige Daueranimation: Equalizer-Balken im Ticket-Abriss, nur während Musik läuft. `prefers-reduced-motion` respektieren.
 - Gut bedienbar mit einer Hand und in dunkler Umgebung. Große Touch-Ziele, sichtbarer Tastaturfokus.
 
-## 9. Lokale Entwicklung (ohne Docker, ohne Cloudflare)
+## 9. Lokale Entwicklung (ohne Docker)
 
 - `dotnet run --project src/Ohrenzeuge.Web` startet auf `http://localhost:5080`. `localhost` gilt im Browser als sicherer Kontext; MusicKit, Kamera und Service Worker funktionieren dort am PC.
 - Geheimnisse lokal per `dotnet user-secrets` (TeamId, KeyId, PrivateKeyPath). `App:AllowedOrigins` enthält standardmäßig `http://localhost:5080`.
 - `App:DataPath` lokal standardmäßig `./.localdata` (in `.gitignore`).
-- **Test auf dem iPhone im WLAN ohne Cloudflare:** Das iPhone braucht HTTPS. In `README.md` eine Anleitung mit **mkcert** beschreiben: lokales Zertifikat für die LAN-IP erzeugen, Kestrel zusätzlich auf HTTPS lauschen lassen (nur in Development, per Konfiguration), Root-Zertifikat von mkcert auf dem iPhone installieren und unter Einstellungen > Allgemein > Info > Zertifikatsvertrauenseinstellungen aktivieren. Die LAN-Origin muss dann in `App:AllowedOrigins` stehen.
-- Optional als Alternative erwähnen: `cloudflared tunnel --url http://localhost:5080` (Quick Tunnel, kein Cloudflare-Konto nötig). Das ist nur ein Hinweis, kein Muss.
+- **Test auf dem iPhone im WLAN:** Das iPhone braucht HTTPS. In `README.md` eine Anleitung mit **mkcert** beschreiben: lokales Zertifikat für die LAN-IP erzeugen, Kestrel zusätzlich auf HTTPS lauschen lassen (nur in Development, per Konfiguration), Root-Zertifikat von mkcert auf dem iPhone installieren und unter Einstellungen > Allgemein > Info > Zertifikatsvertrauenseinstellungen aktivieren. Die LAN-Origin muss dann in `App:AllowedOrigins` stehen.
 
-## 10. Betrieb mit Docker hinter Cloudflare
+## 10. Betrieb mit Docker
 
 ### Container
 
 - Multi-Stage-`Dockerfile` (SDK-Image zum Bauen, ASP.NET-Runtime-Image zum Ausführen). Läuft als Nicht-Root-Benutzer (Standardbenutzer `app` der .NET-Images). Lauscht auf Port **8080** über HTTP.
-- `HEALTHCHECK` gegen `/healthz`.
+- `HEALTHCHECK` gegen `/healthz`. Das ASP.NET-Image enthält kein `curl`, deshalb ruft `dotnet Ohrenzeuge.Web.dll --healthcheck` das eigene `/healthz` ab.
 - `docker-compose.yml` mit:
+  - Port `0.0.0.0:8080` (über `OZ_BIND`/`OZ_PORT` änderbar),
   - Volume für `/data` (Song-Zuordnungen und Titelbilder bleiben bei Updates erhalten),
   - Bind-Mount für `data/editions` (schreibgeschützt), damit neue Editionen ohne Neubau des Images hinzukommen; die mitgelieferten Editionen liegen zusätzlich im Image als Standard,
   - der `.p8`-Datei als Docker-Secret oder schreibgeschütztem Bind-Mount nach `/run/secrets/musickit.p8`,
   - Umgebungsvariablen für alle Werte aus Abschnitt 6,
-  - `restart: unless-stopped`.
+  - `restart: unless-stopped`,
+  - dem Image aus der GitLab-Container-Registry (`OZ_IMAGE`), nicht auf dem Server gebaut.
 
-### Hinter Cloudflare
+### GitLab-Pipeline
 
-- Kein HTTPS-Redirect und kein HSTS im Container. Das übernimmt Cloudflare.
-- `UseForwardedHeaders` für `X-Forwarded-For` und `X-Forwarded-Proto` aktivieren. Bekannte Proxys/Netze so konfigurieren, dass die Header akzeptiert werden. Die echte Client-IP steht zusätzlich in `CF-Connecting-IP` und darf fürs Logging genutzt werden.
+Entschieden am 15.10.2026: Das Image baut eine GitLab-Pipeline (`.gitlab-ci.yml`) auf einem Linux-Runner mit Docker-Executor.
+
+- Stufe `test`: `dotnet build` + `dotnet test` im SDK-Image, `node --check` + `node --test` im Node-Image.
+- Stufe `image`: Image per Docker-in-Docker bauen (Runner mit `privileged = true`), starten, auf „healthy“ warten, Nicht-root, `/healthz` und ein Karten-PDF prüfen. Danach in die Registry des Projekts: vom Standard-Branch als `:<commit-sha>` und `:latest`, von Git-Tags als `:<commit-sha>` und `:<tag>`. Merge-Requests bauen und prüfen nur.
+
+### Hinter einem Reverse Proxy
+
+- Kein HTTPS-Redirect und kein HSTS im Container. Das übernimmt die Umgebung davor.
+- `UseForwardedHeaders` für `X-Forwarded-For` und `X-Forwarded-Proto` aktivieren. Die Header gelten nur von bekannten Proxys/Netzen (`App:TrustedProxies`, Loopback immer; die Compose-Datei vertraut den privaten Netzen).
 - Cache-Header setzen:
   - `/api/*`, `sw.js`, `index.html`, `manifest.webmanifest`: `Cache-Control: no-store` bzw. `no-cache`,
   - versionierte statische Dateien (CSS, JS, Icons): lange Cachezeit ist erlaubt, wenn Dateinamen oder Query-Strings bei Änderungen wechseln. Sonst kurze Cachezeit.
-- `docs/BETRIEB.md` muss beschreiben:
-  - DNS-Eintrag über Cloudflare-Proxy oder Cloudflare Tunnel (beides kurz, der Nutzer entscheidet),
-  - SSL-Modus „Full" bzw. „Full (strict)" je nach Setup,
-  - **Rocket Loader ausschalten** (bricht sonst MusicKit und den Service Worker),
-  - Cache-Regel: `/api/*` und `sw.js` umgehen den Cache,
-  - Erneuern der Apple-Schlüssel (der `.p8`-Schlüssel selbst läuft nicht ab, nur die daraus erzeugten Tokens, und die erneuert das Backend automatisch),
-  - neue Edition auf dem Server hinzufügen.
+  - Umgesetzt: CSS und JS tragen keine Version und bekommen deshalb ebenfalls `no-cache` (Prüfung per ETag), damit nach einem Update nie neue und alte Dateien gemischt werden; Icons und Titelbilder (`?v=`) einen Tag.
+- `docs/BETRIEB.md` beschreibt: Einrichten mit Compose, welche Header der Proxy davor setzen muss, Cache-Header, Sicherung des Volumes, Updates, Erneuern der Apple-Schlüssel (der `.p8`-Schlüssel selbst läuft nicht ab, nur die daraus erzeugten Tokens, und die erneuert das Backend automatisch), neue Edition auf dem Server hinzufügen.
 
 ## 11. Karten-PDF
 
@@ -320,7 +325,7 @@ Die Editionen Weihnachten, Anime und K-Pop werden später vom Nutzer als Dateien
 - **iOS spielt Ton nur nach Nutzeraktion.** `setQueue` darf vorbereiten, `play()` muss direkt im Tipp-Handler laufen.
 - **Anmelde-Popup in der iOS-PWA** (siehe 8.5).
 - **Token-Origin:** Jede Adresse, unter der die App aufgerufen wird, muss in `App:AllowedOrigins` stehen. Sonst lehnt Apple den Token ab. Die Fehlermeldung im Frontend soll genau darauf hinweisen.
-- **Cloudflare Rocket Loader** und aggressives Caching (siehe 10).
+- **Aggressives Caching** vor dem Container (siehe 10).
 - **Apple-Jahr ≠ Spiel-Jahr** (siehe 4.1).
 - **Kartennummern sind nur innerhalb einer Edition eindeutig.** Überall, wo Karten gespeichert oder verlinkt werden, gehört die Edition dazu.
 
@@ -335,7 +340,7 @@ Nach jedem Meilenstein kurz zusammenfassen, was fertig ist, wie man es testet un
 5. **Scanner und Kartenlinks:** `/c/{slug}/{card}`, Scanner-Feinschliff.
 6. **Desktop:** Layout für breite Bildschirme und Tastaturkürzel.
 7. **Karten-PDF** inklusive „Karten drucken" in der App.
-8. **Docker und Cloudflare:** Dockerfile, Compose, Forwarded Headers, Cache-Header, `docs/BETRIEB.md`.
+8. **Docker:** Dockerfile, Compose, Forwarded Headers, Cache-Header, `docs/BETRIEB.md`.
 9. **Tests und Doku:** Unit-Tests, `README.md`, `docs/EDITIONEN.md`, `docs/TESTPLAN.md`.
 
 Damit ist Version 1 (die App für gedruckte Karten) fertig. Erst danach:
@@ -388,7 +393,7 @@ Die genauen Regeln (Fristen, Chips, Bonus) sind Einstellungen des Raums und vor 
 
 ### 17.5 Technik
 
-- **Echtzeit über SignalR** im bestehenden ASP.NET-Core-Backend, im selben Container. Cloudflare leitet WebSockets durch.
+- **Echtzeit über SignalR** im bestehenden ASP.NET-Core-Backend, im selben Container. Der Reverse Proxy davor muss WebSockets durchleiten.
 - Der Server hält den Spielstand und entscheidet über richtig und falsch. Die Geräte zeigen nur an.
 - **Spoiler-Schutz:** Titel, Interpret und Jahr gehen erst beim Auflösen an die Geräte. Vorher bekommen sie nur die Apple-ID zum Abspielen. Wer schummeln will, kann die ID nachschlagen; für private Runden ist das hinnehmbar.
 - Die Song-Zuordnungen (`overrides.json`) und die Trefferbewertung werden wiederverwendet. Karten ohne Apple-ID werden vor dem Ziehen aufgelöst oder übersprungen.

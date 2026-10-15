@@ -7,3 +7,6 @@ obj/
 # Lokale Geheimnisse (siehe Configuration/LocalSettings.cs und CLAUDE.md)
 appsettings.Local.json
 .claude/verify-results/
+# Docker auf dem Server: Werte und MusicKit-Schlüssel (docs/BETRIEB.md)
+docker/.env
+docker/secrets/

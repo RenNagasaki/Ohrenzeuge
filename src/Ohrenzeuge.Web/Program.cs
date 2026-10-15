@@ -1,10 +1,16 @@
 using Ohrenzeuge.Web.Configuration;
 using Ohrenzeuge.Web.Editions;
+using Ohrenzeuge.Web.Hosting;
 using Ohrenzeuge.Web.MusicKit;
 using Ohrenzeuge.Web.Overrides;
 using Ohrenzeuge.Web.Print;
 using Ohrenzeuge.Web.WorkImages;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.FileProviders;
+
+// Docker-HEALTHCHECK: fragt nur /healthz der laufenden Instanz ab, startet keinen eigenen Server.
+if (HealthCheckCommand.IsRequested(args))
+    return await HealthCheckCommand.RunAsync();
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddLocalSettings();
@@ -15,6 +21,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IEditionCatalog, EditionCatalog>();
 builder.Services.AddSingleton<IMusicKitTokenService, MusicKitTokenService>();
 builder.Services.AddSingleton<IOverrideStore, JsonFileOverrideStore>();
+builder.Services.AddSingleton<IPinAttemptLimiter, PinAttemptLimiter>();
 builder.Services.AddSingleton<ICardPdfRenderer, CardPdfRenderer>();
 
 // Titelbilder der Werke: Suche auf Wikipedia im Hintergrund, Ablage unter App:DataPath/work-images.
@@ -32,23 +39,34 @@ builder.Services.AddHttpClient(WikipediaWorkImageFinder.ClientName, (sp, client)
 builder.Services.AddSingleton<IWorkImageFinder, WikipediaWorkImageFinder>();
 builder.Services.AddHostedService<WorkImageSyncService>();
 
+// Hinter einem Reverse Proxy (SPEC 10): Besucher-IP und https aus den Headern vertrauenswürdiger Proxys übernehmen.
+var forwarded = new ForwardedHeadersOptions();
+var invalidProxies = TrustedProxies.Apply(forwarded, builder.Configuration[$"{AppOptions.Section}:{nameof(AppOptions.TrustedProxies)}"]);
+
 var app = builder.Build();
+
+if (invalidProxies.Count > 0)
+    app.Logger.LogWarning("App:TrustedProxies: ungültige Einträge werden ignoriert: {Entries}", string.Join(", ", invalidProxies));
+app.UseForwardedHeaders(forwarded);
 
 // Editionen und Zuordnungen beim Start laden, damit Fehler sofort im Log stehen
 // und overrides.json angelegt wird, falls sie fehlt.
 var catalog = app.Services.GetRequiredService<IEditionCatalog>();
 app.Services.GetRequiredService<IOverrideStore>();
 
-// Alles unter /api/ ist nie cachebar (Cloudflare, Browser, Service Worker).
+// Alles unter /api/ und der Healthcheck sind nie cachebar (Proxys, Browser, Service Worker).
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/api"))
+    if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/healthz"))
         context.Response.Headers.CacheControl = "no-store";
     await next();
 });
 
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = StaticCachePolicy.For(ctx.Context.Request.Path.Value ?? ""),
+});
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(app.Services.GetRequiredService<IWorkImageStore>().FilesDirectory),
@@ -68,12 +86,13 @@ app.MapMusicKitEndpoints();
 // verweist per <base href="/"> auf die Wurzel, sonst lägen style.css und app.js unter /c/{slug}/.
 app.MapFallbackToFile("/c/{**path}", "index.html", new StaticFileOptions
 {
-    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = StaticCachePolicy.Revalidate,
 });
 
 // Unbekannte API-Pfade als JSON-Fehler statt leerer 404.
 app.Map("/api/{**rest}", () => Results.NotFound(new { error = "Diesen API-Pfad gibt es nicht." }));
 
-app.Run();
+await app.RunAsync();
+return 0;
 
 public partial class Program;

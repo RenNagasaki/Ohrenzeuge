@@ -1,0 +1,108 @@
+# Ohrenzeuge – GitLab-Pipeline (SPEC 10, Anleitung: docs/BETRIEB.md).
+#
+#   test    .NET-Tests (xUnit) und Frontend-Prüfung (node --check, node:test) – dasselbe wie .claude/verify.js
+#   image   Docker-Image aus docker/Dockerfile bauen, im Container starten und prüfen (Healthcheck, PDF),
+#           dann in die Container-Registry des Projekts schieben
+#
+# Läuft auf einem Linux-Runner mit Docker-Executor. Der Image-Job nutzt Docker-in-Docker und braucht
+# deshalb einen Runner mit `privileged = true` (config.toml des Runners).
+#
+# Image-Tags:  Standard-Branch  → :<commit-sha> und :latest
+#              Git-Tag v1.2.3   → :<commit-sha> und :v1.2.3
+#              Merge-Request    → nur bauen und prüfen, nichts hochladen
+
+stages:
+  - test
+  - image
+
+variables:
+  DOTNET_VERSION: "9.0"          # muss zu Directory.Build.props passen (wie ARG DOTNET_VERSION im Dockerfile)
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never                # keine doppelte Pipeline für Branch und Merge-Request
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+test:dotnet:
+  stage: test
+  image: mcr.microsoft.com/dotnet/sdk:$DOTNET_VERSION
+  cache:
+    key:
+      files: [src/Ohrenzeuge.Web/Ohrenzeuge.Web.csproj, tests/Ohrenzeuge.Tests/Ohrenzeuge.Tests.csproj]
+    paths: [.nuget/packages]
+  script:
+    - dotnet build Ohrenzeuge.sln -c Release
+    - dotnet test Ohrenzeuge.sln -c Release --no-build
+
+test:frontend:
+  stage: test
+  image: node:24-alpine
+  script:
+    - for f in editions.js keys.js app.js sw.js; do node --check "src/Ohrenzeuge.Web/wwwroot/$f"; done
+    - node --test tests/js/*.test.js
+
+image:
+  stage: image
+  image: docker:27
+  services:
+    - name: docker:27-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
+    DOCKER_BUILDKIT: "1"
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - IMAGE="$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+    # Vorheriges :latest als Cache für unveränderte Schichten (Restore der NuGet-Pakete); fehlt es, nur eine Warnung.
+    - >
+      docker build -f docker/Dockerfile
+      --build-arg DOTNET_VERSION="$DOTNET_VERSION"
+      --build-arg BUILDKIT_INLINE_CACHE=1
+      --cache-from "$CI_REGISTRY_IMAGE:latest"
+      --label org.opencontainers.image.source="$CI_PROJECT_URL"
+      --label org.opencontainers.image.revision="$CI_COMMIT_SHA"
+      --label org.opencontainers.image.created="$CI_PIPELINE_CREATED_AT"
+      -t "$IMAGE" .
+
+    # Rauchtest des fertigen Images: startet als Nicht-root, wird healthy, liefert /healthz und ein Karten-PDF.
+    - docker run -d --name oz -p 8080:8080 -e App__WorkImageLookup=false "$IMAGE"
+    - |
+      for i in $(seq 1 30); do
+        status=$(docker inspect -f '{{.State.Health.Status}}' oz)
+        [ "$status" = healthy ] && break
+        sleep 2
+      done
+      echo "Container: $status"
+      [ "$status" = healthy ] || { docker logs oz; exit 1; }
+    - test "$(docker exec oz id -u)" != "0"
+    - wget -qO- http://docker:8080/healthz | tee /dev/stderr | grep -q '"status":"ok"'
+    - wget -qO cards.pdf "http://docker:8080/api/editions/kino-serie/cards.pdf?from=1&to=12&rules=1"
+    - head -c 5 cards.pdf | grep -q '%PDF-' || { docker logs oz; exit 1; }
+    - docker logs oz
+    - docker rm -f oz
+
+    # Hochladen nur vom Standard-Branch und von Git-Tags.
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        docker push "$IMAGE"
+        docker tag "$IMAGE" "$CI_REGISTRY_IMAGE:latest" && docker push "$CI_REGISTRY_IMAGE:latest"
+      elif [ -n "$CI_COMMIT_TAG" ]; then
+        docker push "$IMAGE"
+        docker tag "$IMAGE" "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG" && docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
+      else
+        echo "Kein Standard-Branch und kein Tag: Image wird nicht hochgeladen."
+      fi
+  artifacts:
+    when: on_failure
+    paths: [cards.pdf]
+    expire_in: 1 week
