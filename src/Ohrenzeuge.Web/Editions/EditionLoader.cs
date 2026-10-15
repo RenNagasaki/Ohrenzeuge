@@ -3,15 +3,26 @@ using System.Text.RegularExpressions;
 
 namespace Ohrenzeuge.Web.Editions;
 
-public sealed record EditionLoadResult(IReadOnlyList<Edition> Editions, IReadOnlyList<string> Errors);
+public sealed record EditionLoadResult(IReadOnlyList<Edition> Editions, IReadOnlyList<string> Errors)
+{
+    /// <summary>Hinweise ohne Fehler, z. B. eine eigene Edition, die eine Standard-Edition ersetzt.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Slugs der Editionen, die aus dem Ordner für eigene Editionen stammen.</summary>
+    public IReadOnlySet<string> CustomSlugs { get; init; } = new HashSet<string>();
+}
 
 /// <summary>
 /// Liest Editionsdateien und prüft sie (docs/SPEC.md, Abschnitt 4.2).
 /// Eine fehlerhafte Edition wird komplett übersprungen, die anderen laden trotzdem.
+/// Standard-Editionen (im Image) und eigene Editionen (je Server) werden zusammengeführt (SPEC 4.5).
 /// </summary>
 public static partial class EditionLoader
 {
     private const int MaxErrorsPerFile = 20;
+
+    /// <summary>Vorsilbe der Quellnamen eigener Editionen in Meldungen („eigene/weihnachten.json“).</summary>
+    public const string CustomSourcePrefix = "eigene/";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -30,32 +41,65 @@ public static partial class EditionLoader
     private static partial Regex ColorPattern();
 
     /// <summary>Lädt alle *.json eines Ordners in Dateinamen-Reihenfolge.</summary>
-    public static EditionLoadResult LoadDirectory(string directory)
-    {
-        if (!Directory.Exists(directory))
-            return new([], [$"Editionsordner nicht gefunden: {directory}"]);
+    public static EditionLoadResult LoadDirectory(string directory) => LoadDirectories(directory, null);
 
-        var files = Directory.GetFiles(directory, "*.json").Order(StringComparer.OrdinalIgnoreCase);
-        return LoadMany(files.Select(f => (Path.GetFileName(f), File.ReadAllText(f))));
+    /// <summary>
+    /// Lädt die Standard-Editionen und, falls angegeben, die eigenen Editionen. Ein fehlender Standard-Ordner
+    /// ist ein Fehler, ein fehlender Ordner für eigene Editionen nicht (dann gibt es eben keine).
+    /// </summary>
+    public static EditionLoadResult LoadDirectories(string standardDirectory, string? customDirectory)
+    {
+        var standardExists = Directory.Exists(standardDirectory);
+        var standard = standardExists ? ReadDirectory(standardDirectory, "") : [];
+        var custom = customDirectory is not null && Directory.Exists(customDirectory)
+            ? ReadDirectory(customDirectory, CustomSourcePrefix)
+            : [];
+
+        var result = LoadMany(standard, custom);
+        return standardExists
+            ? result
+            : result with { Errors = [$"Editionsordner nicht gefunden: {standardDirectory}", .. result.Errors] };
     }
 
-    /// <summary>Lädt mehrere Editionen aus (Quellname, JSON) und prüft Slug und Kürzel über alle hinweg.</summary>
-    public static EditionLoadResult LoadMany(IEnumerable<(string Source, string Json)> sources)
-    {
-        var editions = new List<Edition>();
-        var errors = new List<string>();
-        var slugOwner = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var codeOwner = new Dictionary<string, string>(StringComparer.Ordinal);
+    private static List<(string Source, string Json)> ReadDirectory(string directory, string prefix) =>
+        Directory.GetFiles(directory, "*.json")
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Select(f => (prefix + Path.GetFileName(f), File.ReadAllText(f)))
+            .ToList();
 
-        foreach (var (source, json) in sources)
+    /// <summary>Lädt mehrere Editionen aus (Quellname, JSON) und prüft Slug und Kürzel über alle hinweg.</summary>
+    public static EditionLoadResult LoadMany(IEnumerable<(string Source, string Json)> sources) => LoadMany(sources, []);
+
+    /// <summary>
+    /// Wie <see cref="LoadMany(IEnumerable{ValueTuple{string, string}})"/>, dazu eigene Editionen: Gleicher slug wie eine
+    /// Standard-Edition ersetzt diese (Warnung); gleicher code bei anderem slug oder ein slug, den schon eine eigene
+    /// Edition belegt, ist ein Fehler, und die eigene Edition wird übersprungen.
+    /// </summary>
+    public static EditionLoadResult LoadMany(
+        IEnumerable<(string Source, string Json)> standard, IEnumerable<(string Source, string Json)> custom)
+    {
+        var loaded = new List<LoadedEdition>();
+        var errors = new List<string>();
+        var warnings = new List<string>();
+
+        var all = standard.Select(s => (s.Source, s.Json, Custom: false))
+            .Concat(custom.Select(s => (s.Source, s.Json, Custom: true)));
+        foreach (var (source, json, isCustom) in all)
         {
             var (edition, fileErrors) = Parse(json);
+            var replace = -1;
             if (edition is not null)
             {
-                if (slugOwner.TryGetValue(edition.Slug, out var other))
-                    fileErrors.Add($"slug \"{edition.Slug}\" ist bereits durch {other} belegt.");
-                if (codeOwner.TryGetValue(edition.Code, out other))
-                    fileErrors.Add($"code \"{edition.Code}\" ist bereits durch {other} belegt.");
+                var slugIndex = loaded.FindIndex(l => string.Equals(l.Edition.Slug, edition.Slug, StringComparison.OrdinalIgnoreCase));
+                if (slugIndex >= 0 && isCustom && !loaded[slugIndex].Custom)
+                    replace = slugIndex;
+                else if (slugIndex >= 0)
+                    fileErrors.Add($"slug \"{edition.Slug}\" ist bereits durch {loaded[slugIndex].Source} belegt.");
+
+                // Die ersetzte Standard-Edition gibt ihren code frei.
+                var codeOwner = loaded.Where((_, i) => i != replace).FirstOrDefault(l => l.Edition.Code == edition.Code);
+                if (codeOwner is not null)
+                    fileErrors.Add($"code \"{edition.Code}\" ist bereits durch {codeOwner.Source} belegt.");
             }
 
             if (edition is null || fileErrors.Count > 0)
@@ -65,13 +109,27 @@ public static partial class EditionLoader
                 continue;
             }
 
-            slugOwner[edition.Slug] = source;
-            codeOwner[edition.Code] = source;
-            editions.Add(edition);
+            var entry = new LoadedEdition(edition, source, isCustom);
+            if (replace >= 0)
+            {
+                warnings.Add($"{source}: ersetzt die Standard-Edition \"{edition.Slug}\" ({loaded[replace].Source}). " +
+                             "Änderungen an ihr aus neuen Versionen des Images kommen hier nicht an.");
+                loaded[replace] = entry;
+            }
+            else
+            {
+                loaded.Add(entry);
+            }
         }
 
-        return new(editions, errors);
+        return new(loaded.Select(l => l.Edition).ToArray(), errors)
+        {
+            Warnings = warnings,
+            CustomSlugs = loaded.Where(l => l.Custom).Select(l => l.Edition.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase),
+        };
     }
+
+    private sealed record LoadedEdition(Edition Edition, string Source, bool Custom);
 
     /// <summary>Liest und prüft eine einzelne Edition. Liefert die Edition nur, wenn keine Fehler auftraten.</summary>
     public static (Edition? Edition, List<string> Errors) Parse(string json)

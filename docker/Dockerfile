@@ -33,12 +33,13 @@ WORKDIR /app
 RUN mkdir -p /data && chown "$APP_UID" /data
 
 COPY --from=build /app ./
-# Mitgelieferte Editionen als Standard; docker-compose.yml legt den Ordner des Servers schreibgeschützt darüber.
+# Standard-Editionen fest im Image (SPEC 4.5). Eigene Editionen des Servers liegen in /data/editions-custom
+# (Unterordner des Volumes oder schreibgeschützt dorthin eingebunden); gleicher slug ersetzt eine Standard-Edition.
 COPY data/editions ./data/editions
 
 # ASPNETCORE_HTTP_PORTS=8080 setzt schon das Basis-Image. Pfade aus SPEC 6; der Rest kommt per Umgebung.
 ENV ASPNETCORE_ENVIRONMENT=Production \
-    App__EditionsPath=/app/data/editions \
+    App__EditionsPath=/app/data/editions     App__CustomEditionsPath=/data/editions-custom \
     App__DataPath=/data \
     MusicKit__PrivateKeyPath=/run/secrets/musickit.p8
 

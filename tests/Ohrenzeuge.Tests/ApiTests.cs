@@ -18,6 +18,9 @@ public class OhrenzeugeFactory : WebApplicationFactory<Program>
     /// <summary>Leer = kein PIN-Schutz.</summary>
     protected virtual string AdminPin => "";
 
+    /// <summary>Ordner für eigene Editionen; leer = keiner.</summary>
+    protected virtual string CustomEditionsPath => "";
+
     public OhrenzeugeFactory()
     {
         File.Copy(TestPaths.KinoSerieFile, Path.Combine(_editions, "kino-serie.json"));
@@ -37,6 +40,7 @@ public class OhrenzeugeFactory : WebApplicationFactory<Program>
         builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["App:EditionsPath"] = _editions,
+            ["App:CustomEditionsPath"] = CustomEditionsPath,
             ["App:DataPath"] = DataPath,
             ["App:AdminPin"] = AdminPin,
             ["App:WorkImageLookup"] = "false",   // Tests gehen nie ins Netz

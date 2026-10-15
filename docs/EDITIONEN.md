@@ -1,6 +1,11 @@
 # Neue Edition anlegen
 
-Eine Edition ist eine einzelne JSON-Datei in `data/editions/`. Für eine neue Edition braucht es weder eine Codeänderung noch einen Neubau des Images: Datei ablegen, Server neu starten, fertig. Das Format ist in SPEC 4.1 festgelegt; diese Anleitung erklärt es für die Praxis.
+Eine Edition ist eine einzelne JSON-Datei. Es gibt zwei Ordner (SPEC 4.5):
+
+- **Standard-Editionen** in `data/editions/` im Repository. Sie stecken fest im Image und gelten auf jedem Server (zurzeit „Kino & Serie“).
+- **Eigene Editionen** je Server in einem eigenen Ordner (Compose: `docker/editions-custom/`, im Container `/data/editions-custom`). Für eine eigene Edition braucht es weder eine Codeänderung noch einen Neubau des Images: Datei ablegen, Server neu starten, fertig.
+
+Das Format ist in beiden Ordnern dasselbe und in SPEC 4.1 festgelegt; diese Anleitung erklärt es für die Praxis.
 
 ## 1. Die Datei
 
@@ -91,25 +96,24 @@ Der Server prüft beim Start jede Datei und schreibt verständliche Fehler ins L
 
 - gültiges JSON, Pflichtfelder der Edition (`slug`, `code`, `name`, `color`) und mindestens eine Karte,
 - Format von `slug`, `code` und `color`,
-- `slug` und `code` über alle Editionen eindeutig (die alphabetisch spätere Datei wird übersprungen),
+- `slug` und `code` über alle Editionen eindeutig (innerhalb eines Ordners wird die alphabetisch spätere Datei übersprungen; zwischen Standard und eigenen Editionen gilt Abschnitt 8),
 - Pflichtfelder jeder Karte (`card`, `title`, `artist`, `year`), Kartennummer größer 0 und nicht doppelt,
 - `workImage` nur mit `https://`.
 
 Lokal testen, bevor die Datei auf den Server geht:
 
-1. Datei nach `data/editions/` legen.
-2. `dotnet run --project src/Ohrenzeuge.Web` starten. Im Log steht je Edition `Edition geladen: beispiel (BSP) mit 3 Karten` oder `Edition: beispiel.json: …` mit dem Fehler.
+1. Datei nach `src/Ohrenzeuge.Web/.localdata/editions-custom/` legen (lokaler Ordner für eigene Editionen, gitignored), bzw. nach `data/editions/`, wenn sie eine Standard-Edition werden soll.
+2. `dotnet run --project src/Ohrenzeuge.Web` starten. Im Log steht je Edition `Edition geladen: beispiel (BSP) mit 3 Karten (eigene)` oder `Edition: eigene/beispiel.json: …` mit dem Fehler.
 3. http://localhost:5080 öffnen: Die Edition steht in der Liste. Einige Karten laden, abspielen und auflösen, dabei falsche Treffer gleich korrigieren. Für schnelle Stichproben die Nummer eintippen (`BSP-3`).
 4. Optional das PDF prüfen: „Karten drucken“ in der App oder http://localhost:5080/api/editions/beispiel/cards.pdf?from=1&to=12.
 
 ## 8. Auf den Server bringen
 
-Der Container liest die Editionen aus einem schreibgeschützt eingebundenen Ordner des Servers (`OZ_EDITIONS_DIR`, Standard: `data/editions/` im ausgecheckten Repository). Zwei Wege:
+**Eigene Edition (nur dieser Server):** Datei in den Ordner für eigene Editionen kopieren, z. B. per `scp`. Bei Compose ist das `docker/editions-custom/` (bzw. `OZ_CUSTOM_EDITIONS_DIR`), in Kubernetes der Unterordner `editions-custom/` des Daten-Volumes. Der Ordner ist gitignored und nicht im Image; eine Sicherung der Datei liegt also beim Betreiber.
 
-- **Über das Repository** (empfohlen, dann ist die Datei auch gesichert): Datei committen und pushen, auf dem Server `git pull` im Repository.
-- **Direkt:** Datei per `scp` in den Editionsordner des Servers kopieren.
+**Standard-Edition (alle Server):** Datei nach `data/editions/` im Repository, committen und pushen. Die Pipeline baut ein neues Image, das die Edition enthält; auf dem Server `docker compose pull && docker compose up -d`.
 
-Danach:
+Danach (bei eigenen Editionen):
 
 ```sh
 cd ohrenzeuge/docker
@@ -119,4 +123,10 @@ docker compose logs ohrenzeuge | grep -i edition
 
 `curl http://127.0.0.1:8080/healthz` zählt die geladenen Editionen. Die Titelbilder der neuen Werke sucht der Server danach im Hintergrund (je Werk etwa 3 bis 6 Sekunden). Die Geräte sehen die neue Edition beim nächsten Öffnen der App; sie ist dort zunächst nicht aktiviert, wenn schon eine Auswahl gespeichert ist.
 
-Achtung: Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig. Zeigt `OZ_EDITIONS_DIR` auf einen eigenen Ordner, gehört `kino-serie.json` dort mit hinein. Mehr zum Betrieb: [`BETRIEB.md`](BETRIEB.md), Abschnitt 7.
+**Eigene und Standard-Editionen zusammen:**
+
+- **Gleicher `slug` wie eine Standard-Edition:** Die eigene Edition **ersetzt** sie ganz (Warnung „ersetzt die Standard-Edition“ im Log bei jedem Start). So lässt sich eine Standard-Edition auf einem Server anpassen, ohne neues Image; gedruckte QR-Codes und Zuordnungen bleiben gültig, weil sie am `slug` hängen. Aber: Updates der Standard-Edition aus neuen Images kommen auf diesem Server nicht mehr an, solange die eigene Datei dort liegt. Nur bewusst einsetzen, nicht aus Versehen eine Kopie von `kino-serie.json` hineinlegen.
+- **Gleicher `code` bei anderem `slug`:** Fehler, die eigene Edition wird **übersprungen** (sonst wäre `KS-42` mehrdeutig). Für eigene Editionen also einen `code` wählen, den keine Standard-Edition hat (Abschnitt 5).
+- Fehler in eigenen Dateien stehen mit `eigene/` vor dem Dateinamen im Log, geladene eigene Editionen mit „(eigene)“.
+
+Mehr zum Betrieb, auch zur Umstellung von älteren Ständen mit `OZ_EDITIONS_DIR`: [`BETRIEB.md`](BETRIEB.md), Abschnitt 7.

@@ -27,6 +27,7 @@ services:
       # Adresse in den QR-Codes der gedruckten Karten.
       App__PublicBaseUrl: ${OZ_PUBLIC_BASE_URL:?OZ_PUBLIC_BASE_URL in .env setzen, z. B. https://ohrenzeuge.example.de}
       App__EditionsPath: /app/data/editions
+      App__CustomEditionsPath: /data/editions-custom
       App__DataPath: /data
       App__AdminPin: ${OZ_ADMIN_PIN:-}
       App__Storefront: ${OZ_STOREFRONT:-de}
@@ -37,8 +38,9 @@ services:
     volumes:
       # Song-Zuordnungen (overrides.json) und Titelbilder (work-images/) überdauern Updates.
       - ohrenzeuge-data:/data
-      # Editionen des Servers, schreibgeschützt; ersetzt die im Image mitgelieferten.
-      - ${OZ_EDITIONS_DIR:-../data/editions}:/app/data/editions:ro
+      # Eigene Editionen dieses Servers, schreibgeschützt; die Standard-Editionen kommen aus dem Image.
+      # Gleicher slug wie eine Standard-Edition ersetzt diese (docs/EDITIONEN.md, Abschnitt 8).
+      - ${OZ_CUSTOM_EDITIONS_DIR:-./editions-custom}:/data/editions-custom:ro
     secrets:
       - source: musickit
         target: musickit.p8   # landet unter /run/secrets/musickit.p8

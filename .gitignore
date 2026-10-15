@@ -10,3 +10,4 @@ appsettings.Local.json
 # Docker auf dem Server: Werte und MusicKit-Schlüssel (docs/BETRIEB.md)
 docker/.env
 docker/secrets/
+docker/editions-custom/

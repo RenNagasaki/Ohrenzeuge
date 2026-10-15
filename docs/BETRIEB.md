@@ -6,8 +6,9 @@ Diese Anleitung bringt Ohrenzeuge per Docker auf einen eigenen Server. Das Image
 git push ──> GitLab-Pipeline (Tests, Image bauen und prüfen) ──> Container-Registry
                                                                         │ docker compose pull
 Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Container „ohrenzeuge“ (Port 8080)
+                                                              ├─ Standard-Editionen: im Image (/app/data/editions)
                                                               ├─ Volume /data: overrides.json, work-images/
-                                                              └─ data/editions (vom Server, schreibgeschützt)
+                                                              └─ /data/editions-custom: eigene Editionen (vom Server, schreibgeschützt)
 ```
 
 ## 0. GitLab-Pipeline
@@ -53,7 +54,7 @@ sudo chown 1654:1654 secrets/musickit.p8 && sudo chmod 400 secrets/musickit.p8
 docker login <registry>           # einmalig, mit einem Deploy-Token (siehe unten)
 ```
 
-Vom Repository braucht der Server nur den Ordner `docker/` und `data/editions/`; ein `git clone` ist der einfachste Weg dahin.
+Vom Repository braucht der Server nur den Ordner `docker/`; ein `git clone` ist der einfachste Weg dahin. Die Standard-Editionen stecken im Image. Eigene Editionen des Servers kommen nach `docker/editions-custom/` (Abschnitt 7; der Ordner ist gitignored).
 
 **Zugang zur Registry:** In GitLab unter **Settings** > **Repository** > **Deploy tokens** ein Token mit dem Recht `read_registry` anlegen. Beim `docker login` dient der Token-Name als Benutzer und der Token als Passwort. Die Registry-Adresse steht unter **Deploy** > **Container Registry**.
 
@@ -70,7 +71,7 @@ Die `.env` und `docker/secrets/` sind gitignored. Den Schlüssel nie ins Reposit
 | `OZ_PUBLIC_BASE_URL` | **Pflicht.** Adresse in den QR-Codes der gedruckten Karten. Nachträglich ändern heißt Karten neu drucken. |
 | `OZ_ADMIN_PIN` | Schützt das Speichern von Song-Zuordnungen. Empfohlen, sobald die Adresse öffentlich ist (Abschnitt 8). |
 | `OZ_TRUSTED_PROXIES` | Absender, deren `X-Forwarded-*`-Header gelten (Abschnitt 3). Standard: private Netze |
-| `OZ_EDITIONS_DIR` | Editionsordner auf dem Server, Standard `../data/editions` (der aus dem Repository) |
+| `OZ_CUSTOM_EDITIONS_DIR` | Ordner mit eigenen Editionen auf dem Server, Standard `./editions-custom` (neben der Compose-Datei); im Container `/data/editions-custom` (Abschnitt 7) |
 | `OZ_BIND`, `OZ_PORT` | Wo der Server den Container anbietet, Standard `0.0.0.0:8080` |
 | `OZ_STOREFRONT`, `OZ_WORK_IMAGE_LOOKUP`, `OZ_CARD_SIZE_MM`, `MUSICKIT_TOKEN_LIFETIME_DAYS` | wie in SPEC 6, Standardwerte in `.env.example` |
 
@@ -176,17 +177,34 @@ docker compose up -d
 docker image prune -f        # alte Images aufräumen
 ```
 
-`git pull` ist nur nötig, wenn sich die Compose-Datei oder die Editionen im Repository geändert haben. Zurück auf einen älteren Stand: `OZ_IMAGE` auf dessen `:<commit-sha>` setzen, `pull`, `up -d`.
+`git pull` ist nur nötig, wenn sich die Compose-Datei geändert hat. Neue oder geänderte Standard-Editionen kommen mit dem Image. Zurück auf einen älteren Stand: `OZ_IMAGE` auf dessen `:<commit-sha>` setzen, `pull`, `up -d`.
 
 Zuordnungen und Titelbilder bleiben erhalten (Volume). Die Geräte holen die neue Version beim nächsten Öffnen (Service Worker).
 
-**Neue Edition hinzufügen** (kein Neubau nötig, SPEC 4.3):
+**Editionen: Standard und eigene** (SPEC 4.5)
 
-1. JSON-Datei nach dem Schema aus `docs/EDITIONEN.md` bzw. SPEC 4.1 in den Editionsordner des Servers legen (`OZ_EDITIONS_DIR`, Standard `data/editions/` im Repository).
+- Die **Standard-Editionen** (`data/editions/` im Repository, z. B. „Kino & Serie“) stecken fest im Image und kommen mit jedem Update.
+- **Eigene Editionen** dieses Servers liegen im Ordner `OZ_CUSTOM_EDITIONS_DIR` (Standard `docker/editions-custom/`), den Compose schreibgeschützt nach `/data/editions-custom` einbindet. Der Server lädt beide Ordner beim Start.
+- Hat eine eigene Edition denselben `slug` wie eine Standard-Edition, **ersetzt** sie diese (Warnung im Log bei jedem Start). Updates dieser Standard-Edition aus neuen Images kommen dann nicht mehr an, bis die eigene Datei wieder entfernt wird.
+- Hat sie denselben `code` wie eine Standard-Edition, aber einen anderen `slug`, wird sie **übersprungen** (Fehler im Log).
+
+**Eigene Edition hinzufügen** (kein Neubau nötig, SPEC 4.3):
+
+1. JSON-Datei nach dem Schema aus `docs/EDITIONEN.md` bzw. SPEC 4.1 nach `docker/editions-custom/` legen (bzw. in `OZ_CUSTOM_EDITIONS_DIR`). Der Container liest die Datei als UID 1654, also für alle lesbar lassen (`chmod 644`).
 2. `docker compose restart ohrenzeuge`.
-3. `docker compose logs ohrenzeuge | grep -i edition` zeigt „Edition geladen: … mit n Karten“ oder verständliche Fehler. Eine fehlerhafte Edition wird übersprungen, die anderen laden weiter.
+3. `docker compose logs ohrenzeuge | grep -i edition` zeigt „Edition geladen: … mit n Karten (eigene)“ oder verständliche Fehler mit `eigene/<datei>`. Eine fehlerhafte Edition wird übersprungen, die anderen laden weiter.
 
-Der Ordner vom Server ersetzt die im Image mitgelieferten Editionen vollständig. Wer `OZ_EDITIONS_DIR` auf einen eigenen Ordner setzt, legt dort also auch `kino-serie.json` ab.
+**In Kubernetes** (ohne Compose) setzt das Image `App__CustomEditionsPath=/data/editions-custom` schon selbst. Der Ordner ist also einfach ein Unterordner des Daten-Volumes (beim hostPath z. B. `<datenordner>/editions-custom/`). Am Manifest ändert sich nichts. Datei dort ablegen, Pod neu starten (`kubectl rollout restart deployment/ohrenzeuge -n ohrenzeuge`).
+
+**Umstellen von einem älteren Stand** (bis Oktober 2026 band die Compose-Datei `OZ_EDITIONS_DIR`, Standard `../data/editions`, schreibgeschützt über `/app/data/editions` und ersetzte damit die Editionen im Image ganz):
+
+Das neue Image läuft mit der alten Compose-Datei unverändert weiter. Der alte Mount verdeckt die Standard-Editionen wie bisher, und der Ordner für eigene Editionen ist leer. Umstellen, sobald es passt:
+
+1. `cd ohrenzeuge && git pull` holt die neue `docker/docker-compose.yml`.
+2. Zeigte `OZ_EDITIONS_DIR` auf einen eigenen Ordner: die eigenen Dateien daraus nach `docker/editions-custom/` verschieben, **ohne** `kino-serie.json` und andere Standard-Editionen. Eine Kopie davon würde die Standard-Edition aus dem Image ersetzen und deren Updates verdecken. Nur bewusst geänderte Standard-Editionen mitnehmen. Zeigte `OZ_EDITIONS_DIR` auf den Standard `../data/editions`, gibt es nichts zu verschieben.
+3. `OZ_EDITIONS_DIR` aus der `.env` löschen; die neue Compose-Datei liest es nicht mehr.
+4. `docker compose up -d` (nicht nur `restart`, sonst bleibt der alte Mount).
+5. `docker compose logs ohrenzeuge | grep -i edition`: Standard-Editionen ohne, eigene mit „(eigene)“. Steht dort „ersetzt die Standard-Edition“, ist versehentlich eine Kopie mitgekommen (Schritt 2).
 
 ## 8. Apple-Schlüssel und Admin-PIN
 

@@ -38,7 +38,7 @@ Diese Punkte sind entschieden und sollen nicht neu diskutiert werden.
 
 ### 4.1 Dateiformat
 
-Jede Edition ist eine JSON-Datei in `data/editions/`. Das Backend lädt beim Start alle `*.json` aus diesem Ordner.
+Jede Edition ist eine JSON-Datei. Die Standard-Editionen liegen in `data/editions/` (im Image fest eingebaut), eigene Editionen eines Servers in einem eigenen Ordner (Abschnitt 4.5). Das Backend lädt beim Start alle `*.json` aus beiden Ordnern.
 
 ```json
 {
@@ -87,7 +87,7 @@ Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlerm
 
 ### 4.3 Neue Edition hinzufügen
 
-In `docs/EDITIONEN.md` beschreiben: Datei nach obigem Schema anlegen, in `data/editions/` legen, Container neu starten (bzw. Volume-Mount, siehe Abschnitt 10). Kein Code, kein Neubau nötig.
+In `docs/EDITIONEN.md` beschreiben: Datei nach obigem Schema anlegen, auf dem Server in den Ordner für eigene Editionen legen (Abschnitt 4.5), Container neu starten. Kein Code, kein Neubau nötig. Soll eine Edition für alle Server gelten, kommt sie nach `data/editions/` im Repository und damit ins nächste Image.
 
 ### 4.4 Titelbilder der Werke
 
@@ -100,6 +100,18 @@ Entschieden am 14.10.2026. Karten mit `work` zeigen beim Auflösen ein Titelbild
 - `workImage` in der Edition hat Vorrang: Der Server lädt dieses Bild, sobald noch kein Bild von genau dieser Adresse abgelegt ist (auch wenn schon ein gefundenes da ist).
 - Falsches Bild korrigieren: Datei im Ordner durch ein eigenes Bild mit demselben Namen ersetzen oder `workImage` setzen. Löschen der Datei führt beim nächsten Start zu einer neuen Suche.
 - Abschaltbar mit `App:WorkImageLookup = false` (dann nur noch vorhandene Bilder und `workImage`).
+
+### 4.5 Standard-Editionen und eigene Editionen
+
+Entschieden am 15.10.2026.
+
+- **Standard-Editionen** (`App:EditionsPath`): `data/editions/` aus dem Repository, im Image fest unter `/app/data/editions`. Sie kommen mit jedem Update des Images.
+- **Eigene Editionen** (`App:CustomEditionsPath`): ein Ordner je Server, im Image `/data/editions-custom` (Unterordner des Daten-Volumes; Compose bindet dort einen Server-Ordner schreibgeschützt ein). Leer konfiguriert oder nicht vorhanden heißt: keine eigenen Editionen, kein Fehler.
+- Beide Ordner werden für sich nach Abschnitt 4.2 geprüft und dann zusammengeführt:
+  - **gleicher `slug` wie eine Standard-Edition:** Die eigene Edition ersetzt sie vollständig, mit einer Warnung im Log bei jedem Start. QR-Codes und Zuordnungen hängen am `slug` und bleiben gültig. Spätere Änderungen an dieser Standard-Edition aus neuen Images kommen auf dem Server dann nicht mehr an.
+  - **gleicher `code` bei anderem `slug`:** Fehler, die eigene Edition wird übersprungen. Den `code` einer ersetzten Standard-Edition darf eine andere eigene Edition nutzen.
+  - **zwei eigene Editionen mit gleichem `slug` oder `code`:** die alphabetisch spätere wird übersprungen (wie innerhalb der Standard-Editionen).
+- Meldungen nennen eigene Dateien mit der Vorsilbe `eigene/`, und „Edition geladen“ hängt „(eigene)“ an.
 
 ## 5. Architektur
 
@@ -153,7 +165,8 @@ Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (
 | `MusicKit:TokenLifetimeDays` | Gültigkeit pro ausgegebenem Token | `7` |
 | `App:AllowedOrigins` | Origins für den `origin`-Claim im Token | `https://ohrenzeuge.example.de;http://localhost:5080` |
 | `App:PublicBaseUrl` | Basis-URL, die in die QR-Codes gedruckt wird | `https://ohrenzeuge.example.de` |
-| `App:EditionsPath` | Ordner mit den Editionsdateien | `data/editions` |
+| `App:EditionsPath` | Ordner mit den Standard-Editionen (Abschnitt 4.5) | `data/editions` |
+| `App:CustomEditionsPath` | optional; Ordner mit eigenen Editionen des Servers (Abschnitt 4.5), leer = keiner | `/data/editions-custom` |
 | `App:DataPath` | Ordner für veränderliche Daten | `/data` |
 | `App:AdminPin` | optional; schützt Schreibzugriffe | `4711` |
 | `App:TrustedProxies` | Proxys, deren `X-Forwarded-*`-Header gelten (Adressen oder CIDR-Netze, Abschnitt 10); Loopback immer | `172.16.0.0/12;10.0.0.0/8` |
@@ -283,7 +296,7 @@ Das Design des Prototyps übernehmen: Ticket-Look, Samtrot und Ticketpapier mit 
 - `docker-compose.yml` mit:
   - Port `0.0.0.0:8080` (über `OZ_BIND`/`OZ_PORT` änderbar),
   - Volume für `/data` (Song-Zuordnungen und Titelbilder bleiben bei Updates erhalten),
-  - Bind-Mount für `data/editions` (schreibgeschützt), damit neue Editionen ohne Neubau des Images hinzukommen; die mitgelieferten Editionen liegen zusätzlich im Image als Standard,
+  - Standard-Editionen fest im Image; Bind-Mount eines Server-Ordners (schreibgeschützt) nach `/data/editions-custom` für eigene Editionen, die ohne Neubau des Images hinzukommen (Abschnitt 4.5),
   - der `.p8`-Datei als Docker-Secret oder schreibgeschütztem Bind-Mount nach `/run/secrets/musickit.p8`,
   - Umgebungsvariablen für alle Werte aus Abschnitt 6,
   - `restart: unless-stopped`,

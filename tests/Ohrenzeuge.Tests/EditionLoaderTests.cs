@@ -223,6 +223,102 @@ public class EditionLoaderTests
     }
 
     [Fact]
+    public void CustomEdition_WithSameSlug_ReplacesStandard()
+    {
+        var result = EditionLoader.LoadMany(
+            [("a.json", EditionJson(slug: "eins", code: "EI")), ("b.json", EditionJson(slug: "zwei", code: "ZW"))],
+            [("eigene/a.json", EditionJson(slug: "eins", code: "EI", color: "#112233"))]);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(["eins", "zwei"], result.Editions.Select(e => e.Slug));   // Position der Standard-Edition bleibt
+        Assert.Equal("#112233", result.Editions[0].Color);
+        Assert.Equal(["eins"], result.CustomSlugs);
+        var warning = Assert.Single(result.Warnings);
+        Assert.StartsWith("eigene/a.json:", warning);
+        Assert.Contains("ersetzt die Standard-Edition \"eins\" (a.json)", warning);
+    }
+
+    [Fact]
+    public void CustomEdition_WithStandardCode_IsSkipped()
+    {
+        var result = EditionLoader.LoadMany(
+            [("kino-serie.json", EditionJson(slug: "kino-serie", code: "KS"))],
+            [("eigene/kaese.json", EditionJson(slug: "kaese", code: "KS"))]);
+
+        Assert.Equal("kino-serie", Assert.Single(result.Editions).Slug);
+        Assert.Empty(result.CustomSlugs);
+        Assert.Contains("eigene/kaese.json: code \"KS\" ist bereits durch kino-serie.json belegt.", result.Errors);
+        Assert.Contains("eigene/kaese.json: Edition wird übersprungen.", result.Errors);
+    }
+
+    [Fact]
+    public void ReplacingStandard_FreesItsCode()
+    {
+        var result = EditionLoader.LoadMany(
+            [("a.json", EditionJson(slug: "eins", code: "KS"))],
+            [("eigene/a.json", EditionJson(slug: "eins", code: "NE")), ("eigene/b.json", EditionJson(slug: "neu", code: "KS"))]);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal([("eins", "NE"), ("neu", "KS")], result.Editions.Select(e => (e.Slug, e.Code)));
+    }
+
+    [Fact]
+    public void Replacement_WithCodeOfOtherStandard_KeepsStandard()
+    {
+        var result = EditionLoader.LoadMany(
+            [("a.json", EditionJson(slug: "eins", code: "EI")), ("b.json", EditionJson(slug: "zwei", code: "ZW"))],
+            [("eigene/a.json", EditionJson(slug: "eins", code: "ZW", color: "#112233"))]);
+
+        Assert.Equal("#E8B04A", result.Editions[0].Color);
+        Assert.Empty(result.Warnings);
+        Assert.Contains(result.Errors, e => e.StartsWith("eigene/a.json:") && e.Contains("code \"ZW\"") && e.Contains("b.json"));
+    }
+
+    [Fact]
+    public void TwoCustomEditions_WithSameSlug_SecondIsSkipped()
+    {
+        var result = EditionLoader.LoadMany(
+            [("a.json", EditionJson(slug: "eins", code: "EI"))],
+            [("eigene/x.json", EditionJson(slug: "eins", code: "EI")), ("eigene/y.json", EditionJson(slug: "eins", code: "EI", color: "#112233"))]);
+
+        Assert.Equal("#E8B04A", Assert.Single(result.Editions).Color);
+        Assert.Single(result.Warnings);
+        Assert.Contains(result.Errors, e => e.StartsWith("eigene/y.json:") && e.Contains("slug \"eins\"") && e.Contains("eigene/x.json"));
+    }
+
+    [Fact]
+    public void LoadDirectories_ReadsBothFolders_AndToleratesMissingCustom()
+    {
+        var root = Directory.CreateTempSubdirectory("ohrenzeuge-loader-").FullName;
+        try
+        {
+            var standard = Directory.CreateDirectory(Path.Combine(root, "standard")).FullName;
+            var custom = Directory.CreateDirectory(Path.Combine(root, "custom")).FullName;
+            File.WriteAllText(Path.Combine(standard, "eins.json"), EditionJson(slug: "eins", code: "EI"));
+            File.WriteAllText(Path.Combine(custom, "kaputt.json"), "{");
+            File.WriteAllText(Path.Combine(custom, "neu.json"), EditionJson(slug: "neu", code: "NE"));
+
+            var both = EditionLoader.LoadDirectories(standard, custom);
+            Assert.Equal(["eins", "neu"], both.Editions.Select(e => e.Slug));
+            Assert.Equal(["neu"], both.CustomSlugs);
+            Assert.Contains(both.Errors, e => e.StartsWith("eigene/kaputt.json:"));
+
+            var missing = EditionLoader.LoadDirectories(standard, Path.Combine(root, "gibt-es-nicht"));
+            Assert.Equal("eins", Assert.Single(missing.Editions).Slug);
+            Assert.Empty(missing.Errors);
+
+            // Ohne Standard-Ordner laden die eigenen trotzdem; der fehlende Ordner ist aber ein Fehler.
+            var noStandard = EditionLoader.LoadDirectories(Path.Combine(root, "gibt-es-nicht"), custom);
+            Assert.Equal("neu", Assert.Single(noStandard.Editions).Slug);
+            Assert.Contains(noStandard.Errors, e => e.Contains("nicht gefunden"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void MissingDirectory_IsReported()
     {
         var result = EditionLoader.LoadDirectory(Path.Combine(Path.GetTempPath(), "gibt-es-nicht-" + Guid.NewGuid()));

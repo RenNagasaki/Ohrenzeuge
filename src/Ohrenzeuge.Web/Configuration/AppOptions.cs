@@ -11,8 +11,14 @@ public sealed class AppOptions
     /// <summary>Basis-URL, die in die QR-Codes gedruckt wird.</summary>
     public string PublicBaseUrl { get; set; } = "";
 
-    /// <summary>Ordner mit den Editionsdateien; relativ zum Content-Root.</summary>
+    /// <summary>Ordner mit den Standard-Editionen (im Image fest eingebaut); relativ zum Content-Root.</summary>
     public string EditionsPath { get; set; } = "data/editions";
+
+    /// <summary>
+    /// Optionaler Ordner mit eigenen Editionen dieses Servers (SPEC 4.5); leer = keine. Gleicher slug ersetzt eine
+    /// Standard-Edition. Im Image <c>/data/editions-custom</c>; relativ zum Content-Root.
+    /// </summary>
+    public string CustomEditionsPath { get; set; } = "";
 
     /// <summary>Ordner für veränderliche Daten (overrides.json); relativ zum Content-Root.</summary>
     public string DataPath { get; set; } = "/data";

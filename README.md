@@ -44,7 +44,7 @@ Starten:
 dotnet run --project src/Ohrenzeuge.Web
 ```
 
-Die App läuft dann auf **http://localhost:5080**. `localhost` gilt im Browser als sicher; MusicKit, Kamera und Service Worker funktionieren dort ohne HTTPS. Die Editionen kommen aus `data/editions/`, veränderliche Daten (Song-Zuordnungen, Titelbilder) landen in `src/Ohrenzeuge.Web/.localdata/` (gitignored).
+Die App läuft dann auf **http://localhost:5080**. `localhost` gilt im Browser als sicher; MusicKit, Kamera und Service Worker funktionieren dort ohne HTTPS. Die Standard-Editionen kommen aus `data/editions/`, eigene Editionen zum Ausprobieren aus `src/Ohrenzeuge.Web/.localdata/editions-custom/` (SPEC 4.5), veränderliche Daten (Song-Zuordnungen, Titelbilder) landen in `src/Ohrenzeuge.Web/.localdata/` (gitignored).
 
 Alle Einstellungen stehen in SPEC Abschnitt 6. Jede lässt sich als Umgebungsvariable mit `__` statt `:` überschreiben, z. B. `App__AdminPin`.
 
@@ -86,7 +86,7 @@ Gedruckte Testkarten zeigen per QR-Code auf `App:PublicBaseUrl`. Für Karten, di
 |---|---|
 | `src/Ohrenzeuge.Web/` | ASP.NET-Core-Server (Minimal API): Editionen, Song-Zuordnungen, MusicKit-Token, Titelbilder, Karten-PDF |
 | `src/Ohrenzeuge.Web/wwwroot/` | Frontend ohne Build-Schritt: `app.js` (Oberfläche), reine Logik in `editions.js`, `keys.js`, `matching.js` (Trefferbewertung) und `prepare.js` (Karten vorbereiten) |
-| `data/editions/` | eine JSON-Datei je Edition |
+| `data/editions/` | Standard-Editionen, eine JSON-Datei je Edition (im Image; eigene Editionen je Server: `docs/EDITIONEN.md`) |
 | `tests/Ohrenzeuge.Tests/` | xUnit-Tests für den Server |
 | `tests/js/` | node:test-Tests für die reine Frontend-Logik |
 | `docker/`, `.gitlab-ci.yml` | Image, Compose-Datei, Pipeline (siehe BETRIEB.md) |

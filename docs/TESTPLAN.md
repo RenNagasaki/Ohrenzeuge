@@ -84,7 +84,7 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 
 - [ ] Eine Zuordnung von Hand setzen (Abschnitt 7), dann `docker compose restart ohrenzeuge` (oder `docker compose down && docker compose up -d`) → die Karte spielt weiter den gewählten Song; `GET /api/editions/kino-serie/cards` zeigt `appleIdSource: "manual"`.
 - [ ] Titelbilder sind nach dem Neustart noch da und werden nicht neu gesucht (Log).
-- [ ] Neue Edition nach `docs/EDITIONEN.md` als Datei in den Editionsordner legen, Container neu starten → Log „Edition geladen: … mit n Karten“, `/healthz` zählt eine Edition mehr, die App zeigt sie in der Liste (zunächst nicht aktiviert).
+- [ ] Eigene Edition nach `docs/EDITIONEN.md` als Datei in den Ordner für eigene Editionen legen, Container neu starten → Log „Edition geladen: … mit n Karten (eigene)“, `/healthz` zählt eine Edition mehr, die App zeigt sie in der Liste (zunächst nicht aktiviert). Die Standard-Editionen aus dem Image sind weiter da.
 - [ ] Absichtlich kaputte Edition (z. B. doppelte Kartennummer) dazulegen und neu starten → Fehler im Log, diese Edition fehlt, alle anderen laden.
 - [ ] Die Kartennummer `1` der neuen Edition laden → Eingabe mit dem neuen Kürzel funktioniert, `1` allein fragt nach der Edition.
 
