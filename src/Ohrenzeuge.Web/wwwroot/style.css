@@ -61,6 +61,11 @@ button:disabled { opacity: .35; cursor: default; }
 .chip.is-ok { border-color: var(--gold); color: var(--gold); }
 .bar-actions { display: flex; align-items: center; gap: 10px; }
 /* Tastenkürzel nur mit Maus und Tastatur anbieten, nicht auf dem Handy */
+/* Lautstärke nur mit Maus und Tastatur (PC); auf Handys gelten die Tasten am Gerät, iOS erlaubt es ohnehin nicht */
+.volume { display: none; align-items: center; gap: 6px; color: var(--rose); }
+@media (hover: hover) and (pointer: fine) { .volume { display: flex; } }
+.volume svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.volume input { width: 96px; accent-color: var(--accent); }
 .chip-keys { display: none; border-color: rgba(241,227,200,.3); }
 @media (hover: hover) and (pointer: fine) { .chip-keys { display: inline-block; } }
 

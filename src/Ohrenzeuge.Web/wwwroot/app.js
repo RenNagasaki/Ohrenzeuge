@@ -10,6 +10,7 @@ const Keys = window.OzKeys;       // Tastaturkürzel aus keys.js
 const Match = window.OzMatching;   // Trefferbewertung aus matching.js
 const Prep = window.OzPrepare;     // „Karten vorbereiten“ aus prepare.js
 const Rooms = window.OzRooms;      // Online-Raum aus rooms.js
+const Volume = window.OzVolume;    // Lautstärke aus volume.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -33,6 +34,7 @@ const errText = (err) => {
 
 const el = {
   connect: $("#connectBtn"), notice: $("#notice"), appVersion: $("#appVersion"),
+  volumeBox: $("#volumeBox"), volume: $("#volume"),
   cardEdition: $("#cardEdition"), cardNo: $("#cardNo"), cardStatus: $("#cardStatus"),
   play: $("#playBtn"), restart: $("#restartBtn"), reveal: $("#revealBtn"),
   revealBox: $("#reveal"), revYear: $("#revYear"), revArt: $("#revArt"), revBody: $("#revBody"),
@@ -298,6 +300,7 @@ async function setupMusic() {
       storefrontId: state.storefront,
     });
     state.music = MK.getInstance();
+    applyVolume();
     state.music.addEventListener("playbackStateDidChange", onPlaybackChange);
     state.music.addEventListener("nowPlayingItemDidChange", maskNowPlaying);
     state.music.addEventListener("playbackTimeDidChange", onPlaybackTime);
@@ -530,6 +533,7 @@ function waitForMusicKit() {
 
 function bindEvents() {
   el.connect.addEventListener("click", connect);
+  setupVolume();
   el.play.addEventListener("click", togglePlay);
   el.restart.addEventListener("click", restart);
   el.reveal.addEventListener("click", reveal);
@@ -601,6 +605,24 @@ function bindEvents() {
     e.preventDefault();
     runPickerSearch(el.pickerInput.value);
   });
+}
+
+/* ---------- Lautstärke ---------- */
+
+// Regler im Kopf, gilt für Einzelspiel und Raum. Nur wo der Browser Webseiten die Lautstärke ändern lässt; iOS lässt
+// das nicht zu (dort die Tasten am Gerät). Der Wert bleibt im Gerät (oz-volume).
+function setupVolume() {
+  if (!Volume.canSetVolume(() => document.createElement("audio"))) return;
+  el.volume.value = Volume.toSlider(store.get("oz-volume", Volume.DEFAULT));
+  el.volume.addEventListener("input", () => {
+    store.set("oz-volume", Volume.fromSlider(el.volume.value));
+    applyVolume();
+  });
+  el.volumeBox.hidden = false;
+}
+
+function applyVolume() {
+  if (state.music && !el.volumeBox.hidden) state.music.volume = Volume.fromSlider(el.volume.value);
 }
 
 /* ---------- Tastaturkürzel (SPEC 8.7) ---------- */

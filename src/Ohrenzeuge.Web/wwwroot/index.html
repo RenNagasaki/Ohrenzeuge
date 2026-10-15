@@ -22,6 +22,7 @@
   <script src="version.js" defer></script>
   <script src="editions.js" defer></script>
   <script src="keys.js" defer></script>
+  <script src="volume.js" defer></script>
   <script src="matching.js" defer></script>
   <script src="prepare.js" defer></script>
   <script src="rooms.js" defer></script>
@@ -32,6 +33,12 @@
   <header class="bar">
     <span class="brand">Ohrenzeuge <span class="brand-version" id="appVersion"></span></span>
     <div class="bar-actions">
+      <!-- Lautstärke: nur, wo der Browser sie Webseiten erlaubt (nicht iOS, dort die Tasten am Gerät) -->
+      <label class="volume" id="volumeBox" title="Lautstärke" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        <span class="sr-only">Lautstärke</span>
+        <input id="volume" type="range" min="0" max="100" step="5">
+      </label>
       <button id="keysBtn" class="chip chip-keys" type="button" aria-keyshortcuts="?">Tastenkürzel</button>
       <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
     </div>

@@ -54,7 +54,7 @@ const artifacts = ["--artifacts-path", path.join("obj", "verify-artifacts")];
 step("dotnet", ["build", "Ohrenzeuge.sln", ...artifacts, "--nologo", "-v", "q", "-clp:ErrorsOnly"]);
 step("dotnet", ["test", "Ohrenzeuge.sln", ...artifacts, "--no-build", "--nologo", "-v", "q"]);
 // Frontend ohne Build-Schritt: zumindest Syntax der Skripte pruefen.
-for (const f of ["version.js", "editions.js", "keys.js", "matching.js", "prepare.js", "rooms.js", "app.js", "sw.js"]) step("node", ["--check", path.join(root, "src/Ohrenzeuge.Web/wwwroot", f)]);
+for (const f of ["version.js", "editions.js", "keys.js", "volume.js", "matching.js", "prepare.js", "rooms.js", "app.js", "sw.js"]) step("node", ["--check", path.join(root, "src/Ohrenzeuge.Web/wwwroot", f)]);
 // Reine Frontend-Logik: node:test unter tests/js (Dateien explizit, kein Glob-Verhalten je Node-Version).
 const jsTests = path.join(root, "tests/js");
 const jsFiles = fs.readdirSync(jsTests).filter((f) => f.endsWith(".test.js")).map((f) => path.join(jsTests, f));

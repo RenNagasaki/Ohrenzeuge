@@ -252,6 +252,7 @@ Sollte der Server später selbst bewerten müssen (Multiplayer, Abschnitt 17.5),
 - Tastaturkürzel: Leertaste = Abspielen/Pause, `R` = von vorn, `A` = Auflösen, `N` = nächste/zufällige Karte, Eingabe + Enter = Karte laden, `Esc` = Scanner/Dialog schließen. Kurze Legende einblendbar.
 - Kürzel nicht auslösen, während ein Eingabefeld den Fokus hat.
 - Umgesetzt (Meilenstein 6): Ab 900 px Breite zwei Spalten (Ticket, Steuerung, Eingabe und Editionen links; Auflösung rechts als dunkle Karte mit Rand in der Editionsfarbe, vorher ein gestrichelter Platzhalter im selben Umriss), Bühne höchstens 1120 px. Ziffern ohne Fokus springen ins Nummernfeld, `?` oder der Knopf „Tastenkürzel“ (nur mit Maus und Tastatur sichtbar) zeigt die Legende, `Esc` im Nummernfeld leert und verlässt es. Mit Strg/Alt/Cmd bleibt jede Taste beim Browser. Hat ein Knopf per Tab den Fokus, bedient die Leertaste ihn wie gewohnt; nach einem Mausklick gilt sie fürs Abspielen.
+- Lautstärkeregler im Kopf (User-Wunsch 15.10.2026), für Einzelspiel und Raum: nur mit Maus und Tastatur und nur, wenn der Browser Webseiten die Lautstärke ändern lässt. iOS lässt das nicht zu (dort nur die Tasten am Gerät), auf Handys gelten ohnehin die Tasten. Der Wert bleibt im Gerät (`oz-volume`) und geht an MusicKit (`volume`).
 
 ### 8.8 Design
 
