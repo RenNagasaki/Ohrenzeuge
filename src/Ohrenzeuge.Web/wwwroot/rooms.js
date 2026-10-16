@@ -407,6 +407,22 @@
     };
   }
 
+  // Ansage von Titel und Interpret (Schritt announce, User-Entscheidung 16.10.2026): nur nach „Ich kenne Titel und
+  // Interpret“, nach dem Legen und Anzweifeln, direkt vor dem Auflösen. Ohne Frist; weiter geht es, wenn der Spieler
+  // am Zug oder der Spielleiter tippt.
+  function announceState(room, me) {
+    const game = room.game;
+    if (!game || game.phase !== "announce") return { show: false, text: "", hint: "", canEnd: false, button: "" };
+    if (game.turn === me) {
+      return { show: true, text: "Sag jetzt Titel und Interpret laut an.",
+        hint: "Lass dir Zeit. Tippe „Ansage fertig“, dann wird aufgelöst.", canEnd: true, button: "Ansage fertig" };
+    }
+    const host = room.hostId === me;
+    return { show: true, text: `${playerName(room, game.turn)} sagt jetzt Titel und Interpret an.`,
+      hint: host ? "Danach wird aufgelöst. Du kannst die Ansage auch beenden." : "Danach wird aufgelöst.",
+      canEnd: host, button: "Ansage beenden" };
+  }
+
   // Bonus für Titel und Interpret: Hinweis für alle, für den Spielleiter nach dem Auflösen die Bestätigung.
   function bonusState(room, me) {
     const game = room.game;
@@ -417,8 +433,9 @@
     const host = room.hostId === me;
     switch (game.bonus) {
       case "claimed":
+        if (game.phase === "announce") return { text: "", confirm: false };   // steht groß in announceState
         if (game.phase !== "reveal") {
-          return { text: mine ? "Sag Titel und Interpret laut an. Nach dem Auflösen bestätigt der Spielleiter." : `${name} sagt, Titel und Interpret zu kennen.`, confirm: false };
+          return { text: mine ? "Du sagst Titel und Interpret vor dem Auflösen an." : `${name} sagt vor dem Auflösen Titel und Interpret an.`, confirm: false };
         }
         if (host) return { text: mine ? "Hast du Titel und Interpret richtig angesagt? Bestätige selbst." : `Hat ${name} Titel und Interpret richtig angesagt?`, confirm: true };
         return { text: mine ? "Der Spielleiter bestätigt gleich deinen Bonus." : `Der Spielleiter bestätigt gleich den Bonus von ${name}.`, confirm: false };
@@ -517,7 +534,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
-    challengeSlots, challengeState, chipActions, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    challengeSlots, challengeState, chipActions, announceState, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,

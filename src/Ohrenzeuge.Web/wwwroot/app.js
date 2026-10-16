@@ -78,6 +78,8 @@ const el = {
   gameChallenge: $("#gameChallenge"), gameChallengeText: $("#gameChallengeText"), gameChallengeList: $("#gameChallengeList"),
   gameChallengeBtn: $("#gameChallengeBtn"), gamePass: $("#gamePass"), gameChallengeWait: $("#gameChallengeWait"),
   gameResolve: $("#gameResolve"), gameChallengeInfo: $("#gameChallengeInfo"),
+  gameAnnounce: $("#gameAnnounce"), gameAnnounceText: $("#gameAnnounceText"), gameAnnounceHint: $("#gameAnnounceHint"),
+  gameAnnounceDone: $("#gameAnnounceDone"),
 };
 
 const state = {
@@ -586,7 +588,9 @@ function bindEvents() {
     "Song überspringen? Das kostet einen Chip, und du bekommst eine neue Karte."));
   el.gameBuy.addEventListener("click", () => gameCommand("BuyCard",
     "Karte kaufen? Das kostet drei Chips, und die Karte kommt ohne Anzweifeln an die richtige Stelle."));
-  el.gameBonus.addEventListener("click", () => gameCommand("ClaimBonus"));
+  el.gameBonus.addEventListener("click", () => gameCommand("ClaimBonus",
+    "Titel und Interpret ansagen? Das machst du nach dem Legen, direkt vor dem Auflösen."));
+  el.gameAnnounceDone.addEventListener("click", () => gameCommand("EndAnnouncement"));
   el.gameBonusYes.addEventListener("click", () => gameCommand("ConfirmBonus", null, true));
   el.gameBonusNo.addEventListener("click", () => gameCommand("ConfirmBonus", null, false));
   el.gameChallengeBtn.addEventListener("click", challengeCard);
@@ -1693,6 +1697,7 @@ function renderGame(room, me, isHost) {
   syncGameDraw();
   renderPlace(room, me);
   renderChips(room, me);
+  renderAnnounce(room, me);
   renderChallenge(room, me);
   renderGameReveal(room, me);
   updateDeadline();
@@ -1717,6 +1722,16 @@ function renderChips(room, me) {
   el.gameBonusNote.textContent = bonus.text;
   el.gameBonusConfirm.hidden = !bonus.confirm;
   el.gameBonusQuestion.textContent = bonus.confirm ? bonus.text : "";
+}
+
+// Ansage von Titel und Interpret (Bonus): eigener Schritt, bis der Spieler am Zug oder der Spielleiter weitermacht.
+function renderAnnounce(room, me) {
+  const announce = Rooms.announceState(room, me);
+  el.gameAnnounce.hidden = !announce.show;
+  el.gameAnnounceText.textContent = announce.text;
+  el.gameAnnounceHint.textContent = announce.hint;
+  el.gameAnnounceDone.hidden = !announce.canEnd;
+  el.gameAnnounceDone.textContent = announce.button;
 }
 
 // Anzweifeln (SPEC 17.4, 10e): Zeitleiste des Spielers am Zug mit seiner gelegten Lücke, vergebenen Lücken und

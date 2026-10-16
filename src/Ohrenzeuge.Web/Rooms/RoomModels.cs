@@ -69,6 +69,11 @@ public sealed record GameResultView(string Reason, IReadOnlyList<string> Winners
 /// <c>Passed</c> = wer „Kein Zweifel“ getippt hat. <c>Deadline</c> ist dort das Ende der Frist zum Anzweifeln.
 /// <c>Bonus</c> aus <see cref="BonusStates"/> oder <c>null</c>.
 /// </para>
+/// <para>
+/// Ansage (<see cref="GamePhases.Announce"/>, nur nach <c>ClaimBonus</c>, direkt vor dem Auflösen): keine <c>Deadline</c>;
+/// <c>PlacedGap</c>, <c>Challenges</c> und <c>Passed</c> stehen weiter darin (nach Kauf oder Zeitablauf leer). Über den
+/// Song steht noch nichts darin, die Karte ist noch in keiner Zeitleiste.
+/// </para>
 /// </summary>
 public sealed record GameView(
     IReadOnlyList<string> Order,
@@ -90,6 +95,7 @@ public static class GamePhases
 {
     public const string Guess = "guess";
     public const string Challenge = "challenge";
+    public const string Announce = "announce";
     public const string Reveal = "reveal";
     public const string Over = "over";
 }

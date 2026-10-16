@@ -122,6 +122,9 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     public Task<HubReply> ClaimBonus() => Publish(rooms.ClaimBonus(Context.ConnectionId));
 
     /// <summary>Spielleiter: Bonus bestätigen (+1 Chip) oder ablehnen.</summary>
+    /// <summary>Spieler am Zug oder Spielleiter: Ansage fertig, jetzt wird aufgelöst.</summary>
+    public Task<HubReply> EndAnnouncement() => Publish(rooms.EndAnnouncement(Context.ConnectionId));
+
     public Task<HubReply> ConfirmBonus(bool confirmed) => Publish(rooms.ConfirmBonus(Context.ConnectionId, confirmed));
 
     public Task<HubReply> SkipTurn() => Publish(rooms.Skip(Context.ConnectionId));

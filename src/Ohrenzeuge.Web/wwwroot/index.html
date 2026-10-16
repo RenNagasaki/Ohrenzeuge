@@ -163,6 +163,12 @@
         </button>
       </div>
       <p class="game-thinking" id="gameThinking" aria-live="polite" hidden></p>
+      <!-- Ansage (Bonus): eigener Schritt vor dem Auflösen, ohne Frist; weiter mit dem Spieler am Zug oder dem Spielleiter. -->
+      <section class="game-announce" id="gameAnnounce" aria-labelledby="gameAnnounceText" hidden>
+        <p id="gameAnnounceText" class="game-announce-text" aria-live="polite"></p>
+        <p id="gameAnnounceHint" class="game-announce-hint"></p>
+        <button id="gameAnnounceDone" class="btn btn-primary btn-wide" type="button" hidden>Ansage fertig</button>
+      </section>
       <!-- Legen: nur der Spieler am Zug, vor dem Auflösen. Lücken zwischen den Karten der eigenen Zeitleiste. -->
       <section class="game-place" id="gamePlace" aria-labelledby="gamePlaceHead" hidden>
         <h2 id="gamePlaceHead" class="editions-head">Wohin gehört der Song?</h2>

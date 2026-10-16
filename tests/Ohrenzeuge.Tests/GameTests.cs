@@ -50,7 +50,9 @@ public class GameTests
         if (game.Place(player, gap) is { } error)
             return error;
         Assert.Equal(GamePhases.Challenge, game.Phase);
-        return game.ResolveChallenges();
+        if (game.ResolveChallenges() is { } resolveError)
+            return resolveError;
+        return game.Phase == GamePhases.Announce ? game.EndAnnouncement() : null;   // nach angesagtem Bonus
     }
 
     private static int[] Timeline(Game game, string player) =>
@@ -487,9 +489,9 @@ public class GameTests
     // In As Zeitleiste [1970] ist Lücke 0 richtig, Lücke 1 falsch.
 
     private Game StartChips(int startChips = 2, int maxChips = 5, int challengeSeconds = 0, bool buyCard = true, bool bonus = true,
-        int target = 10, IReadOnlyList<DeckCard>? deck = null, string[]? players = null) =>
+        int target = 10, IReadOnlyList<DeckCard>? deck = null, string[]? players = null, int turnSeconds = 0) =>
         Game.Start(players ?? ["A", "B", "C"], deck ?? Deck(10), _time, new ScriptedRandom(),
-            new GameRules(target, TimeSpan.Zero, Lead, TimeSpan.FromSeconds(challengeSeconds), startChips, maxChips, buyCard, bonus));
+            new GameRules(target, TimeSpan.FromSeconds(turnSeconds), Lead, TimeSpan.FromSeconds(challengeSeconds), startChips, maxChips, buyCard, bonus));
 
     private static int Chips(Game game, string player) => game.View().Timelines.Single(t => t.PlayerId == player).Chips;
 
@@ -742,6 +744,8 @@ public class GameTests
         game.Place("A", 0);
         Assert.Equal(RoomErrors.WrongPhase, game.ConfirmBonus(true));   // erst nach dem Auflösen
         game.ResolveChallenges();
+        Assert.Equal(RoomErrors.WrongPhase, game.ConfirmBonus(true));   // auch nicht in der Ansage
+        game.EndAnnouncement();
 
         Assert.Null(game.ConfirmBonus(true));
         Assert.Equal(3, Chips(game, "A"));
@@ -775,5 +779,103 @@ public class GameTests
         Assert.Equal(2, Chips(game, "A"));
 
         Assert.Equal(RoomErrors.RuleOff, StartChips(bonus: false).ClaimBonus("A"));
+    }
+
+    [Fact]
+    public void Announce_AfterChallenges_BeforeReveal_NoDeadline_NothingElse()
+    {
+        var game = StartChips(turnSeconds: 60, challengeSeconds: 20);
+        game.Heard("A", game.View().Draw!.Seq);
+        Assert.Null(game.ClaimBonus("A"));
+        Assert.Equal(GamePhases.Guess, game.Phase);   // Legen läuft weiter, die Frist auch
+        Assert.NotNull(game.View().Deadline);
+        Assert.Equal(RoomErrors.WrongPhase, game.EndAnnouncement());
+
+        game.Place("A", 1);
+        game.Challenge("B", 0);
+        Assert.Null(game.Pass("C"));
+        var view = game.View();
+        Assert.Equal(GamePhases.Announce, view.Phase);
+        Assert.Null(view.Deadline);
+        Assert.Null(view.Reveal);
+        Assert.Equal(1, view.PlacedGap);
+        Assert.Single(view.Challenges);
+        Assert.Single(Timeline(game, "A"));   // noch nicht eingeordnet
+        Assert.Equal(RoomErrors.WrongPhase, game.ResolveChallenges());
+        Assert.Equal(RoomErrors.WrongPhase, game.ClaimBonus("A"));
+        Assert.Equal(RoomErrors.WrongPhase, game.Discard());
+        Assert.Equal(RoomErrors.WrongPhase, game.Skip());
+        _time.Now += TimeSpan.FromMinutes(5);
+        Assert.False(game.Tick());   // ohne Frist
+
+        Assert.Null(game.EndAnnouncement());
+        view = game.View();
+        Assert.Equal(GamePhases.Reveal, view.Phase);
+        Assert.Equal(1, view.Reveal!.Gap);
+        Assert.Single(view.Reveal.Challenges);
+        Assert.Equal(BonusStates.Claimed, view.Bonus);
+        Assert.Equal(RoomErrors.WrongPhase, game.EndAnnouncement());
+    }
+
+    [Fact]
+    public void Announce_WithoutClaim_RevealsDirectly()
+    {
+        var game = StartChips();
+        game.Place("A", 0);
+        game.ResolveChallenges();
+        Assert.Equal(GamePhases.Reveal, game.Phase);
+    }
+
+    [Fact]
+    public void Announce_AfterTimeoutOrBuy()
+    {
+        var timed = StartChips(turnSeconds: 60);
+        timed.Heard("A", timed.View().Draw!.Seq);
+        timed.ClaimBonus("A");
+        _time.Now += TimeSpan.FromSeconds(61);
+        Assert.True(timed.Tick());
+        Assert.Equal(GamePhases.Announce, timed.Phase);
+        timed.EndAnnouncement();
+        Assert.Equal(RevealOutcomes.Timeout, timed.View().Reveal!.Outcome);
+
+        var bought = StartChips(startChips: 3);
+        bought.ClaimBonus("A");
+        bought.BuyCard("A");
+        Assert.Equal(GamePhases.Announce, bought.Phase);
+        Assert.Equal(0, Chips(bought, "A"));
+        Assert.Single(Timeline(bought, "A"));
+        bought.EndAnnouncement();
+        Assert.Equal(RevealOutcomes.Bought, bought.View().Reveal!.Outcome);
+        Assert.Equal(2, Timeline(bought, "A").Length);
+    }
+
+    [Fact]
+    public void Announce_ChallengerLeaves_DoesNotCount()
+    {
+        var game = StartChips();
+        game.Place("A", 1);
+        game.Challenge("B", 0);
+        game.ClaimBonus("A");   // auch beim Anzweifeln
+        game.Pass("C");
+        game.RemovePlayer("B");
+        Assert.Equal(GamePhases.Announce, game.Phase);
+        Assert.Empty(game.View().Challenges);
+        game.EndAnnouncement();
+        Assert.Empty(game.View().Reveal!.Challenges);
+    }
+
+    [Fact]
+    public void Announce_PlayerAtTurnLeaves_NextDraws()
+    {
+        var game = StartChips();
+        var seq = game.View().Draw!.Seq;
+        game.ClaimBonus("A");
+        game.Place("A", 0);
+        game.ResolveChallenges();
+        game.RemovePlayer("A");
+        var view = game.View();
+        Assert.Equal((GamePhases.Guess, "B", seq + 1), (view.Phase, view.Turn, view.Draw!.Seq));
+        Assert.Null(view.Bonus);
+        Assert.Equal(RoomErrors.WrongPhase, game.EndAnnouncement());
     }
 }

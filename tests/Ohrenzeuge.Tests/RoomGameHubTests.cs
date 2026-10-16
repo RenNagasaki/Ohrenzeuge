@@ -192,7 +192,8 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         // Zug 1: Anna überspringt den Song (1 Chip; ein angesagter Bonus verfällt mit der Karte), sagt den Bonus an
         // und legt falsch. Ben zweifelt richtig an, Cleo will dieselbe Lücke (vergeben) und tippt „Kein Zweifel“.
         // Die Karte geht an Ben.
-        await Do(anna, "ClaimBonus");
+        Assert.Equal(GamePhases.Guess, (await Do(anna, "ClaimBonus")).Game!.Phase);
+        Assert.Equal(RoomErrors.WrongPhase, (await anna.Invoke("EndAnnouncement")).ErrorCode);
         var seq = room.Game.Draw!.Seq;
         room = await Do(anna, "SkipSong");
         Assert.Equal((seq + 1, annaId, 2), (room.Game!.Draw!.Seq, room.Game.Turn, Chips(room, annaId)));
@@ -206,6 +207,10 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         Assert.Equal(RoomErrors.GapTaken, (await cleo.Invoke("ChallengeCard", 0)).ErrorCode);
         Assert.Equal(benId, (await cleo.NextUpdate(r => r.Game?.Challenges?.Count == 1)).Game!.Challenges[0].PlayerId);
         room = await Do(cleo, "PassChallenge");
+        // Erst die Ansage (ohne Songdaten, prüft Spoilers.AssertNone), dann die Auflösung.
+        Assert.Equal((GamePhases.Announce, null), (room.Game!.Phase, room.Game.Reveal));
+        Assert.Equal(RoomErrors.NotYourTurn, (await cleo.Invoke("EndAnnouncement")).ErrorCode);
+        room = await Do(anna, "EndAnnouncement");
         var reveal = room.Game!.Reveal!;
         Assert.Equal((RevealOutcomes.Wrong, benId), (reveal.Outcome, reveal.TakenBy));
         Assert.Contains(drawn, room.Game.Timelines.Single(t => t.PlayerId == benId).Cards.Select(c => c.Number));

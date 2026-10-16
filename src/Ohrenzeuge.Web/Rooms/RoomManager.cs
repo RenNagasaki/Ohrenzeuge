@@ -56,6 +56,9 @@ public interface IRoomManager
     /// <summary>Nur der Spieler am Zug, vor dem Auflösen: „Ich kenne Titel und Interpret“.</summary>
     RoomResult ClaimBonus(string connectionId);
 
+    /// <summary>Spieler am Zug oder Spielleiter, während der Ansage: fertig, jetzt wird aufgelöst.</summary>
+    RoomResult EndAnnouncement(string connectionId);
+
     /// <summary>Nur der Spielleiter, nach dem Auflösen: Bonus bestätigen oder ablehnen.</summary>
     RoomResult ConfirmBonus(string connectionId, bool confirmed);
 
@@ -310,6 +313,16 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     public RoomResult ClaimBonus(string connectionId) =>
         GameAction(connectionId, null, (_, player, game) => game.ClaimBonus(player.Id));
 
+    public RoomResult EndAnnouncement(string connectionId) =>
+        GameAction(connectionId, null, (room, player, game) =>
+        {
+            if (game.Phase != GamePhases.Announce)
+                return RoomErrors.WrongPhase;
+            if (room.Host != player && game.Turn != player.Id)
+                return RoomErrors.NotYourTurn;
+            return game.EndAnnouncement();
+        });
+
     public RoomResult ConfirmBonus(string connectionId, bool confirmed) =>
         GameAction(connectionId, "Nur der Spielleiter kann den Bonus bestätigen.", (_, _, game) => game.ConfirmBonus(confirmed));
 
@@ -364,6 +377,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     private static string GameError(string code, Game game) => code switch
     {
         RoomErrors.NotYourTurn when game.Phase == GamePhases.Reveal => "Weiter geht es mit dem nächsten Spieler oder dem Spielleiter.",
+        RoomErrors.NotYourTurn when game.Phase == GamePhases.Announce => "Weiter geht es, wenn der Spieler am Zug oder der Spielleiter die Ansage beendet.",
         RoomErrors.NotYourTurn => "Du bist nicht am Zug.",
         RoomErrors.InvalidGap => "Diese Lücke gibt es in der Zeitleiste nicht.",
         RoomErrors.NoChips => "Dafür hast du nicht genug Chips.",

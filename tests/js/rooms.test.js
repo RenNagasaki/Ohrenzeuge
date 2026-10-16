@@ -411,7 +411,9 @@ test("challengeSlots: gelegte und vergebene Lücken gesperrt, freie wählbar, nu
 
 test("bonusState: Hinweis vor dem Auflösen, Bestätigung nur für den Spielleiter", () => {
   assert.deepEqual(Rooms.bonusState(withChips({}), "a"), { text: "", confirm: false });
-  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "a").text, "Ben sagt, Titel und Interpret zu kennen.");
+  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "a").text, "Ben sagt vor dem Auflösen Titel und Interpret an.");
+  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "b").text, "Du sagst Titel und Interpret vor dem Auflösen an.");
+  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed", phase: "announce" }), "a").text, "");
   const revealed = (bonus) => withChips({ phase: "reveal", bonus, reveal: { playerId: "b", outcome: "correct" } });
   assert.deepEqual(Rooms.bonusState(revealed("claimed"), "a"), { text: "Hat Ben Titel und Interpret richtig angesagt?", confirm: true });
   assert.equal(Rooms.bonusState(revealed("claimed"), "c").confirm, false);
@@ -455,4 +457,21 @@ test("deadlineState: letzte 10 s auffälliger, letzte 5 s dringend, Uhrabstand z
   assert.deepEqual([at(20_000).level, at(20_000).label, at(20_000).time], ["over", "Die Zeit ist um.", "0:00"]);
   // Geräteuhr 3 s vor dem Server: dieselbe Restzeit wie auf dem Server.
   assert.equal(at(13_000 - 3_000, 3_000).seconds, at(13_000).seconds);
+});
+
+test("announceState: Schritt vor dem Auflösen, beenden dürfen Spieler am Zug und Spielleitung", () => {
+  const room = (changes) => withChips({ phase: "announce", bonus: "claimed", placedGap: 1, ...changes });
+  assert.equal(Rooms.announceState(withChips({ bonus: "claimed" }), "b").show, false);   // Legen läuft weiter
+  const ben = Rooms.announceState(room({}), "b");
+  assert.deepEqual([ben.show, ben.text, ben.canEnd, ben.button], [true, "Sag jetzt Titel und Interpret laut an.", true, "Ansage fertig"]);
+  assert.equal(ben.hint, "Lass dir Zeit. Tippe „Ansage fertig“, dann wird aufgelöst.");
+  const anna = Rooms.announceState(room({}), "a");
+  assert.deepEqual([anna.text, anna.canEnd, anna.button], ["Ben sagt jetzt Titel und Interpret an.", true, "Ansage beenden"]);
+  const cleo = Rooms.announceState(room({}), "c");
+  assert.deepEqual([cleo.canEnd, cleo.hint], [false, "Danach wird aufgelöst."]);
+  // Chips, Anzweifeln und Countdown ruhen in der Ansage.
+  assert.equal(Rooms.chipActions(room({}), "b").show, false);
+  assert.equal(Rooms.challengeState(room({}), "a").show, false);
+  assert.equal(Rooms.bonusState(room({}), "a").text, "");
+  assert.equal(Rooms.deadlineState({ ...room({}), settings: { turnSeconds: 60, challengeSeconds: 15 } }, "a", 0, 0), null);
 });

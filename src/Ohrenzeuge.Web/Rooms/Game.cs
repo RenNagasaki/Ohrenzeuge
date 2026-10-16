@@ -32,7 +32,9 @@ public sealed record GameRules(
 /// <para>
 /// Ein Zug: <see cref="GamePhases.Guess"/> (Song läuft, der Spieler am Zug legt) → <see cref="GamePhases.Challenge"/>
 /// (gelegt; die anderen zweifeln an oder tippen „Kein Zweifel“) → <see cref="GamePhases.Reveal"/> (aufgelöst, der Song
-/// läuft weiter) → <see cref="NextTurn"/>. Kaufen und eine abgelaufene Zugfrist lösen ohne Anzweifeln auf. Das Spiel
+/// läuft weiter) → <see cref="NextTurn"/>. Hat der Spieler am Zug den Bonus angesagt, kommt vor dem Auflösen
+/// <see cref="GamePhases.Announce"/>: Er sagt Titel und Interpret an, bis er oder der Spielleiter
+/// <see cref="EndAnnouncement"/> tippt. Kaufen und eine abgelaufene Zugfrist lösen ohne Anzweifeln auf. Das Spiel
 /// endet in <see cref="GamePhases.Over"/>. Methoden mit Rückgabe <c>string?</c> liefern eine Kennung aus
 /// <see cref="RoomErrors"/> oder <c>null</c> = erledigt.
 /// </para>
@@ -59,6 +61,7 @@ public sealed class Game
     private int? _placedGap;                   // nur in Challenge
     private DateTimeOffset? _challengeEndsAt;  // nur in Challenge mit Frist
     private string? _bonus;
+    private Action? _afterAnnouncement;        // nur in Announce: das aufgeschobene Auflösen
 
     private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt);
 
@@ -213,8 +216,15 @@ public sealed class Game
     /// </summary>
     public string? ResolveChallenges()
     {
-        if (_phase != GamePhases.Challenge || _current is null || Turn is not { } player)
+        if (_phase != GamePhases.Challenge || _current is null || Turn is null)
             return RoomErrors.WrongPhase;
+        Conclude(SettleChallenges);
+        return null;
+    }
+
+    private void SettleChallenges()
+    {
+        var player = Turn!;
         var card = _current.Card;
         var line = _timelines[player];
         var gap = _placedGap!.Value;
@@ -234,7 +244,6 @@ public sealed class Game
         Resolve(taker == player ? RevealOutcomes.Correct : RevealOutcomes.Wrong, gap, taker, results);
         if (taker is not null && _timelines[taker].Count >= _rules.Target)
             Finish(GameEndReasons.Target, [taker]);
-        return null;
     }
 
     /// <summary>Song überspringen (1 Chip, SPEC 17.6): neue Karte, der Spieler bleibt am Zug.</summary>
@@ -259,14 +268,21 @@ public sealed class Game
         if (_chips[playerId] < GameRules.BuyCardCost)
             return RoomErrors.NoChips;
         _chips[playerId] -= GameRules.BuyCardCost;
-        var gap = InsertSorted(_timelines[playerId], _current!.Card);
-        Resolve(RevealOutcomes.Bought, gap, playerId, []);
-        if (_timelines[playerId].Count >= _rules.Target)
-            Finish(GameEndReasons.Target, [playerId]);
+        Conclude(() =>
+        {
+            var gap = InsertSorted(_timelines[playerId], _current!.Card);
+            Resolve(RevealOutcomes.Bought, gap, playerId, []);
+            if (_timelines[playerId].Count >= _rules.Target)
+                Finish(GameEndReasons.Target, [playerId]);
+        });
         return null;
     }
 
-    /// <summary>„Ich kenne Titel und Interpret“: der Spieler am Zug, vor dem Auflösen, einmal je Karte.</summary>
+    /// <summary>
+    /// „Ich kenne Titel und Interpret“: der Spieler am Zug, vor dem Auflösen, einmal je Karte. Ändert am Legen nichts,
+    /// die Frist läuft weiter; angesagt wird erst in <see cref="GamePhases.Announce"/> direkt vor dem Auflösen
+    /// (User-Entscheidung 16.10.2026: eine Ansage mitten im Legen verlängerte die Bedenkzeit).
+    /// </summary>
     public string? ClaimBonus(string playerId)
     {
         if (!_rules.Bonus)
@@ -279,6 +295,31 @@ public sealed class Game
             return RoomErrors.AlreadyDecided;
         _bonus = BonusStates.Claimed;
         return null;
+    }
+
+    /// <summary>
+    /// Ansage fertig (Spieler am Zug oder Spielleiter, prüft der <see cref="RoomManager"/>): jetzt wird aufgelöst, so
+    /// wie es vor der Ansage feststand (Anzweifeln, Kauf oder abgelaufene Zugfrist).
+    /// </summary>
+    public string? EndAnnouncement()
+    {
+        if (_phase != GamePhases.Announce || _afterAnnouncement is not { } resolve)
+            return RoomErrors.WrongPhase;
+        _afterAnnouncement = null;
+        resolve();
+        return null;
+    }
+
+    // Vor jedem Auflösen: Ist der Bonus angesagt, kommt erst der Schritt Announce ohne Frist, aufgelöst wird danach.
+    private void Conclude(Action resolve)
+    {
+        if (_bonus != BonusStates.Claimed)
+        {
+            resolve();
+            return;
+        }
+        _afterAnnouncement = resolve;
+        _phase = GamePhases.Announce;
     }
 
     /// <summary>
@@ -308,7 +349,7 @@ public sealed class Game
         if (_phase == GamePhases.Challenge)
             ResolveChallenges();
         else
-            Resolve(RevealOutcomes.Timeout, null, null, []);
+            Conclude(() => Resolve(RevealOutcomes.Timeout, null, null, []));
         return true;
     }
 
@@ -382,7 +423,7 @@ public sealed class Game
                 ResolveChallenges();
             return;
         }
-        if (_phase is GamePhases.Guess or GamePhases.Challenge)
+        if (_phase is GamePhases.Guess or GamePhases.Challenge or GamePhases.Announce)
         {
             foreach (var challenge in _challenges)
                 _chips[challenge.PlayerId] += GameRules.ChallengeCost;
@@ -409,10 +450,13 @@ public sealed class Game
         _reveal,
         _result,
         _phase == GamePhases.Guess ? _selection : null,
-        _phase == GamePhases.Challenge ? _placedGap : null,
-        _phase == GamePhases.Challenge ? [.. _challenges] : [],
-        _phase == GamePhases.Challenge ? [.. _passed] : [],
+        AfterPlacing ? _placedGap : null,
+        AfterPlacing ? [.. _challenges] : [],
+        AfterPlacing ? [.. _passed] : [],
         _bonus);
+
+    // Gelegt, aber noch nicht aufgelöst: Die Ansage zeigt weiter, wo gelegt und angezweifelt wurde.
+    private bool AfterPlacing => _phase is GamePhases.Challenge or GamePhases.Announce;
 
     // Zeitleisten sind aufgedeckt (SPEC 17.4): Jahr, Titel und Interpret dürfen an alle. Die gelegte, noch nicht
     // aufgelöste Karte steht nicht darin, nur ihre Lücke (GameView.PlacedGap).
@@ -502,6 +546,7 @@ public sealed class Game
         _heardAt = null;
         _reveal = null;
         _bonus = null;
+        _afterAnnouncement = null;
         ClearChallenge();
         if (card is null)
         {

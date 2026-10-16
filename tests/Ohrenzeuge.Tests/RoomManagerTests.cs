@@ -774,6 +774,35 @@ public class RoomManagerTests
     }
 
     [Fact]
+    public void EndAnnouncement_PlayerAtTurnOrHost()
+    {
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings());
+        Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
+        Assert.True(_rooms.Join("third", created.Room!.Code, "Cleo").Ok);
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        Assert.Equal(RoomErrors.WrongPhase, _rooms.EndAnnouncement("host").ErrorCode);
+
+        // Reihenfolge Anna (Spielleitung), Ben, Cleo. Ben sagt an und beendet selbst, bei Cleo beendet Anna.
+        _rooms.Place("host", 0);
+        _rooms.ResolveChallenges("host");
+        _rooms.Next("host");
+
+        Assert.Equal(GamePhases.Guess, _rooms.ClaimBonus("guest").Room!.Game!.Phase);
+        Assert.Equal(RoomErrors.AlreadyDecided, _rooms.ClaimBonus("guest").ErrorCode);
+        _rooms.Place("guest", 0);
+        Assert.Equal(GamePhases.Announce, _rooms.ResolveChallenges("host").Room!.Game!.Phase);
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.EndAnnouncement("third").ErrorCode);
+        Assert.Equal(GamePhases.Reveal, _rooms.EndAnnouncement("guest").Room!.Game!.Phase);
+        _rooms.Next("guest");
+
+        _rooms.ClaimBonus("third");
+        _rooms.Place("third", 0);
+        _rooms.ResolveChallenges("host");
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.EndAnnouncement("guest").ErrorCode);
+        Assert.True(_rooms.EndAnnouncement("host").Ok);   // Spielleitung darf auch
+    }
+
+    [Fact]
     public void ChipActions_OnlyPlayerAtTurn_BonusOnlyHostConfirms()
     {
         var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(StartChips: 4));
@@ -787,7 +816,9 @@ public class RoomManagerTests
 
         Assert.True(_rooms.SkipSong("host").Ok);
         Assert.Equal(BonusStates.Claimed, _rooms.ClaimBonus("host").Room!.Game!.Bonus);
-        var bought = _rooms.BuyCard("host").Room!.Game!;
+        Assert.Equal(GamePhases.Announce, _rooms.BuyCard("host").Room!.Game!.Phase);
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.EndAnnouncement("guest").ErrorCode);
+        var bought = _rooms.EndAnnouncement("host").Room!.Game!;
         Assert.Equal(RevealOutcomes.Bought, bought.Reveal!.Outcome);
         Assert.Equal(0, bought.Timelines.Single(t => t.PlayerId == annaId).Chips);
 
