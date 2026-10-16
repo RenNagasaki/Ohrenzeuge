@@ -188,10 +188,12 @@
     return pb.playing ? now + offset - pb.startsAt : pb.position;
   }
 
-  // iPhone und iPad (auch iPadOS mit Mac-Kennung) starten Ton nie ohne Tipp; andere, bis sie einmal verweigert haben.
-  function canAutoplay({ userAgent = "", platform = "", maxTouchPoints = 0, refused = false } = {}) {
-    if (refused) return false;
-    return !(/iPad|iPhone|iPod/.test(userAgent) || (platform === "MacIntel" && maxTouchPoints > 1));
+  // Startet dieses Gerät Ton ohne Tipp? iPhone und iPad (auch iPadOS mit Mac-Kennung) erst, nachdem auf der Seite
+  // einmal per Tipp freigeschaltet wurde (unlocked) und nur bis zur ersten Verweigerung seit dem Laden (refusedNow);
+  // beides gilt nur bis zum Neuladen. Andere Geräte, bis sie einmal verweigert haben (refused, gemerkt).
+  function canAutoplay({ userAgent = "", platform = "", maxTouchPoints = 0, refused = false, refusedNow = false, unlocked = false } = {}) {
+    const ios = /iPad|iPhone|iPod/.test(userAgent) || (platform === "MacIntel" && maxTouchPoints > 1);
+    return ios ? unlocked && !refusedNow : !(refused || refusedNow);
   }
 
   // Play/Pause im Raum: nur der Spieler am Zug, solange es eine Karte gibt. Auch der Spielleiter nicht.

@@ -541,6 +541,8 @@ function waitForMusicKit() {
 }
 
 function bindEvents() {
+  document.addEventListener("click", unlockAudio, true);
+  document.addEventListener("touchend", unlockAudio, true);
   el.connect.addEventListener("click", connect);
   setupVolume();
   el.play.addEventListener("click", togglePlay);
@@ -1372,6 +1374,8 @@ const online = {
   clockTimer: 0,     // nächster Abgleich
   autoTimer: 0,      // Start beim Signal bzw. Prüfung, ob danach Ton kam
   readySeq: null,    // Ziehung, deren Song fertig vorbereitet ist
+  audioUnlocked: false,  // Ton per Tipp freigeschaltet (unlockAudio), gilt bis zum Neuladen
+  autoplayRefused: false,  // seit dem Laden einmal ein Start ohne Tipp verweigert
   playbackKey: null, // zuletzt umgesetzter Abspielstand (Rooms.playbackKey)
   pendingPlay: false,  // Spieler am Zug hat Play getippt; PlaySong geht raus, sobald sein Ton läuft
   songEnded: false,  // Song ist auf diesem Gerät zu Ende gelaufen
@@ -1514,12 +1518,28 @@ function reportFullSongs() {
   invokeRoom("SetFullSongs", !!state.music.isAuthorized).catch(() => { /* beim nächsten Wiederbeitritt */ });
 }
 
+// iOS startet Ton ohne Tipp nur über Medien-Elemente, die schon einmal in einem Tipp angefasst wurden. Beim ersten Tipp
+// auf der Seite (Beitreten, Spiel starten, irgendein Knopf) deshalb vorsorgen: MusicKits deferPlayback() lädt seinen
+// Vorrat an Audio-Elementen im Tipp vor (undokumentiert; MusicKit ruft es selbst in authorize und setQueue auf, im
+// Raum läuft setQueue aber ohne Tipp), dazu ein kurzer stummer Ton. Ob es reicht, zeigt erst der Start ohne Tipp;
+// verweigert iOS trotzdem, meldet refusedStart das und der Spieler am Zug startet wieder von Hand.
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+function unlockAudio() {
+  if (online.audioUnlocked || !state.music) return;
+  online.audioUnlocked = true;
+  try { if (typeof state.music.deferPlayback === "function") state.music.deferPlayback(); } catch { /* best effort */ }
+  try { new Audio(SILENCE).play().catch(() => {}); } catch { /* best effort */ }
+  console.info("Ohrenzeuge: Ton per Tipp freigeschaltet.");
+  reportAutoplay();
+}
+
 // Dem Raum melden, ob dieses Gerät Ton ohne Tipp startet. Kann es eins nicht, startet der Spieler am Zug jeden Song.
 function reportAutoplay() {
   if (!online.seat) return;
   const autoplay = Rooms.canAutoplay({
     userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
     refused: store.get("oz-autoplay-refused", false) === true,
+    refusedNow: online.autoplayRefused, unlocked: online.audioUnlocked,
   });
   invokeRoom("SetAutoplay", autoplay).catch(() => { /* beim nächsten Wiederbeitritt */ });
 }
@@ -2059,8 +2079,10 @@ function autoStart(myLoad) {
 
 function refusedStart() {
   console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Hören“.");
-  // Merken: Ab dem nächsten Song startet dann der Spieler am Zug (Raum ohne Autostart).
-  if (store.get("oz-autoplay-refused", false) !== true) {
+  // Merken: Ab dem nächsten Song startet dann der Spieler am Zug (Raum ohne Autostart). Auf dem iPhone nur bis zum
+  // Neuladen (canAutoplay wertet den gemerkten Wert dort nicht aus).
+  if (!online.autoplayRefused) {
+    online.autoplayRefused = true;
     store.set("oz-autoplay-refused", true);
     reportAutoplay();
   }

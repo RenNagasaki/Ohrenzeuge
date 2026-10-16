@@ -468,10 +468,15 @@ test("Wiedergabe: Stelle für alle, Autoplay, Knopf nur für den Spieler am Zug"
   assert.equal(Rooms.playbackPosition({ playing: true, startsAt: 10_000, position: 0 }, 0, 9_000), -1_000);   // Startsignal kommt noch
   assert.equal(Rooms.playbackPosition({ playing: false, startsAt: null, position: 4_200 }, 300, 99_999), 4_200);
 
-  assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }), false);
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)";
+  assert.equal(Rooms.canAutoplay({ userAgent: iphone }), false);   // vor dem ersten Tipp
+  assert.equal(Rooms.canAutoplay({ userAgent: iphone, unlocked: true }), true);
+  assert.equal(Rooms.canAutoplay({ userAgent: iphone, unlocked: true, refused: true }), true);   // gemerkt zählt hier nicht
+  assert.equal(Rooms.canAutoplay({ userAgent: iphone, unlocked: true, refusedNow: true }), false);
   assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (Macintosh)", platform: "MacIntel", maxTouchPoints: 5 }), false);   // iPad
   assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (Windows NT 10.0) Edg/140", platform: "Win32" }), true);
   assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (Windows NT 10.0)", refused: true }), false);
+  assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (Windows NT 10.0)", refusedNow: true }), false);
 
   const room = (playback, changes = {}) => withGame({ playback, ...changes });
   const paused = { playing: false, startsAt: null, position: 0 };
