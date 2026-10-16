@@ -104,6 +104,18 @@ test("goneText nennt den Code", () => {
 
 const draw = (seq, startsAt) => ({ seq, playerId: "b", edition: "kino-serie", card: 42, appleId: "123", startsAt });
 
+test("Uhrabgleich: Mitte des Umlaufs, kürzester Umlauf gilt, nur die letzten Messungen", () => {
+  assert.deepEqual(Rooms.clockSample(1000, 5100, 1200), { offset: 4000, rtt: 200 });
+  assert.equal(Rooms.bestOffset([]), null);
+  // Das beschäftigte Gerät (langer Umlauf) verfälscht nichts.
+  const samples = [Rooms.clockSample(0, 4040, 80), Rooms.clockSample(1000, 9000, 4000), Rooms.clockSample(2000, 6010, 2020)];
+  assert.equal(Rooms.bestOffset(samples), 4000);
+  let kept = [];
+  for (let i = 0; i < Rooms.CLOCK_SAMPLES + 3; i++) kept = Rooms.addClockSample(kept, { offset: i, rtt: 100 - i });
+  assert.equal(kept.length, Rooms.CLOCK_SAMPLES);
+  assert.equal(kept[0].offset, 3);
+});
+
 test("clockOffset: Serveruhr minus Geräteuhr, ohne Serverzeit 0", () => {
   assert.equal(Rooms.clockOffset(10500, 10000), 500);
   assert.equal(Rooms.clockOffset(undefined, 10000), 0);
@@ -305,9 +317,14 @@ test("playbackNote: nennt, wer nur die Vorschau hat", () => {
 
 test("deadlineState: Hinweis vor dem Ton, danach Restzeit; ohne Frist nichts", () => {
   const timed = (game) => ({ ...withGame(game), settings: { turnSeconds: 60 } });
-  assert.deepEqual(Rooms.deadlineState(timed({}), "b", 0, 0), { seconds: null, text: "Die Zugfrist startet, sobald der Song läuft." });
-  assert.deepEqual(Rooms.deadlineState(timed({}), "a", 0, 0), { seconds: null, text: "Die Zugfrist startet, sobald der Song bei Ben läuft." });
-  assert.deepEqual(Rooms.deadlineState(timed({ deadline: 65_000 }), "b", 0, 0), { seconds: 65, text: "Noch 1:05 zum Legen." });
+  const waiting = Rooms.deadlineState(timed({}), "b", 0, 0);
+  assert.deepEqual([waiting.seconds, waiting.time, waiting.fraction, waiting.act], [null, null, null, false]);
+  assert.equal(waiting.label, "Die Zugfrist startet, sobald der Song läuft.");
+  assert.equal(Rooms.deadlineState(timed({}), "a", 0, 0).text, "Die Zugfrist startet, sobald der Song bei Ben läuft.");
+  assert.deepEqual(Rooms.deadlineState(timed({ deadline: 45_000 }), "b", 0, 0),
+    { seconds: 45, text: "Noch 0:45 zum Legen.", time: "0:45", label: "zum Legen", fraction: 0.75, level: "", act: true });
+  const watching = Rooms.deadlineState(timed({ deadline: 45_000 }), "a", 0, 0);
+  assert.deepEqual([watching.text, watching.label, watching.act], ["Noch 0:45.", "für Ben", false]);
   assert.equal(Rooms.deadlineState({ ...playing, settings: { turnSeconds: 0 } }, "b", 0, 0), null);
   assert.equal(Rooms.deadlineState(timed({ phase: "reveal" }), "b", 0, 0), null);
 });
@@ -419,7 +436,23 @@ test("revealText: Anzweifeln und Kauf", () => {
 });
 
 test("deadlineState: Frist zum Anzweifeln, ohne Frist nichts", () => {
-  assert.deepEqual(Rooms.deadlineState(challenging({ deadline: 12_000 }), "a", 0, 0), { seconds: 12, text: "Noch 0:12 zum Anzweifeln." });
-  assert.deepEqual(Rooms.deadlineState(challenging({ deadline: 12_000 }), "b", 0, 0), { seconds: 12, text: "Noch 0:12." });
+  const room = challenging({ deadline: 12_000, settings: { challengeSeconds: 15 } });
+  assert.deepEqual(Rooms.deadlineState(room, "a", 0, 0),
+    { seconds: 12, text: "Noch 0:12 zum Anzweifeln.", time: "0:12", label: "zum Anzweifeln", fraction: 0.8, level: "", act: true });
+  const turn = Rooms.deadlineState(room, "b", 0, 0);
+  assert.deepEqual([turn.text, turn.label, turn.act], ["Noch 0:12.", "Die anderen zweifeln an", false]);
+  const decided = Rooms.deadlineState(challenging({ deadline: 12_000, passed: ["a"] }), "a", 0, 0);
+  assert.deepEqual([decided.label, decided.act], ["bis zur Auflösung", false]);
   assert.equal(Rooms.deadlineState(challenging({ deadline: null }), "a", 0, 0), null);
+});
+
+test("deadlineState: letzte 10 s auffälliger, letzte 5 s dringend, Uhrabstand zählt mit", () => {
+  const at = (now, offset = 0) => Rooms.deadlineState(challenging({ deadline: 20_000 }), "a", offset, now);
+  assert.equal(at(9_000).level, "");
+  assert.equal(at(10_000).level, "soon");
+  assert.equal(at(14_500).level, "soon");
+  assert.equal(at(15_000).level, "urgent");
+  assert.deepEqual([at(20_000).level, at(20_000).label, at(20_000).time], ["over", "Die Zeit ist um.", "0:00"]);
+  // Geräteuhr 3 s vor dem Server: dieselbe Restzeit wie auf dem Server.
+  assert.equal(at(13_000 - 3_000, 3_000).seconds, at(13_000).seconds);
 });

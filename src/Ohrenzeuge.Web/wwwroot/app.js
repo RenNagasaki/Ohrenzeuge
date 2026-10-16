@@ -67,6 +67,7 @@ const el = {
   gameTurn: $("#gameTurn"), gameEdition: $("#gameEdition"), gameCardNo: $("#gameCardNo"), gameStatus: $("#gameStatus"),
   gameListen: $("#gameListen"), gamePlay: $("#gamePlay"), gameRestart: $("#gameRestart"), gameDiscard: $("#gameDiscard"),
   gameConn: $("#gameConn"), gameSkip: $("#gameSkip"), gameEnd: $("#gameEnd"), gameDeadline: $("#gameDeadline"),
+  gameDeadlineTime: $("#gameDeadlineTime"), gameDeadlineLabel: $("#gameDeadlineLabel"), gameDeadlineBar: $("#gameDeadlineBar"),
   gamePlace: $("#gamePlace"), gamePlaceList: $("#gamePlaceList"), gamePlaceBtn: $("#gamePlaceBtn"), gamePlaceInfo: $("#gamePlaceInfo"),
   gameReveal: $("#gameReveal"), gameRevealText: $("#gameRevealText"), gameRevealSlot: $("#gameRevealSlot"),
   gameNext: $("#gameNext"), gameNextHint: $("#gameNextHint"),
@@ -1354,7 +1355,10 @@ const online = {
   retryTimer: 0,
   busy: false,       // Eröffnen/Beitreten läuft
   drawSeq: null,     // zuletzt umgesetzte Ziehung (game.draw.seq), Rooms.STOPPED bei leerem Stapel
-  offset: 0,         // Serveruhr − Geräteuhr in ms (grob, für den gemeinsamen Start)
+  offset: 0,         // Serveruhr − Geräteuhr in ms (gemeinsamer Start, Restzeit): bester Abgleich, sonst roomOffset
+  roomOffset: 0,     // Notbehelf aus serverTime des letzten Stands
+  clock: [],         // Uhrabgleiche (Rooms.clockSample)
+  clockTimer: 0,     // nächster Abgleich
   autoTimer: 0,      // Start beim Signal bzw. Prüfung, ob danach Ton kam
   gap: null,         // gewählte Lücke in der eigenen Zeitleiste (vor dem Legen)
   placeSeq: null,    // Ziehung, zu der die Lücke gewählt wurde
@@ -1465,6 +1469,26 @@ function enterRoom(reply) {
   setRoomConn("Verbunden.");
   renderRoom(reply.room);
   reportFullSongs();
+  syncClock();
+}
+
+// Uhr mit dem Server abgleichen (Rooms.clockSample): beim Betreten drei Messungen, dann alle 20 s eine. Ohne das
+// stützt sich die Restzeit auf den Empfang des letzten Stands, und ein beschäftigtes Gerät liefe Sekunden daneben.
+async function syncClock() {
+  clearTimeout(online.clockTimer);
+  const seat = online.seat;
+  if (!seat) return;
+  for (let i = online.clock.length ? 1 : 3; i > 0; i--) {
+    try {
+      const sentAt = Date.now();
+      const serverTime = await invokeRoom("ServerTime");
+      if (online.seat !== seat) return;
+      online.clock = Rooms.addClockSample(online.clock, Rooms.clockSample(sentAt, serverTime, Date.now()));
+    } catch { break; }   // Verbindung weg: der Wiederbeitritt gleicht neu ab
+  }
+  online.offset = Rooms.bestOffset(online.clock) ?? online.roomOffset;
+  updateDeadline();
+  online.clockTimer = setTimeout(syncClock, Rooms.CLOCK_SYNC_MS);
 }
 
 // Dem Raum melden, ob dieses Gerät ganze Songs spielen kann. Ohne MusicKit noch nicht: Der Server nimmt bis dahin
@@ -1489,6 +1513,8 @@ function leftRoom(reason) {
 
 function exitRoom(message) {
   clearTimeout(online.retryTimer);
+  clearTimeout(online.clockTimer);
+  online.clock = [];
   const hadGame = online.drawSeq !== null;
   if (hadGame) endGamePlayback();
   online.seat = null;
@@ -1520,7 +1546,8 @@ async function leaveRoom() {
 
 function renderRoom(room) {
   online.room = room;
-  online.offset = Rooms.clockOffset(room.serverTime, Date.now());
+  online.roomOffset = Rooms.clockOffset(room.serverTime, Date.now());
+  online.offset = Rooms.bestOffset(online.clock) ?? online.roomOffset;
   const me = online.seat.playerId;
   const isHost = room.hostId === me;
   const playing = room.state === "playing";
@@ -1856,15 +1883,22 @@ function renderGameReveal(room, me) {
   showReveal(song, reveal.appleId, () => online.revealSeq === reveal.seq);
 }
 
-// Restzeit der Zugfrist, halbsekündlich nachgeführt (Geräteuhr über serverTime abgeglichen).
+// Restzeit (Zugfrist oder Anzweifeln) groß mit Balken, viermal je Sekunde nachgeführt (Uhr per syncClock
+// abgeglichen). Die letzten 10 s werden auffälliger (data-level), am lautesten für den, der entscheiden muss (is-act).
 function updateDeadline() {
   clearTimeout(online.deadlineTimer);
   const line = inGame() ? Rooms.deadlineState(online.room, online.seat.playerId, online.offset, Date.now()) : null;
-  const seconds = line ? line.seconds : null;
   el.gameDeadline.hidden = !line;
-  el.gameDeadline.textContent = line ? line.text : "";
-  el.gameDeadline.classList.toggle("is-short", seconds != null && seconds <= 10);
-  if (seconds) online.deadlineTimer = setTimeout(updateDeadline, 500);
+  if (!line) return;
+  el.gameDeadline.setAttribute("aria-label", line.text);
+  el.gameDeadline.dataset.level = line.level;
+  el.gameDeadline.classList.toggle("is-act", line.act);
+  el.gameDeadline.classList.toggle("is-waiting", line.time === null);
+  el.gameDeadlineTime.textContent = line.time || "";
+  el.gameDeadlineLabel.textContent = line.label;
+  el.gameDeadlineBar.parentElement.hidden = line.fraction === null;
+  if (line.fraction !== null) el.gameDeadlineBar.style.transform = `scaleX(${line.fraction})`;
+  if (line.seconds) online.deadlineTimer = setTimeout(updateDeadline, 250);
 }
 
 // Gezogene Karte umsetzen (SPEC 17.5): Neue Ziehung = Startsignal. Das Gerät bereitet den Song vor (queueSong) und

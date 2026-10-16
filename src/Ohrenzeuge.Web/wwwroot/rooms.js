@@ -144,9 +144,26 @@
     }
   }
 
-  // Abstand Serveruhr − Geräteuhr aus serverTime eines Stands; die Laufzeit der Nachricht fällt dabei unter den Tisch
-  // (grober Start genügt, SPEC 17.2).
+  // Abstand Serveruhr − Geräteuhr aus serverTime eines Stands; die Laufzeit der Nachricht fällt dabei unter den Tisch.
+  // Nur ein Notbehelf bis zum ersten Abgleich: Ein beschäftigtes Gerät (Autoplay, MusicKit lädt) liest den Stand
+  // Sekunden zu spät, und seine Restzeit läuft dann um genau so viel daneben.
   const clockOffset = (serverTime, receivedAt) => (Number.isFinite(serverTime) ? serverTime - receivedAt : 0);
+
+  // Uhrabgleich wie bei NTP (Hub ServerTime): Der Server las seine Uhr irgendwann zwischen Senden und Empfang, im
+  // Mittel in der Mitte. Je kürzer der Umlauf (rtt), desto genauer.
+  const CLOCK_SAMPLES = 8;        // so viele Abgleiche merken, der mit dem kürzesten Umlauf gilt
+  const CLOCK_SYNC_MS = 20_000;   // Abstand der Abgleiche im Raum
+  const clockSample = (sentAt, serverTime, receivedAt) =>
+    ({ offset: serverTime - (sentAt + receivedAt) / 2, rtt: Math.max(0, receivedAt - sentAt) });
+
+  // Neue Messung dazu, älteste raus (eine verstellte Geräteuhr fällt so nach einigen Abgleichen heraus).
+  const addClockSample = (samples, sample) => [...samples, sample].slice(-CLOCK_SAMPLES);
+
+  // Bester Abstand aus den Messungen, null ohne Messung.
+  function bestOffset(samples) {
+    if (!samples || !samples.length) return null;
+    return samples.reduce((best, s) => (s.rtt < best.rtt ? s : best)).offset;
+  }
 
   // Was das Gerät mit dem gezogenen Song tun soll.
   //  "keep":  dieselbe Ziehung wie bisher (Stand hat sich nur sonst geändert)
@@ -254,21 +271,47 @@
     return Math.max(0, Math.ceil((deadline - offset - now) / 1000));
   }
 
-  // Zeile zur Frist: beim Legen Restzeit oder vor dem Ton beim Spieler am Zug ein Hinweis (die Frist startet erst
-  // dann); beim Anzweifeln die Restzeit, falls der Raum eine Frist hat.
+  // Ab hier wird die Restzeit auffälliger: „soon“ in den letzten 10 s, „urgent“ in den letzten 5 s, „over“ bei 0.
+  const DEADLINE_SOON = 10;
+  const DEADLINE_URGENT = 5;
+  const deadlineLevel = (seconds) =>
+    (seconds <= 0 ? "over" : seconds <= DEADLINE_URGENT ? "urgent" : seconds <= DEADLINE_SOON ? "soon" : "");
+
+  // Anzeige der Frist (für alle gleich, weil die Frist auf dem Server läuft und mit dem Ton beim Spieler am Zug
+  // startet). Beim Legen die Restzeit oder vorher ein Hinweis; beim Anzweifeln die Restzeit, falls der Raum eine
+  // Frist hat. time = große Ziffern („0:12“, null vor dem Start), label = Zeile darunter, fraction = Anteil der
+  // Frist für den Balken, level siehe deadlineLevel, act = ich muss vor Ablauf entscheiden (dann am lautesten).
   function deadlineState(room, me, offset, now) {
     const game = room.game;
+    const settings = room.settings || {};
+    let total, act, label, mine;
     if (game && game.phase === "challenge" && Number.isFinite(game.deadline)) {
-      const seconds = remainingSeconds(game.deadline, offset, now);
-      return { seconds, text: remainingText(seconds, game.turn !== me, "zum Anzweifeln") };
-    }
-    if (!game || game.phase !== "guess" || !game.draw || !room.settings || !(room.settings.turnSeconds > 0)) return null;
-    const mine = game.turn === me;
-    if (!Number.isFinite(game.deadline)) {
-      return { seconds: null, text: mine ? "Die Zugfrist startet, sobald der Song läuft." : `Die Zugfrist startet, sobald der Song bei ${playerName(room, game.turn)} läuft.` };
+      mine = game.turn !== me;
+      total = settings.challengeSeconds;
+      act = mine && game.order.includes(me) && !decided(game, me);
+      label = !mine ? "Die anderen zweifeln an" : act ? "zum Anzweifeln" : "bis zur Auflösung";
+    } else {
+      if (!game || game.phase !== "guess" || !game.draw || !(settings.turnSeconds > 0)) return null;
+      mine = game.turn === me;
+      if (!Number.isFinite(game.deadline)) {
+        const text = mine ? "Die Zugfrist startet, sobald der Song läuft." : `Die Zugfrist startet, sobald der Song bei ${playerName(room, game.turn)} läuft.`;
+        return { seconds: null, text, time: null, label: text, fraction: null, level: "", act: false };
+      }
+      total = settings.turnSeconds;
+      act = mine;
+      label = mine ? "zum Legen" : `für ${playerName(room, game.turn)}`;
     }
     const seconds = remainingSeconds(game.deadline, offset, now);
-    return { seconds, text: remainingText(seconds, mine) };
+    const left = Math.max(0, game.deadline - offset - now);
+    return {
+      seconds,
+      text: remainingText(seconds, mine, game.phase === "challenge" ? "zum Anzweifeln" : "zum Legen"),
+      time: clockText(seconds),
+      label: seconds <= 0 ? "Die Zeit ist um." : label,
+      fraction: total > 0 ? Math.min(1, left / (total * 1000)) : null,
+      level: deadlineLevel(seconds),
+      act,
+    };
   }
 
   // Ton beim Spieler am Zug melden (SongHeard)? Nur für die laufende Ziehung, solange die Frist noch nicht läuft.
@@ -281,9 +324,11 @@
   function remainingText(seconds, mine, what = "zum Legen") {
     if (seconds == null) return "";
     if (seconds <= 0) return "Die Zeit ist um.";
-    const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    const time = clockText(seconds);
     return mine ? `Noch ${time} ${what}.` : `Noch ${time}.`;
   }
+
+  const clockText = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
   const chipsOf = (game, id) => ((game.timelines || []).find((t) => t.playerId === id) || { chips: 0 }).chips || 0;
 
@@ -474,7 +519,8 @@
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
     challengeSlots, challengeState, chipActions, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
-    playableLine, goneText, validSeat, clockOffset, playPlan, turnText, startState, seatingOrder, cardText,
+    playableLine, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
+    DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,
     usePreview, playbackNote, nextPlayer, gapLabel, timelineSlots, canPlace, remainingSeconds, remainingText, deadlineState, shouldReportHeard, revealText,
     nextState, resultText,
   };

@@ -11,6 +11,7 @@
   --accent-ticket-big: #9A6A1A; /* große Schrift (Kartennummer) auf dem Ticketpapier: 3:1 genügt */
   --ink: #2B1410;
   --rose: #C98A93;
+  --alarm: #FF6B5E;   /* ablaufende Frist: kräftiges Rot, 4,5:1 auf Samtrot */
   --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
   --text: "Atkinson Hyperlegible", -apple-system, "Helvetica Neue", Arial, sans-serif;
   color-scheme: dark;
@@ -312,8 +313,35 @@ kbd {
 .room-game .room-status { margin: 0; text-align: center; }
 .room-player.is-turn { outline: 2px solid var(--accent); }
 .room-player.is-winner { outline: 2px solid var(--gold); background: rgba(232,176,74,.12); }
-.game-deadline { margin: 0; text-align: center; font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
-.game-deadline.is-short { color: var(--accent); }
+/* Restzeit: große Ziffern, Zweck darunter, Balken; beim Scrollen oben angeheftet. Letzte 10 s rot (soon), letzte 5 s
+   pulsierend (urgent); wer entscheiden muss (is-act), bekommt zusätzlich Rahmen und Leuchten. */
+.game-deadline {
+  position: sticky; top: 8px; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 16px 12px; border-radius: 16px; border: 2px solid rgba(241,227,200,.18);
+  background: var(--velvet-deep); color: var(--ticket); text-align: center;
+  transition: border-color .3s, background-color .3s, box-shadow .3s;
+}
+.deadline-time {
+  font-family: var(--display); font-weight: 900; font-size: 64px; line-height: .95;
+  font-variant-numeric: tabular-nums; color: var(--accent);
+}
+.deadline-label { font-weight: 700; font-size: 17px; }
+.deadline-bar { align-self: stretch; height: 8px; margin-top: 4px; border-radius: 999px; background: rgba(241,227,200,.14); overflow: hidden; }
+.deadline-bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .25s linear; }
+.game-deadline.is-waiting { padding: 10px 16px; }
+.game-deadline.is-waiting .deadline-label { font-weight: 400; font-size: 15px; color: var(--rose); }
+.game-deadline:is([data-level="soon"], [data-level="urgent"], [data-level="over"]) .deadline-time { color: var(--alarm); }
+.game-deadline:is([data-level="soon"], [data-level="urgent"]) .deadline-bar i { background: var(--alarm); }
+.game-deadline[data-level="soon"] .deadline-time { font-size: 80px; }
+.game-deadline[data-level="urgent"] .deadline-time { font-size: 96px; animation: deadline-pulse .5s ease-in-out infinite alternate; }
+.game-deadline.is-act[data-level="soon"] { border-color: var(--alarm); }
+.game-deadline.is-act[data-level="urgent"] {
+  border-color: var(--alarm); background: #4A0E14;
+  animation: deadline-glow .5s ease-in-out infinite alternate;
+}
+@keyframes deadline-pulse { from { transform: scale(1); } to { transform: scale(1.12); } }
+@keyframes deadline-glow { from { box-shadow: 0 0 0 0 rgba(255,107,94,.0); } to { box-shadow: 0 0 22px 4px rgba(255,107,94,.55); } }
 .game-place, .game-reveal, .game-over { display: flex; flex-direction: column; gap: 12px; }
 .game-place .editions-head { margin: 0; }
 .game-reveal-text, .game-result { margin: 0; font-family: var(--display); font-weight: 900; line-height: 1.1; }
@@ -436,5 +464,6 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   .reveal { animation: none; }
+  .game-deadline, .deadline-time { animation: none !important; }
   body[data-state="playing"][data-audible] .eq i { animation: none; height: 30px; }
 }

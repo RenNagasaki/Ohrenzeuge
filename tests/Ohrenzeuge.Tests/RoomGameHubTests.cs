@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Ohrenzeuge.Web.Rooms;
@@ -59,6 +60,13 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         var line = game.Timelines.Single(t => t.PlayerId == game.Turn).Cards;
         var correct = line.Count(c => c.Year < year);
         return right ? correct : correct == 0 ? line.Count : 0;
+    }
+
+    [Fact]
+    public async Task ServerTime_ReturnsServerClockInUnixMs_WithoutRoom()
+    {
+        await using var device = await Device.ConnectAsync(factory);
+        Assert.Equal(factory.Time.GetUtcNow().ToUnixTimeMilliseconds(), await device.Connection.InvokeAsync<long>("ServerTime"));
     }
 
     [Fact]

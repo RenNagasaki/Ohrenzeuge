@@ -132,6 +132,12 @@
     <!-- Spiel: wer am Zug ist und der gezogene Song. Vor dem Auflösen nur Edition und Nummer, nie Titel oder Jahr. -->
     <section class="room-game room-play" id="roomGame" aria-label="Spiel" hidden>
       <p class="game-turn" id="gameTurn" aria-live="polite"></p>
+      <!-- Restzeit (Zugfrist oder Anzweifeln): groß, beim Scrollen oben angeheftet, in den letzten 10 s auffälliger. -->
+      <div class="game-deadline" id="gameDeadline" role="timer" hidden>
+        <span class="deadline-time" id="gameDeadlineTime" aria-hidden="true"></span>
+        <span class="deadline-label" id="gameDeadlineLabel" aria-hidden="true"></span>
+        <span class="deadline-bar" aria-hidden="true"><i id="gameDeadlineBar"></i></span>
+      </div>
       <section class="game-over" id="gameOver" aria-labelledby="gameResult" hidden>
         <p id="gameResult" class="game-result" aria-live="polite"></p>
         <button id="gameLobby" class="btn btn-primary btn-wide" type="button" hidden>Zurück in die Lobby</button>
@@ -156,7 +162,6 @@
           <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
         </button>
       </div>
-      <p class="game-deadline" id="gameDeadline" hidden></p>
       <p class="game-thinking" id="gameThinking" aria-live="polite" hidden></p>
       <!-- Legen: nur der Spieler am Zug, vor dem Auflösen. Lücken zwischen den Karten der eigenen Zeitleiste. -->
       <section class="game-place" id="gamePlace" aria-labelledby="gamePlaceHead" hidden>

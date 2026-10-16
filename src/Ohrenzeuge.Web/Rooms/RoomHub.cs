@@ -23,7 +23,7 @@ public sealed record HubReply(bool Ok, string? ErrorCode = null, string? Error =
 /// Das Startsignal ist kein eigenes Ereignis: <see cref="RoomUpdated"/> trägt den Spielstand, und eine neue
 /// <see cref="DrawView.Seq"/> heißt „neue Karte, ab <see cref="DrawView.StartsAt"/> abspielen“.
 /// </summary>
-public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEditionCatalog catalog, IOverrideStore overrides) : Hub
+public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEditionCatalog catalog, IOverrideStore overrides, TimeProvider time) : Hub
 {
     public const string Path = "/hub/rooms";
     public const string RoomUpdated = nameof(RoomUpdated);
@@ -90,6 +90,12 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
 
     /// <summary>Der Spieler am Zug wählt eine Lücke, ohne zu legen; alle sehen, wo er überlegt (<c>null</c> = keine).</summary>
     public Task<HubReply> SelectGap(int? gap) => Publish(rooms.Select(Context.ConnectionId, gap));
+
+    /// <summary>
+    /// Serveruhr in Unix-Millisekunden für den Uhrabgleich der Geräte (SPEC 17.5): Mit Sende- und Empfangszeit schätzt
+    /// das Gerät den Abstand seiner Uhr, damit Startsignal und Restzeit auf allen Geräten gleich laufen. Ohne Raum.
+    /// </summary>
+    public long ServerTime() => time.GetUtcNow().ToUnixTimeMilliseconds();
 
     /// <summary>Das Gerät des Spielers am Zug hört die Ziehung <paramref name="seq"/>: Die Zugfrist startet.</summary>
     public Task<HubReply> SongHeard(int seq) => Publish(rooms.Heard(Context.ConnectionId, seq));
