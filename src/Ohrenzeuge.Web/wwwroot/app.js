@@ -48,6 +48,8 @@ const el = {
   pickerInfo: $("#pickerInfo"), pickerReset: $("#pickerReset"),
   editionsBox: $("#editions"), editionsHead: $("#editionsHead"), editionList: $("#editionList"),
   ask: $("#editionAsk"), askTitle: $("#askTitle"), askList: $("#askList"),
+  confirmDialog: $("#confirmDialog"), confirmText: $("#confirmText"), confirmField: $("#confirmField"),
+  confirmLabel: $("#confirmLabel"), confirmInput: $("#confirmInput"), confirmCancel: $("#confirmCancel"), confirmOk: $("#confirmOk"),
   keysBtn: $("#keysBtn"), keysHelp: $("#keysHelp"),
   printBtn: $("#printBtn"), printDialog: $("#printDialog"), printForm: $("#printForm"), printEditionField: $("#printEditionField"),
   printEdition: $("#printEdition"), printFrom: $("#printFrom"), printTo: $("#printTo"), printRules: $("#printRules"),
@@ -355,7 +357,10 @@ async function sendJson(method, url, body, { askPin = false } = {}) {
     if (res.status === 401) {
       store.remove("oz-admin-pin");
       if (askPin && attempt === 0) {
-        const entered = prompt(`${(data && data.error) || "Für Änderungen ist die Admin-PIN nötig."} PIN eingeben:`);
+        const entered = await askDialog({
+          text: (data && data.error) || "Für Änderungen ist die Admin-PIN nötig.",
+          ok: "Weiter", input: { label: "Admin-PIN", type: "password" },
+        });
         if (entered && entered.trim()) {
           store.set("oz-admin-pin", entered.trim());
           continue;
@@ -476,8 +481,8 @@ function editionItem(edition, single) {
     reset.className = "link";
     reset.textContent = "Zurücksetzen";
     reset.setAttribute("aria-label", `Gespielte Karten von ${edition.name} zurücksetzen`);
-    reset.addEventListener("click", () => {
-      if (confirm(`Gespielte Karten von „${edition.name}“ zurücksetzen? Der Zufall zieht dann wieder aus allen Karten.`)) {
+    reset.addEventListener("click", async () => {
+      if (await askConfirm(`Gespielte Karten von „${edition.name}“ zurücksetzen? Der Zufall zieht dann wieder aus allen Karten.`, "Zurücksetzen")) {
         resetPlayed([edition.slug]);
       }
     });
@@ -541,6 +546,8 @@ function waitForMusicKit() {
 }
 
 function bindEvents() {
+  el.confirmCancel.addEventListener("click", () => el.confirmDialog.close("cancel"));
+  el.confirmDialog.addEventListener("close", () => finishAsk(el.confirmDialog.returnValue === "ok"));
   document.addEventListener("click", unlockAudio, true);
   document.addEventListener("touchend", unlockAudio, true);
   el.connect.addEventListener("click", connect);
@@ -826,7 +833,7 @@ const isStandalone = () =>
 async function connect() {
   if (!state.music) return;
   if (state.music.isAuthorized) {
-    if (confirm("Verbindung zu Apple Music trennen?")) await state.music.unauthorize();
+    if (await askConfirm("Verbindung zu Apple Music trennen?", "Trennen")) await state.music.unauthorize();
     syncAuthorization();
     return;
   }
@@ -1337,7 +1344,7 @@ async function resetTrack() {
   const song = state.current;
   const edition = state.edition;
   if (!song || !edition) return;
-  if (!confirm(`Gespeicherte Zuordnung für Karte ${cardLabel(edition, song.card)} entfernen?`)) return;
+  if (!(await askConfirm(`Gespeicherte Zuordnung für Karte ${cardLabel(edition, song.card)} entfernen?`, "Entfernen"))) return;
   try {
     const res = await sendJson("DELETE", appleIdUrl(edition.slug, song.card), null, { askPin: true });
     if (!res.ok) {
@@ -1585,7 +1592,7 @@ function exitRoom(message) {
 }
 
 async function leaveRoom() {
-  if (!confirm("Raum verlassen? Dein Platz wird frei.")) return;
+  if (!(await askConfirm("Raum verlassen? Dein Platz wird frei.", "Verlassen"))) return;
   try { await invokeRoom("LeaveRoom"); } catch { /* Platz verfällt mit dem Raum */ }
   exitRoom("Du hast den Raum verlassen.");
 }
@@ -1689,7 +1696,7 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
 }
 
 async function kickPlayer(player) {
-  if (!confirm(`${player.name} aus dem Raum entfernen?`)) return;
+  if (!(await askConfirm(`${player.name} aus dem Raum entfernen?`, "Entfernen"))) return;
   try {
     const reply = await invokeRoom("KickPlayer", player.id);
     if (!reply.ok) el.roomStatus.textContent = reply.error;
@@ -1712,8 +1719,48 @@ async function startGame() {
 
 // Spielbefehl ohne Formular (Verwerfen, Überspringen, Beenden, Nächster Zug, Lobby, Chips); mit Rückfrage, wenn
 // angegeben. Den neuen Stand bringt RoomUpdated.
+// Rückfrage auf der Seite statt confirm() (User-Wunsch 16.10.2026): true = bestätigt.
+function askConfirm(text, ok = "Ja") {
+  return askDialog({ text, ok });
+}
+
+// Dialog #confirmDialog: Text, optional ein Eingabefeld; liefert true/false bzw. die Eingabe oder null. Esc und
+// „Abbrechen“ = nein. Enter im Feld bestätigt (einziger Absende-Knopf ist „OK“). Eine neue Frage beantwortet die
+// offene mit „nein“ und übernimmt den Dialog.
+function askDialog({ text, ok = "Ja", cancel = "Abbrechen", input = null }) {
+  finishAsk(false);
+  const dialog = el.confirmDialog;
+  el.confirmText.textContent = text;
+  el.confirmOk.textContent = ok;
+  el.confirmCancel.textContent = cancel;
+  el.confirmField.hidden = !input;
+  if (input) {
+    el.confirmLabel.textContent = input.label;
+    el.confirmInput.type = input.type || "text";
+    el.confirmInput.value = input.value || "";
+  }
+  dialog.returnValue = "";
+  return new Promise((resolve) => {
+    state.ask = { resolve, input: !!input };
+    if (!dialog.open) dialog.showModal();
+    if (input) {
+      el.confirmInput.focus();
+      if (input.select) el.confirmInput.select();
+    } else {
+      el.confirmOk.focus();
+    }
+  });
+}
+
+// Offene Frage beantworten (beim Schließen des Dialogs oder wenn eine neue sie ersetzt).
+function finishAsk(yes) {
+  const ask = state.ask;
+  state.ask = null;
+  if (ask) ask.resolve(ask.input ? (yes ? el.confirmInput.value : null) : yes);
+}
+
 async function gameCommand(method, question, ...args) {
-  if (question && !confirm(question)) return;
+  if (question && !(await askConfirm(question))) return;
   try {
     const reply = await invokeRoom(method, ...args);
     if (!reply.ok) setRoomConn(reply.error);
@@ -2159,7 +2206,7 @@ async function shareRoom() {
     el.roomShare.textContent = "Link kopiert";
     setTimeout(() => { el.roomShare.textContent = shareLabel(); }, 2000);
   } catch {
-    prompt("Link zum Kopieren:", url);
+    askDialog({ text: "Link zum Kopieren:", ok: "Fertig", cancel: "Schließen", input: { label: "Link", value: url, select: true } });
   }
 }
 

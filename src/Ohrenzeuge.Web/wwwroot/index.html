@@ -256,6 +256,21 @@
     <div id="askList" class="ask-list"></div>
   </dialog>
 
+  <!-- Rückfragen und Eingaben auf der Seite statt confirm()/prompt() des Browsers (app.js › askDialog). -->
+  <dialog id="confirmDialog" class="picker confirm-dialog" aria-labelledby="confirmText">
+    <form method="dialog" class="confirm-form">
+      <p id="confirmText" class="confirm-text"></p>
+      <label id="confirmField" class="print-field" hidden>
+        <span id="confirmLabel"></span>
+        <input id="confirmInput" type="text" autocomplete="off">
+      </label>
+      <div class="confirm-actions">
+        <button id="confirmCancel" class="btn btn-quiet" type="button">Abbrechen</button>
+        <button id="confirmOk" class="btn btn-primary" value="ok">Ja</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="keysHelp" class="picker keys-help" aria-labelledby="keysTitle">
     <form method="dialog" class="picker-head">
       <h3 id="keysTitle">Tastenkürzel</h3>

@@ -211,6 +211,12 @@ body[data-state="playing"] .icon-pause { display: block; }
   background: var(--velvet-deep); color: var(--ticket); padding: 18px;
 }
 .picker::backdrop { background: rgba(0,0,0,.6); }
+/* Rückfrage (askDialog) */
+.confirm-dialog { width: min(94vw, 420px); }
+.confirm-form { display: flex; flex-direction: column; gap: 16px; }
+.confirm-text { margin: 0; font-size: 18px; line-height: 1.35; }
+.confirm-actions { display: flex; gap: 10px; }
+.confirm-actions .btn { flex: 1; }
 .picker-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
 .picker-head h3 { margin: 0; font-size: 18px; }
 .picker-head .link { margin: 0; }
