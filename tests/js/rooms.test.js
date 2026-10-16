@@ -129,7 +129,7 @@ test("playPlan: neue Ziehung mit Sofort abspielen startet zum Serverzeitpunkt", 
   assert.equal(Rooms.playPlan({ lastSeq: 1, draw: draw(2, 12000), autoPlay: true, offset: 0, now: 13000 }).delay, 0);
 });
 
-test("playPlan: ohne Sofort abspielen und bei spätem Beitritt Knopf „Hören“", () => {
+test("playPlan: ohne Sofort abspielen und bei spätem Beitritt Knopf „Mithören“", () => {
   assert.deepEqual(Rooms.playPlan({ lastSeq: 1, draw: draw(2, 12000), autoPlay: false, offset: 0, now: 10000 }),
     { action: "queue", auto: false, late: false, delay: 2000 });
   const late = Rooms.playPlan({ lastSeq: null, draw: draw(2, 12000), autoPlay: true, offset: 0, now: 12000 + Rooms.LATE_MS + 1 });
@@ -488,6 +488,20 @@ test("Wiedergabe: Stelle für alle, Autoplay, Knopf nur für den Spieler am Zug"
   assert.equal(Rooms.playbackText(room({ ...paused, position: 9000 }), "a"), "Ben hat pausiert.");
   assert.equal(Rooms.playbackText(room({ ...paused, position: 9000 }), "b"), "Pausiert. Tippe auf Play, dann geht es für alle weiter.");
   assert.equal(Rooms.playbackText(room({ playing: true, startsAt: 1, position: 0 }), "a"), "");
+});
+
+test("listenOffer: „Mithören“ für Mitspieler ohne Autoplay", () => {
+  const room = (playback, changes = {}) => withGame({ playback, ...changes });
+  const playing = { playing: true, startsAt: 1, position: 0 };
+  const paused = { playing: false, startsAt: null, position: 0 };
+  const ios = { unlockHelps: true };
+  assert.equal(Rooms.listenOffer(room(playing), "a", ios), "Der Song läuft. Tippe auf „Mithören“, dann hörst du mit.");
+  assert.equal(Rooms.listenOffer(room(playing), "a"), "");   // Tipp hilft nicht (freigeschaltet oder PC)
+  assert.equal(Rooms.listenOffer(room(playing), "b", ios), "");   // am Zug: hat Play
+  assert.equal(Rooms.listenOffer(room(paused), "a", { unlockHelps: true }),
+    "Ben startet gleich den Song. Tippe vorher auf „Mithören“, sonst bleibt es bei dir still.");
+  assert.equal(Rooms.listenOffer(room(playing, { phase: "over" }), "a", ios), "");
+  assert.equal(Rooms.listenOffer(room(null), "a", ios), "");
 });
 
 test("announceState: Schritt vor dem Auflösen, beenden dürfen Spieler am Zug und Spielleitung", () => {

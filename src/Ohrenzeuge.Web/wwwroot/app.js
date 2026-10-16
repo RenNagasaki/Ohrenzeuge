@@ -1109,7 +1109,7 @@ function onPlaybackTime() {
 }
 
 // Im Raum: Ton beim Spieler am Zug startet die Zugfrist auf dem Server (SongHeard). Fehler sind egal, der nächste
-// Ton (neu laden, „Hören“) meldet erneut.
+// Ton (neu laden, „Mithören“) meldet erneut.
 function reportHeard() {
   if (!state.current || !state.current.online || !inGame()) return;
   const seq = online.drawSeq;
@@ -1538,17 +1538,27 @@ function unlockAudio() {
   try { new Audio(SILENCE).play().catch(() => {}); } catch { /* best effort */ }
   console.info("Ohrenzeuge: Ton per Tipp freigeschaltet.");
   reportAutoplay();
+  // Steht der Song, ist „Mithören“ damit erledigt; läuft er, steigt erst der Knopf (oder dieser Tipp auf ihn) ein.
+  const game = online.room && online.room.game;
+  if (inGame() && !(game && game.playback && game.playback.playing)) {
+    online.playbackKey = null;
+    syncPlayback();
+  }
+}
+
+// Startet dieses Gerät gerade Ton ohne Tipp? unlocked: so tun, als wäre schon getippt (hilft ein Tipp?).
+function autoplayHere(unlocked = online.audioUnlocked) {
+  return Rooms.canAutoplay({
+    userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
+    refused: store.get("oz-autoplay-refused", false) === true,
+    refusedNow: online.autoplayRefused, unlocked,
+  });
 }
 
 // Dem Raum melden, ob dieses Gerät Ton ohne Tipp startet. Kann es eins nicht, startet der Spieler am Zug jeden Song.
 function reportAutoplay() {
   if (!online.seat) return;
-  const autoplay = Rooms.canAutoplay({
-    userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
-    refused: store.get("oz-autoplay-refused", false) === true,
-    refusedNow: online.autoplayRefused, unlocked: online.audioUnlocked,
-  });
-  invokeRoom("SetAutoplay", autoplay).catch(() => { /* beim nächsten Wiederbeitritt */ });
+  invokeRoom("SetAutoplay", autoplayHere()).catch(() => { /* beim nächsten Wiederbeitritt */ });
 }
 
 function onRoomUpdated(room) {
@@ -2008,7 +2018,7 @@ function updateDeadline() {
 }
 
 // Gezogene Karte umsetzen (SPEC 17.5): Neue Ziehung = Startsignal. Das Gerät bereitet den Song vor (queueSong) und
-// spielt mit „Sofort abspielen“ zum gemeinsamen Zeitpunkt selbst los, sonst zeigt es „Hören“. Der Server wartet nicht.
+// spielt mit „Sofort abspielen“ zum gemeinsamen Zeitpunkt selbst los, sonst zeigt es „Mithören“. Der Server wartet nicht.
 // Vom Song kennt das Gerät nur Apple-ID und Nummer; state.current bekommt deshalb nur die Nummer.
 // again: dieselbe Ziehung noch einmal umsetzen (MusicKit war beim Wiederbeitritt noch nicht bereit).
 async function syncGameDraw(again = false) {
@@ -2069,7 +2079,7 @@ async function syncGameDraw(again = false) {
 }
 
 // Gemeinsamer Abspielstand (game.playback): Läuft der Song für alle, steigt dieses Gerät an der gemeinsamen Stelle
-// ein (Start ohne Tipp, sonst „Hören“); steht er, hält es an. Nachgestellt wird nur beim Start (User-Entscheidung).
+// ein (Start ohne Tipp, sonst „Mithören“); steht er, hält es an. Nachgestellt wird nur beim Start (User-Entscheidung).
 function syncPlayback() {
   const game = online.room && online.room.game;
   if (!game || !game.draw || online.readySeq !== game.draw.seq || !state.music || !state.appleId) return;
@@ -2080,13 +2090,25 @@ function syncPlayback() {
   clearTimeout(online.autoTimer);
   el.gameListen.hidden = true;
   const music = state.music;
+  const me = online.seat.playerId;
+  const unlockHelps = !autoplayHere() && autoplayHere(true);
+  const offer = Rooms.listenOffer(online.room, me, { unlockHelps });
   if (!pb || !pb.playing) {
     if (music.isPlaying) music.pause().catch(() => {});
-    else setStatus(Rooms.playbackText(online.room, online.seat.playerId) || readyText());
+    else if (offer) offerListen(offer);
+    else setStatus(Rooms.playbackText(online.room, me) || readyText());
     return;
   }
   // Läuft schon an etwa der richtigen Stelle (etwa beim Spieler am Zug, der selbst gestartet hat): nichts tun.
   if (music.isPlaying && Math.abs(music.currentPlaybackTime - sharedSeconds()) < 1.5) return;
+  // Startet dieses Gerät erst nach einem Tipp (iPhone nach dem Neuladen ohne Tipp), gar nicht erst versuchen: Ein
+  // verweigerter Versuch merkte sich sonst „verweigert“ bis zum Neuladen, und auch der Tipp schaltete nicht mehr frei.
+  // Andere Geräte versuchen es wie bisher; verweigern sie, kommt „Mithören“ über refusedStart.
+  if (unlockHelps) {
+    if (offer) offerListen(offer);
+    else setStatus("Der Song läuft für alle. Tippe auf Play, dann hörst du mit.");
+    return;
+  }
   const wait = -Rooms.playbackPosition(pb, online.offset, Date.now());
   setStatus(wait > 0 ? "Gleich geht es los …" : "Startet …");
   const myLoad = state.loadToken;
@@ -2105,14 +2127,14 @@ function seekToShared(music) {
   if (at > 1) return music.seekToTime(at).catch(() => {});
 }
 
-// Start ohne Tipp. Ob iOS das zulässt, ist offen (SPEC 17.5); verweigert das Gerät, kommt der Knopf „Hören“.
+// Start ohne Tipp. Ob iOS das zulässt, ist offen (SPEC 17.5); verweigert das Gerät, kommt der Knopf „Mithören“.
 function autoStart(myLoad) {
   if (myLoad !== state.loadToken || !state.appleId) return;
   console.info("Ohrenzeuge: Start ohne Tipp (Startsignal).");
   requestPlay(0);
   // Verweigert iOS den Start, zeigt MusicKit sonst einen eigenen Dialog „The request is not allowed by the user
   // agent …“ und schluckt den Fehler. Undokumentiert: _playbackErrorDialog (öffentlich nur suppressErrorDialog in
-  // configure, das gälte auch für Fehler nach einem Tipp). Hier genügt „Hören“, der Zeitgeber unten fängt es auf.
+  // configure, das gälte auch für Fehler nach einem Tipp). Hier genügt „Mithören“, der Zeitgeber unten fängt es auf.
   const music = state.music;
   music._playbackErrorDialog = false;
   music.play().then(() => seekToShared(music)).catch((err) => {
@@ -2125,7 +2147,7 @@ function autoStart(myLoad) {
 }
 
 function refusedStart() {
-  console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Hören“.");
+  console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Mithören“.");
   // Merken: Ab dem nächsten Song startet dann der Spieler am Zug (Raum ohne Autostart). Auf dem iPhone nur bis zum
   // Neuladen (canAutoplay wertet den gemerkten Wert dort nicht aus).
   if (!online.autoplayRefused) {
@@ -2135,7 +2157,7 @@ function refusedStart() {
   }
   clearTimeout(online.autoTimer);
   if (state.music && state.music.isPlaying) state.music.pause().catch(() => {});
-  offerListen("Dein Gerät startet den Song nicht von selbst. Tippe auf „Hören“.");
+  offerListen("Dein Gerät startet den Song nicht von selbst. Tippe auf „Mithören“.");
 }
 
 function offerListen(text) {
@@ -2144,11 +2166,17 @@ function offerListen(text) {
   el.gameListen.hidden = false;
 }
 
-// Tipp auf „Hören“: einsteigen, wo der Song für alle gerade ist. play() ohne vorheriges await, sonst verweigert iOS
+// Tipp auf „Mithören“: einsteigen, wo der Song für alle gerade ist. play() ohne vorheriges await, sonst verweigert iOS
 // den Ton; gesprungen wird danach.
 function listen() {
   el.gameListen.hidden = true;
   if (!state.music || !state.appleId) return;
+  // Steht der Song, hat der Tipp nur freigeschaltet (unlockAudio); er startet hier dann mit den anderen.
+  const game = online.room && online.room.game;
+  if (inGame() && !(game && game.playback && game.playback.playing)) {
+    setStatus(Rooms.playbackText(online.room, online.seat.playerId) || readyText());
+    return;
+  }
   const music = state.music;
   requestPlay(0);
   music.play().then(() => seekToShared(music)).catch((err) => setStatus("Wiedergabe nicht möglich: " + errText(err)));

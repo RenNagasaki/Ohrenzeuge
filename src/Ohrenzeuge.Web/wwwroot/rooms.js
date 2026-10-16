@@ -32,8 +32,8 @@
   const TURN_SECONDS = Object.freeze({ min: 15, max: 600 });
 
   // Startsignal (SPEC 17.5): Liegt der gemeinsame Start länger als das zurück (Wiederbeitritt, Neuladen), startet das
-  // Gerät nicht mehr von selbst, sondern zeigt „Hören“. Kommt nach einem Start ohne Tipp so lange kein Ton, gilt
-  // der Start als verweigert (iOS) und das Gerät zeigt ebenfalls „Hören“. Auf dem iPhone dauert der Start 2–3 s.
+  // Gerät nicht mehr von selbst, sondern zeigt „Mithören“. Kommt nach einem Start ohne Tipp so lange kein Ton, gilt
+  // der Start als verweigert (iOS) und das Gerät zeigt ebenfalls „Mithören“. Auf dem iPhone dauert der Start 2–3 s.
   const LATE_MS = 10000;
   const AUTOPLAY_TIMEOUT_MS = 6000;
   const STOPPED = -1;   // lastSeq, nachdem „stop“ umgesetzt ist (Stapel leer)
@@ -168,7 +168,7 @@
   // Was das Gerät mit dem gezogenen Song tun soll.
   //  "keep":  dieselbe Ziehung wie bisher (Stand hat sich nur sonst geändert)
   //  "stop":  keine Karte (Stapel leer); danach lastSeq = STOPPED, damit es bei „keep“ bleibt
-  //  "queue": neue Karte vorbereiten; auto = beim Startsignal selbst losspielen (nach delay ms), sonst Knopf „Hören“.
+  //  "queue": neue Karte vorbereiten; auto = beim Startsignal selbst losspielen (nach delay ms), sonst Knopf „Mithören“.
   //           late = der Start ist schon länger vorbei (deshalb Knopf statt Selbststart).
   function playPlan({ lastSeq, draw, autoPlay, offset = 0, now }) {
     if (!draw) return { action: lastSeq === STOPPED ? "keep" : "stop" };
@@ -194,6 +194,17 @@
   function canAutoplay({ userAgent = "", platform = "", maxTouchPoints = 0, refused = false, refusedNow = false, unlocked = false } = {}) {
     const ios = /iPad|iPhone|iPod/.test(userAgent) || (platform === "MacIntel" && maxTouchPoints > 1);
     return ios ? unlocked && !refusedNow : !(refused || refusedNow);
+  }
+
+  // Knopf „Mithören“ für Mitspieler (nicht am Zug), deren Gerät erst nach einem Tipp Ton startet: das iPhone nach dem
+  // Neuladen ohne Tipp (unlockHelps, User-Befund 16.10.2026). Läuft der Song, steigen sie damit ein; steht er,
+  // schaltet der Tipp den Ton frei, damit sie beim Start mitkommen. Liefert den Hinweis oder "" (kein Knopf).
+  function listenOffer(room, me, { unlockHelps = false } = {}) {
+    const game = room && room.game;
+    const pb = game && game.playback;
+    if (!pb || !unlockHelps || game.phase === "over" || !game.draw || game.turn === me) return "";
+    if (pb.playing) return "Der Song läuft. Tippe auf „Mithören“, dann hörst du mit.";
+    return `${playbackText(room, me)} Tippe vorher auf „Mithören“, sonst bleibt es bei dir still.`;
   }
 
   // Play/Pause im Raum: nur der Spieler am Zug, solange es eine Karte gibt. Auch der Spielleiter nicht.
@@ -569,7 +580,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
-    challengeSlots, challengeState, chipActions, announceState, playbackKey, playbackPosition, canAutoplay, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    challengeSlots, challengeState, chipActions, announceState, playbackKey, playbackPosition, canAutoplay, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,
