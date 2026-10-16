@@ -3,7 +3,7 @@ namespace Ohrenzeuge.Web.Rooms;
 /// <summary>
 /// Ein Platz im Raum, wie ihn alle sehen. Die Id ist nicht geheim (Entfernen, Anzeige). <c>FullSongs</c>: Das Gerät hat
 /// gemeldet, dass es bei Apple Music angemeldet ist und ganze Songs spielen kann. <c>Autoplay</c>: Das Gerät startet
-/// Ton ohne Tipp (iPhone/iPad nie, andere, bis sie einmal verweigert haben).
+/// Ton ohne Tipp (nach dem ersten Tipp seit dem Laden, bis zur ersten Verweigerung).
 /// </summary>
 public sealed record PlayerView(string Id, string Name, bool Connected, bool IsHost, bool FullSongs, bool Autoplay = false);
 
@@ -13,7 +13,8 @@ public sealed record PlayerView(string Id, string Name, bool Connected, bool IsH
 /// (Unix-ms) dient den Geräten zum groben Abgleich ihrer Uhr mit <see cref="DrawView.StartsAt"/>.
 /// <c>PreviewOnly</c>: Alle spielen die 30-Sekunden-Vorschau, weil der Raum es so eingestellt hat oder mindestens ein
 /// Spieler nur sie spielen kann; so hören alle denselben Ausschnitt (SPEC 17.2). <c>AutoStart</c>: Ein neuer Song
-/// startet von selbst (Einstellung <c>AutoPlay</c> an und jedes Gerät kann Autoplay), sonst mit Play des Spielers am Zug.
+/// startet von selbst (Einstellung <c>AutoPlay</c> an und das Gerät des Spielers am Zug kann Autoplay; in der Lobby nur
+/// die Einstellung), sonst mit Play des Spielers am Zug.
 /// </summary>
 public sealed record RoomView(
     string Code,

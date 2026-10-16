@@ -893,7 +893,7 @@ public class GameTests
     public void Playback_WithoutAutoStart_WaitsForPlayerAtTurn_OnlyHeControls()
     {
         var auto = false;
-        var game = Game.Start(["A", "B"], Deck(10), _time, new ScriptedRandom(), new GameRules(10, TimeSpan.Zero, Lead), () => auto);
+        var game = Game.Start(["A", "B"], Deck(10), _time, new ScriptedRandom(), new GameRules(10, TimeSpan.Zero, Lead), _ => auto);
         Assert.Equal(new PlaybackView(false, null, 0), game.View().Playback);
 
         Assert.Equal(RoomErrors.OnlyTurnPlays, game.PlaySong("B", 0));   // auch der Spielleiter nicht

@@ -188,12 +188,12 @@
     return pb.playing ? now + offset - pb.startsAt : pb.position;
   }
 
-  // Startet dieses Gerät Ton ohne Tipp? iPhone und iPad (auch iPadOS mit Mac-Kennung) erst, nachdem auf der Seite
-  // einmal per Tipp freigeschaltet wurde (unlocked) und nur bis zur ersten Verweigerung seit dem Laden (refusedNow);
-  // beides gilt nur bis zum Neuladen. Andere Geräte, bis sie einmal verweigert haben (refused, gemerkt).
-  function canAutoplay({ userAgent = "", platform = "", maxTouchPoints = 0, refused = false, refusedNow = false, unlocked = false } = {}) {
-    const ios = /iPad|iPhone|iPod/.test(userAgent) || (platform === "MacIntel" && maxTouchPoints > 1);
-    return ios ? unlocked && !refusedNow : !(refused || refusedNow);
+  // Startet dieses Gerät Ton ohne Tipp? Jedes Gerät erst, nachdem seit dem Laden einmal auf die Seite getippt wurde
+  // (unlocked; iOS verlangt das, Desktop-Browser erlauben Ton ab dem ersten Klick), und nur bis zur ersten
+  // Verweigerung seit dem Laden (refusedNow). Beides gilt bis zum Neuladen (User-Entscheidung 16.10.2026: eine Regel
+  // für alle, nichts Gemerktes, das den Autostart dauerhaft abschaltet).
+  function canAutoplay({ unlocked = false, refusedNow = false } = {}) {
+    return unlocked && !refusedNow;
   }
 
   // Knopf „Mithören“ für Mitspieler (nicht am Zug), deren Gerät erst nach einem Tipp Ton startet: das iPhone nach dem

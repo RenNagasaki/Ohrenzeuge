@@ -119,6 +119,7 @@ const played = store.get("oz-played", {});       // slug -> [Kartennummern]
 
 // Song-Zuordnungen liegen seit Meilenstein 3 auf dem Server; den alten lokalen Zwischenspeicher aufräumen.
 store.remove("oz-resolved");
+store.remove("oz-autoplay-refused");   // bis v.35 gemerkte Verweigerung, gilt nicht mehr
 
 function markPlayed(slug, card) {
   const list = played[slug] || (played[slug] = []);
@@ -1525,7 +1526,8 @@ function reportFullSongs() {
   invokeRoom("SetFullSongs", !!state.music.isAuthorized).catch(() => { /* beim nächsten Wiederbeitritt */ });
 }
 
-// iOS startet Ton ohne Tipp nur über Medien-Elemente, die schon einmal in einem Tipp angefasst wurden. Beim ersten Tipp
+// Browser starten Ton ohne Tipp erst nach einem Tipp auf die Seite; iOS zudem nur über Medien-Elemente, die schon
+// einmal in einem Tipp angefasst wurden. Beim ersten Tipp
 // auf der Seite (Beitreten, Spiel starten, irgendein Knopf) deshalb vorsorgen: MusicKits deferPlayback() lädt seinen
 // Vorrat an Audio-Elementen im Tipp vor (undokumentiert; MusicKit ruft es selbst in authorize und setQueue auf, im
 // Raum läuft setQueue aber ohne Tipp), dazu ein kurzer stummer Ton. Ob es reicht, zeigt erst der Start ohne Tipp;
@@ -1548,14 +1550,11 @@ function unlockAudio() {
 
 // Startet dieses Gerät gerade Ton ohne Tipp? unlocked: so tun, als wäre schon getippt (hilft ein Tipp?).
 function autoplayHere(unlocked = online.audioUnlocked) {
-  return Rooms.canAutoplay({
-    userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
-    refused: store.get("oz-autoplay-refused", false) === true,
-    refusedNow: online.autoplayRefused, unlocked,
-  });
+  return Rooms.canAutoplay({ unlocked, refusedNow: online.autoplayRefused });
 }
 
-// Dem Raum melden, ob dieses Gerät Ton ohne Tipp startet. Kann es eins nicht, startet der Spieler am Zug jeden Song.
+// Dem Raum melden, ob dieses Gerät Ton ohne Tipp startet. Kann es der Spieler am Zug nicht, startet er den Song mit
+// Play für alle; andere steigen per „Mithören“ ein.
 function reportAutoplay() {
   if (!online.seat) return;
   invokeRoom("SetAutoplay", autoplayHere()).catch(() => { /* beim nächsten Wiederbeitritt */ });
@@ -2148,11 +2147,9 @@ function autoStart(myLoad) {
 
 function refusedStart() {
   console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Mithören“.");
-  // Merken: Ab dem nächsten Song startet dann der Spieler am Zug (Raum ohne Autostart). Auf dem iPhone nur bis zum
-  // Neuladen (canAutoplay wertet den gemerkten Wert dort nicht aus).
+  // Bis zum Neuladen merken: Ist dieses Gerät am Zug, wartet der Song dann auf sein Play.
   if (!online.autoplayRefused) {
     online.autoplayRefused = true;
-    store.set("oz-autoplay-refused", true);
     reportAutoplay();
   }
   clearTimeout(online.autoTimer);

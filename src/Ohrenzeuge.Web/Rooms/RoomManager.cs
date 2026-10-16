@@ -277,7 +277,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                     $"Die Editionen haben zu wenige spielbare Karten ({deck.Count}). Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
 
             room.Game = Game.Start(room.Players.Select(p => p.Id).ToArray(), deck, time, random, GameRules.From(room.Settings, Limits),
-                () => AutoStart(room));
+                player => AutoStart(room, player));
             room.LastActivity = time.GetUtcNow();
             return new RoomResult(Room: View(room));
         }
@@ -429,8 +429,11 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         }
     }
 
-    // Song startet von selbst nur, wenn der Raum es will und kein Gerät Autoplay verweigert (User-Entscheidung 16.10.2026).
-    private static bool AutoStart(Room room) => room.Settings.AutoPlay && room.Players.All(p => p.Autoplay);
+    // Song startet von selbst, wenn der Raum es will und das Gerät des Spielers am Zug Autoplay kann (User-Entscheidung
+    // 16.10.2026). Andere Geräte ohne Autoplay steigen per „Mithören“ ein; kann es der Spieler am Zug nicht (iPhone
+    // ohne Tipp seit dem Laden), startet er den Song mit Play für alle. Ohne Spieler am Zug (Lobby): nur die Einstellung.
+    private static bool AutoStart(Room room, string? turn) =>
+        room.Settings.AutoPlay && (turn is null || room.Players.FirstOrDefault(p => p.Id == turn)?.Autoplay == true);
 
     public RoomResult SetFullSongs(string connectionId, bool fullSongs)
     {
@@ -620,7 +623,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         time.GetUtcNow().ToUnixTimeMilliseconds(),
         room.Settings.AlwaysPreview || room.Players.Any(p => !p.FullSongs),
         room.Game?.View(),
-        AutoStart(room));
+        AutoStart(room, room.Game?.Turn));
 
     private static RoomResult InvalidName() =>
         RoomResult.Fail(RoomErrors.InvalidName, $"Bitte einen Namen mit 1 bis {MaxNameLength} Zeichen eingeben.");

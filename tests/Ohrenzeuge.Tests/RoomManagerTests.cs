@@ -517,19 +517,30 @@ public class RoomManagerTests
     }
 
     [Fact]
-    public void AutoStart_OnlyIfRoomWantsItAndEveryDeviceCanAutoplay()
+    public void AutoStart_OnlyIfRoomWantsItAndPlayerAtTurnCanAutoplay()
     {
         RoomWithTwo(_rooms);
-        Assert.False(_rooms.SetAutoplay("host", true).Room!.AutoStart);   // Ben hat sich noch nicht gemeldet
         var both = _rooms.SetAutoplay("guest", true).Room!;
-        Assert.True(both.AutoStart);
-        Assert.All(both.Players, p => Assert.True(p.Autoplay));
+        Assert.True(both.AutoStart);   // Lobby: nur die Einstellung
         Assert.Null(_rooms.SetAutoplay("guest", true).Room);   // keine Änderung
 
-        // Bens iPhone kann kein Autoplay: Der neue Song wartet auf den Spieler am Zug, nur der darf starten.
-        Assert.False(_rooms.SetAutoplay("guest", false).Room!.AutoStart);
-        var started = _rooms.Start("host", Deck).Room!.Game!;
-        Assert.False(started.Playback!.Playing);
+        // Anna ist am Zug und kann Autoplay, Bens iPhone nicht: Der Song startet trotzdem von selbst (Ben hört mit).
+        Assert.True(_rooms.SetAutoplay("host", true).Ok);
+        Assert.True(_rooms.SetAutoplay("guest", false).Ok);
+        var started = _rooms.Start("host", Deck).Room!;
+        Assert.Equal("Anna", started.Players.Single(p => p.Id == started.Game!.Turn).Name);
+        Assert.True(started.AutoStart);
+        Assert.True(started.Game!.Playback!.Playing);
+
+        // Neues Spiel, jetzt hat Annas iPhone noch nicht getippt: Der Song wartet auf ihr Play, nur sie darf starten.
+        Assert.True(_rooms.End("host").Ok);
+        Assert.True(_rooms.BackToLobby("host").Ok);
+        Assert.True(_rooms.SetAutoplay("host", false).Ok);
+        Assert.True(_rooms.SetAutoplay("guest", true).Ok);
+        started = _rooms.Start("host", Deck).Room!;
+        Assert.Equal("Anna", started.Players.Single(p => p.Id == started.Game!.Turn).Name);
+        Assert.False(started.AutoStart);
+        Assert.False(started.Game!.Playback!.Playing);
         Assert.Equal(RoomErrors.OnlyTurnPlays, _rooms.PlaySong("guest", 0).ErrorCode);
         Assert.True(_rooms.PlaySong("host", 0).Room!.Game!.Playback!.Playing);
         Assert.False(_rooms.PauseSong("host", 3_000).Room!.Game!.Playback!.Playing);

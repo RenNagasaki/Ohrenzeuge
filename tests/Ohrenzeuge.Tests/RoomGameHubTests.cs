@@ -179,12 +179,12 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         await using var ben = await Device.ConnectAsync(factory);
         var created = await Do(anna, "CreateRoom", new { name = "Anna", editions = new[] { RoomGameFactory.Edition } });
         await Do(ben, "JoinRoom", created.Code, "Ben");
-        await Do(anna, "SetAutoplay", true);
-        Assert.True((await Do(ben, "SetAutoplay", true)).AutoStart);
-        var room = await Do(ben, "SetAutoplay", false);   // Bens iPhone
-        Assert.False(room.AutoStart);
+        var room = await Do(ben, "SetAutoplay", true);   // Annas iPhone (am Zug) meldet noch kein Autoplay
+        Assert.True(room.AutoStart);   // Lobby: nur die Einstellung
 
         room = await Do(anna, "StartGame");
+        Assert.Equal(room.Game!.Turn, room.Players.Single(p => p.Name == "Anna").Id);
+        Assert.False(room.AutoStart);
         Assert.Equal(new PlaybackView(false, null, 0), room.Game!.Playback);
         var refused = await ben.Invoke("PlaySong", 0L);
         Assert.Equal(RoomErrors.OnlyTurnPlays, refused.ErrorCode);

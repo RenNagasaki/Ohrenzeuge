@@ -62,7 +62,7 @@ public sealed class Game
     private DateTimeOffset? _challengeEndsAt;  // nur in Challenge mit Frist
     private string? _bonus;
     private Action? _afterAnnouncement;        // nur in Announce: das aufgeschobene Auflösen
-    private readonly Func<bool> _autoStart;    // Startet ein neuer Song von selbst? (alle Geräte können Autoplay)
+    private readonly Func<string, bool> _autoStart;    // Startet der Song für diesen Spieler am Zug von selbst?
     private bool _playing;                     // Abspielstand der aktuellen Karte für alle Geräte
     private DateTimeOffset _playStart;         // wenn _playing: Zeitpunkt der Position 0
     private TimeSpan _playPosition;            // wenn angehalten: Position
@@ -70,9 +70,9 @@ public sealed class Game
     private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt);
 
     private Game(TimeProvider time, IGameRandom random, GameRules rules, IEnumerable<DeckCard> deck, IEnumerable<string> players,
-        Func<bool>? autoStart)
+        Func<string, bool>? autoStart)
     {
-        _autoStart = autoStart ?? (() => true);
+        _autoStart = autoStart ?? (_ => true);
         _time = time;
         _random = random;
         _rules = rules;
@@ -88,11 +88,12 @@ public sealed class Game
     /// Beginn und zieht die erste Karte für den ersten Spieler. Der Aufrufer prüft vorher <see cref="CardsNeeded"/>.
     /// </summary>
     /// <param name="autoStart">
-    /// Wird bei jeder Ziehung gefragt: <c>true</c> = der Song startet zum Startsignal von selbst auf allen Geräten,
-    /// <c>false</c> = er wartet auf <see cref="PlaySong"/> des Spielers am Zug. Ohne Angabe immer von selbst.
+    /// Wird bei jeder Ziehung mit dem Spieler am Zug gefragt: <c>true</c> = der Song startet zum Startsignal von selbst
+    /// auf allen Geräten, <c>false</c> = er wartet auf <see cref="PlaySong"/> des Spielers am Zug. Ohne Angabe immer
+    /// von selbst.
     /// </param>
     public static Game Start(IReadOnlyList<string> players, IReadOnlyList<DeckCard> deck, TimeProvider time, IGameRandom random,
-        GameRules rules, Func<bool>? autoStart = null)
+        GameRules rules, Func<string, bool>? autoStart = null)
     {
         if (players.Count == 0 || deck.Count < CardsNeeded(players.Count))
             throw new ArgumentException("Zu wenige Spieler oder Karten.");
@@ -594,7 +595,7 @@ public sealed class Game
         _reveal = null;
         _bonus = null;
         _afterAnnouncement = null;
-        _playing = card is not null && _autoStart();
+        _playing = card is not null && _autoStart(player);
         _playStart = _current?.StartsAt ?? default;
         _playPosition = TimeSpan.Zero;
         ClearChallenge();
