@@ -2,16 +2,18 @@ namespace Ohrenzeuge.Web.Rooms;
 
 /// <summary>
 /// Ein Platz im Raum, wie ihn alle sehen. Die Id ist nicht geheim (Entfernen, Anzeige). <c>FullSongs</c>: Das Gerät hat
-/// gemeldet, dass es bei Apple Music angemeldet ist und ganze Songs spielen kann.
+/// gemeldet, dass es bei Apple Music angemeldet ist und ganze Songs spielen kann. <c>Autoplay</c>: Das Gerät startet
+/// Ton ohne Tipp (iPhone/iPad nie, andere, bis sie einmal verweigert haben).
 /// </summary>
-public sealed record PlayerView(string Id, string Name, bool Connected, bool IsHost, bool FullSongs);
+public sealed record PlayerView(string Id, string Name, bool Connected, bool IsHost, bool FullSongs, bool Autoplay = false);
 
 /// <summary>
 /// Stand eines Raums für alle Geräte im Raum. Enthält nie Wiederbeitritts-Schlüssel. <c>State</c> ist
 /// <see cref="RoomStates.Lobby"/> oder <see cref="RoomStates.Playing"/> (dann mit <c>Game</c>). <c>ServerTime</c>
 /// (Unix-ms) dient den Geräten zum groben Abgleich ihrer Uhr mit <see cref="DrawView.StartsAt"/>.
 /// <c>PreviewOnly</c>: Alle spielen die 30-Sekunden-Vorschau, weil der Raum es so eingestellt hat oder mindestens ein
-/// Spieler nur sie spielen kann; so hören alle denselben Ausschnitt (SPEC 17.2).
+/// Spieler nur sie spielen kann; so hören alle denselben Ausschnitt (SPEC 17.2). <c>AutoStart</c>: Ein neuer Song
+/// startet von selbst (Einstellung <c>AutoPlay</c> an und jedes Gerät kann Autoplay), sonst mit Play des Spielers am Zug.
 /// </summary>
 public sealed record RoomView(
     string Code,
@@ -24,7 +26,8 @@ public sealed record RoomView(
     int MaxPlayers,
     long ServerTime,
     bool PreviewOnly,
-    GameView? Game = null);
+    GameView? Game = null,
+    bool AutoStart = false);
 
 /// <summary>Aufgedeckte Karte einer Zeitleiste (SPEC 17.4): Jahr, Titel und Interpret sind kein Geheimnis.</summary>
 public sealed record TimelineCardView(string Edition, int Number, int Year, string Title, string Artist);
@@ -89,7 +92,15 @@ public sealed record GameView(
     int? PlacedGap,
     IReadOnlyList<ChallengeView> Challenges,
     IReadOnlyList<string> Passed,
-    string? Bonus);
+    string? Bonus,
+    PlaybackView? Playback = null);
+
+/// <summary>
+/// Abspielstand der gezogenen Karte für alle Geräte (User-Entscheidung 16.10.2026: nur der Spieler am Zug startet und
+/// pausiert). <c>Playing</c>: Der Song läuft seit <c>StartsAt</c> (Unix-ms Serverzeit, Position 0; kann in der Zukunft
+/// liegen = Startsignal). Sonst steht er bei <c>Position</c> (ms); vor dem ersten Start 0. Keine Songdaten.
+/// </summary>
+public sealed record PlaybackView(bool Playing, long? StartsAt, long Position);
 
 public static class GamePhases
 {
@@ -165,6 +176,7 @@ public static class RoomErrors
     public const string OwnCard = "own-card";
     public const string RuleOff = "rule-off";
     public const string NoBonus = "no-bonus";
+    public const string OnlyTurnPlays = "only-turn-plays";
 }
 
 /// <summary>Warum ein Gerät seinen Platz oder den Raum verliert.</summary>

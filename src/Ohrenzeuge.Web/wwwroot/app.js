@@ -65,7 +65,7 @@ const el = {
   roomStart: $("#roomStart"), roomLobbyParts: document.querySelectorAll(".room-lobby"),
   roomPlayParts: document.querySelectorAll(".room-play"),
   gameTurn: $("#gameTurn"), gameEdition: $("#gameEdition"), gameCardNo: $("#gameCardNo"), gameStatus: $("#gameStatus"),
-  gameListen: $("#gameListen"), gamePlay: $("#gamePlay"), gameRestart: $("#gameRestart"), gameDiscard: $("#gameDiscard"),
+  gameListen: $("#gameListen"), gamePlay: $("#gamePlay"), gameDiscard: $("#gameDiscard"),
   gameConn: $("#gameConn"), gameSkip: $("#gameSkip"), gameEnd: $("#gameEnd"), gameDeadline: $("#gameDeadline"),
   gameDeadlineTime: $("#gameDeadlineTime"), gameDeadlineLabel: $("#gameDeadlineLabel"), gameDeadlineBar: $("#gameDeadlineBar"),
   gamePlace: $("#gamePlace"), gamePlaceList: $("#gamePlaceList"), gamePlaceBtn: $("#gamePlaceBtn"), gamePlaceInfo: $("#gamePlaceInfo"),
@@ -201,7 +201,7 @@ function readyText() {
 
 function enableControls(on) {
   if (inGame()) {
-    el.gamePlay.disabled = el.gameRestart.disabled = !on;
+    el.gamePlay.disabled = !on;
     return;
   }
   el.play.disabled = !on;
@@ -573,8 +573,7 @@ function bindEvents() {
   el.roomShare.textContent = shareLabel();
   el.roomLeave.addEventListener("click", leaveRoom);
   el.roomStart.addEventListener("click", startGame);
-  el.gamePlay.addEventListener("click", togglePlay);
-  el.gameRestart.addEventListener("click", restart);
+  el.gamePlay.addEventListener("click", toggleGamePlay);
   el.gameListen.addEventListener("click", listen);
   el.gameDiscard.addEventListener("click", () => gameCommand("DiscardCard",
     "Karte verwerfen? Der Song endet auf allen Geräten, und derselbe Spieler bekommt eine neue Karte."));
@@ -1053,11 +1052,15 @@ function onPlaybackChange() {
   } else if (ended && state.hasPlayed) {
     state.hasPlayed = false;
     setState("ready");
-    const again = inGame() ? "Noch einmal abspielen?" : "Noch einmal abspielen oder auflösen.";
-    requeueCurrent(`${state.music.previewOnly ? "Vorschau zu Ende" : "Zu Ende"}. ${again}`);
+    let again = "Noch einmal abspielen oder auflösen.";
+    if (inGame()) {
+      online.songEnded = true;
+      again = Rooms.playControl(online.room, online.seat.playerId) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
+    }
+    requeueCurrent(`${state.music.previewOnly ? "Vorschau zu Ende" : "Zu Ende"}. ${again}`.trim());
   } else if (document.body.dataset.state === "playing") {
     setState("ready");
-    setStatus("Pausiert.");
+    setStatus((inGame() && Rooms.playbackText(online.room, online.seat.playerId)) || "Pausiert.");
   }
   maskNowPlaying();
 }
@@ -1090,6 +1093,10 @@ function onPlaybackTime() {
   }
   if (state.current) setStatus(playingText());
   reportHeard();
+  if (online.pendingPlay && inGame()) {
+    online.pendingPlay = false;
+    gameCommand("PlaySong", null, Math.round(state.music.currentPlaybackTime * 1000));
+  }
 }
 
 // Im Raum: Ton beim Spieler am Zug startet die Zugfrist auf dem Server (SongHeard). Fehler sind egal, der nächste
@@ -1364,6 +1371,10 @@ const online = {
   clock: [],         // Uhrabgleiche (Rooms.clockSample)
   clockTimer: 0,     // nächster Abgleich
   autoTimer: 0,      // Start beim Signal bzw. Prüfung, ob danach Ton kam
+  readySeq: null,    // Ziehung, deren Song fertig vorbereitet ist
+  playbackKey: null, // zuletzt umgesetzter Abspielstand (Rooms.playbackKey)
+  pendingPlay: false,  // Spieler am Zug hat Play getippt; PlaySong geht raus, sobald sein Ton läuft
+  songEnded: false,  // Song ist auf diesem Gerät zu Ende gelaufen
   gap: null,         // gewählte Lücke in der eigenen Zeitleiste (vor dem Legen)
   placeSeq: null,    // Ziehung, zu der die Lücke gewählt wurde
   placing: false,    // PlaceCard läuft
@@ -1383,7 +1394,7 @@ const SETTING_SELECTS = [
 const SETTING_SWITCHES = [
   ["buyCard", "Karte kaufen für 3 Chips"],
   ["bonus", "Bonus-Chip für Titel und Interpret"],
-  ["autoPlay", "Sofort abspielen beim Startsignal (sonst Knopf „Hören“)"],
+  ["autoPlay", "Song startet von selbst (nur wenn kein Gerät das verhindert, etwa ein iPhone; sonst startet ihn der Spieler am Zug)"],
   ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer)"],
 ];
 
@@ -1473,6 +1484,7 @@ function enterRoom(reply) {
   setRoomConn("Verbunden.");
   renderRoom(reply.room);
   reportFullSongs();
+  reportAutoplay();
   syncClock();
 }
 
@@ -1500,6 +1512,16 @@ async function syncClock() {
 function reportFullSongs() {
   if (!online.seat || !state.music) return;
   invokeRoom("SetFullSongs", !!state.music.isAuthorized).catch(() => { /* beim nächsten Wiederbeitritt */ });
+}
+
+// Dem Raum melden, ob dieses Gerät Ton ohne Tipp startet. Kann es eins nicht, startet der Spieler am Zug jeden Song.
+function reportAutoplay() {
+  if (!online.seat) return;
+  const autoplay = Rooms.canAutoplay({
+    userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
+    refused: store.get("oz-autoplay-refused", false) === true,
+  });
+  invokeRoom("SetAutoplay", autoplay).catch(() => { /* beim nächsten Wiederbeitritt */ });
 }
 
 function onRoomUpdated(room) {
@@ -1695,6 +1717,8 @@ function renderGame(room, me, isHost) {
   el.gameThinking.hidden = !thinking;
   el.gameThinking.textContent = thinking;
   syncGameDraw();
+  el.gamePlay.hidden = !Rooms.playControl(room, me);
+  syncPlayback();
   renderPlace(room, me);
   renderChips(room, me);
   renderAnnounce(room, me);
@@ -1932,6 +1956,8 @@ async function syncGameDraw(again = false) {
   const myLoad = ++state.loadToken;
   clearTimeout(online.autoTimer);
   el.gameListen.hidden = true;
+  online.readySeq = online.playbackKey = null;
+  online.pendingPlay = online.songEnded = false;
   await stopPlayback();
   state.current = null;
   state.appleId = null;
@@ -1971,13 +1997,45 @@ async function syncGameDraw(again = false) {
   if (myLoad !== state.loadToken) return;
   setState("ready");
   enableControls(true);
-  if (!plan.auto) {
-    offerListen(plan.late ? "Der Song läuft schon. Tippe auf „Hören“." : "Bereit. Tippe auf „Hören“.");
+  online.readySeq = draw.seq;
+  syncPlayback();
+}
+
+// Gemeinsamer Abspielstand (game.playback): Läuft der Song für alle, steigt dieses Gerät an der gemeinsamen Stelle
+// ein (Start ohne Tipp, sonst „Hören“); steht er, hält es an. Nachgestellt wird nur beim Start (User-Entscheidung).
+function syncPlayback() {
+  const game = online.room && online.room.game;
+  if (!game || !game.draw || online.readySeq !== game.draw.seq || !state.music || !state.appleId) return;
+  const pb = game.playback;
+  const key = Rooms.playbackKey(pb);
+  if (key === online.playbackKey) return;
+  online.playbackKey = key;
+  clearTimeout(online.autoTimer);
+  el.gameListen.hidden = true;
+  const music = state.music;
+  if (!pb || !pb.playing) {
+    if (music.isPlaying) music.pause().catch(() => {});
+    else setStatus(Rooms.playbackText(online.room, online.seat.playerId) || readyText());
     return;
   }
-  const wait = Rooms.playPlan({ lastSeq: null, draw, autoPlay: true, offset: online.offset, now: Date.now() }).delay;
+  // Läuft schon an etwa der richtigen Stelle (etwa beim Spieler am Zug, der selbst gestartet hat): nichts tun.
+  if (music.isPlaying && Math.abs(music.currentPlaybackTime - sharedSeconds()) < 1.5) return;
+  const wait = -Rooms.playbackPosition(pb, online.offset, Date.now());
   setStatus(wait > 0 ? "Gleich geht es los …" : "Startet …");
-  online.autoTimer = setTimeout(() => autoStart(myLoad), wait);
+  const myLoad = state.loadToken;
+  online.autoTimer = setTimeout(() => autoStart(myLoad), Math.max(0, wait));
+}
+
+// Stelle, an der der Song für alle gerade ist, in Sekunden.
+function sharedSeconds() {
+  const game = online.room && online.room.game;
+  return Math.max(0, Rooms.playbackPosition(game && game.playback, online.offset, Date.now())) / 1000;
+}
+
+// Nach dem Start an die gemeinsame Stelle springen (nur, wenn sie nennenswert weiter ist).
+function seekToShared(music) {
+  const at = sharedSeconds();
+  if (at > 1) return music.seekToTime(at).catch(() => {});
 }
 
 // Start ohne Tipp. Ob iOS das zulässt, ist offen (SPEC 17.5); verweigert das Gerät, kommt der Knopf „Hören“.
@@ -1985,10 +2043,15 @@ function autoStart(myLoad) {
   if (myLoad !== state.loadToken || !state.appleId) return;
   console.info("Ohrenzeuge: Start ohne Tipp (Startsignal).");
   requestPlay(0);
-  state.music.play().catch((err) => {
+  // Verweigert iOS den Start, zeigt MusicKit sonst einen eigenen Dialog „The request is not allowed by the user
+  // agent …“ und schluckt den Fehler. Undokumentiert: _playbackErrorDialog (öffentlich nur suppressErrorDialog in
+  // configure, das gälte auch für Fehler nach einem Tipp). Hier genügt „Hören“, der Zeitgeber unten fängt es auf.
+  const music = state.music;
+  music._playbackErrorDialog = false;
+  music.play().then(() => seekToShared(music)).catch((err) => {
     console.warn("Ohrenzeuge: Start ohne Tipp verweigert.", err);
     if (myLoad === state.loadToken) refusedStart();
-  });
+  }).finally(() => { music._playbackErrorDialog = true; });
   online.autoTimer = setTimeout(() => {
     if (myLoad === state.loadToken && !state.audible) refusedStart();
   }, Rooms.AUTOPLAY_TIMEOUT_MS);
@@ -1996,6 +2059,11 @@ function autoStart(myLoad) {
 
 function refusedStart() {
   console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Hören“.");
+  // Merken: Ab dem nächsten Song startet dann der Spieler am Zug (Raum ohne Autostart).
+  if (store.get("oz-autoplay-refused", false) !== true) {
+    store.set("oz-autoplay-refused", true);
+    reportAutoplay();
+  }
   clearTimeout(online.autoTimer);
   if (state.music && state.music.isPlaying) state.music.pause().catch(() => {});
   offerListen("Dein Gerät startet den Song nicht von selbst. Tippe auf „Hören“.");
@@ -2007,12 +2075,36 @@ function offerListen(text) {
   el.gameListen.hidden = false;
 }
 
-// Tipp auf „Hören“: play() ohne vorheriges await, sonst verweigert iOS den Ton.
+// Tipp auf „Hören“: einsteigen, wo der Song für alle gerade ist. play() ohne vorheriges await, sonst verweigert iOS
+// den Ton; gesprungen wird danach.
 function listen() {
   el.gameListen.hidden = true;
   if (!state.music || !state.appleId) return;
-  requestPlay(state.music.currentPlaybackTime);
-  state.music.play().catch((err) => setStatus("Wiedergabe nicht möglich: " + errText(err)));
+  const music = state.music;
+  requestPlay(0);
+  music.play().then(() => seekToShared(music)).catch((err) => setStatus("Wiedergabe nicht möglich: " + errText(err)));
+}
+
+// Play/Pause des Spielers am Zug: wirkt für alle. Pause meldet die eigene Stelle sofort; Play erst, wenn der eigene
+// Ton läuft (onPlaybackTime), damit die anderen nicht vor ihm loslegen (das iPhone braucht nach dem Tipp 2–3 s).
+function toggleGamePlay() {
+  const game = online.room && online.room.game;
+  const music = state.music;
+  if (!music || !state.appleId || !game || !game.playback) return;
+  if (music.isPlaying) {
+    online.pendingPlay = false;
+    const at = Math.round(music.currentPlaybackTime * 1000);
+    music.pause().catch(() => {});
+    gameCommand("PauseSong", null, at);
+    return;
+  }
+  // Nach dem Ende von vorn, sonst an der Stelle, an der der Song für alle steht bzw. läuft.
+  const from = online.songEnded ? 0 : sharedSeconds();
+  online.songEnded = false;
+  online.pendingPlay = true;
+  requestPlay(from > 1 ? from : 0);
+  music.play().then(() => (from > 1 ? music.seekToTime(from) : null))
+    .catch((err) => { online.pendingPlay = false; setStatus("Wiedergabe nicht möglich: " + errText(err)); });
 }
 
 // Zurück in der Lobby oder Raum verlassen: Song beenden, nichts mehr starten, Auflösung und Restzeit weg.

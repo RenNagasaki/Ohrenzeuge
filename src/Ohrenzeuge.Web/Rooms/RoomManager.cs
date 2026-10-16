@@ -80,6 +80,14 @@ public interface IRoomManager
     /// </summary>
     RoomResult SetFullSongs(string connectionId, bool fullSongs);
 
+    /// <summary>Gerät meldet, ob es Ton ohne Tipp startet (Autoplay).</summary>
+    RoomResult SetAutoplay(string connectionId, bool autoplay);
+
+    /// <summary>Nur der Spieler am Zug: Song für alle starten bzw. anhalten.</summary>
+    RoomResult PlaySong(string connectionId, long positionMs);
+
+    RoomResult PauseSong(string connectionId, long positionMs);
+
     /// <summary>Verbindung weg; der Platz bleibt für den Wiederbeitritt. Liefert den neuen Stand oder <c>null</c>.</summary>
     RoomView? Disconnected(string connectionId);
 
@@ -136,6 +144,9 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
 
         /// <summary>Bis das Gerät sich meldet: nur Vorschau (die sichere Annahme für den gemeinsamen Ausschnitt).</summary>
         public bool FullSongs { get; set; }
+
+        /// <summary>Bis das Gerät sich meldet: kein Autoplay (dann startet der Spieler am Zug, das klappt immer).</summary>
+        public bool Autoplay { get; set; }
     }
 
     public int Count
@@ -265,7 +276,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return RoomResult.Fail(RoomErrors.NotEnoughCards,
                     $"Die Editionen haben zu wenige spielbare Karten ({deck.Count}). Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
 
-            room.Game = Game.Start(room.Players.Select(p => p.Id).ToArray(), deck, time, random, GameRules.From(room.Settings, Limits));
+            room.Game = Game.Start(room.Players.Select(p => p.Id).ToArray(), deck, time, random, GameRules.From(room.Settings, Limits),
+                () => AutoStart(room));
             room.LastActivity = time.GetUtcNow();
             return new RoomResult(Room: View(room));
         }
@@ -386,6 +398,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         RoomErrors.OwnCard => "Deine eigene Karte kannst du nicht anzweifeln.",
         RoomErrors.RuleOff => "Das ist in diesem Raum ausgeschaltet.",
         RoomErrors.NoBonus => "Es gibt keinen Bonus zu bestätigen.",
+        RoomErrors.OnlyTurnPlays => "Nur der Spieler am Zug startet und pausiert den Song.",
         RoomErrors.UnknownPlayer => "Du spielst in dieser Runde nicht mit.",
         _ => game.Phase switch
         {
@@ -395,6 +408,29 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
             _ => "Das Spiel ist vorbei.",
         },
     };
+
+    public RoomResult PlaySong(string connectionId, long positionMs) =>
+        GameAction(connectionId, null, (_, player, game) => game.PlaySong(player.Id, positionMs));
+
+    public RoomResult PauseSong(string connectionId, long positionMs) =>
+        GameAction(connectionId, null, (_, player, game) => game.PauseSong(player.Id, positionMs));
+
+    public RoomResult SetAutoplay(string connectionId, bool autoplay)
+    {
+        lock (_gate)
+        {
+            if (!_connections.TryGetValue(connectionId, out var seat))
+                return NotInRoom();
+            var (room, player) = seat;
+            if (player.Autoplay == autoplay)
+                return new RoomResult();
+            player.Autoplay = autoplay;
+            return new RoomResult(Room: View(room));
+        }
+    }
+
+    // Song startet von selbst nur, wenn der Raum es will und kein Gerät Autoplay verweigert (User-Entscheidung 16.10.2026).
+    private static bool AutoStart(Room room) => room.Settings.AutoPlay && room.Players.All(p => p.Autoplay);
 
     public RoomResult SetFullSongs(string connectionId, bool fullSongs)
     {
@@ -578,12 +614,13 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         room.Host?.Id ?? "",
         room.Editions,
         room.Settings,
-        room.Players.Select(p => new PlayerView(p.Id, p.Name, p.ConnectionId is not null, p == room.Host, p.FullSongs)).ToArray(),
+        room.Players.Select(p => new PlayerView(p.Id, p.Name, p.ConnectionId is not null, p == room.Host, p.FullSongs, p.Autoplay)).ToArray(),
         MinPlayers,
         MaxPlayers,
         time.GetUtcNow().ToUnixTimeMilliseconds(),
         room.Settings.AlwaysPreview || room.Players.Any(p => !p.FullSongs),
-        room.Game?.View());
+        room.Game?.View(),
+        AutoStart(room));
 
     private static RoomResult InvalidName() =>
         RoomResult.Fail(RoomErrors.InvalidName, $"Bitte einen Namen mit 1 bis {MaxNameLength} Zeichen eingeben.");

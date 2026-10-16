@@ -173,6 +173,30 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
     }
 
     [Fact]
+    public async Task Playback_OnlyPlayerAtTurnStartsAndPausesForAll()
+    {
+        await using var anna = await Device.ConnectAsync(factory);
+        await using var ben = await Device.ConnectAsync(factory);
+        var created = await Do(anna, "CreateRoom", new { name = "Anna", editions = new[] { RoomGameFactory.Edition } });
+        await Do(ben, "JoinRoom", created.Code, "Ben");
+        await Do(anna, "SetAutoplay", true);
+        Assert.True((await Do(ben, "SetAutoplay", true)).AutoStart);
+        var room = await Do(ben, "SetAutoplay", false);   // Bens iPhone
+        Assert.False(room.AutoStart);
+
+        room = await Do(anna, "StartGame");
+        Assert.Equal(new PlaybackView(false, null, 0), room.Game!.Playback);
+        var refused = await ben.Invoke("PlaySong", 0L);
+        Assert.Equal(RoomErrors.OnlyTurnPlays, refused.ErrorCode);
+        Assert.Equal(RoomErrors.OnlyTurnPlays, (await ben.Invoke("PauseSong", 0L)).ErrorCode);
+
+        await Do(anna, "PlaySong", 0L);
+        Assert.True((await ben.NextUpdate(r => r.Game?.Playback?.Playing == true)).Game!.Playback!.Playing);
+        await Do(anna, "PauseSong", 4_200L);
+        Assert.Equal(4_200, (await ben.NextUpdate(r => r.Game?.Playback?.Playing == false)).Game!.Playback!.Position);
+    }
+
+    [Fact]
     public async Task ChipCases_ChallengeSkipBuyBonus_NoSongDataBeforeReveal()
     {
         await using var anna = await Device.ConnectAsync(factory);

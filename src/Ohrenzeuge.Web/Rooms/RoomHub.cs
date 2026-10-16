@@ -121,10 +121,10 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// <summary>Spieler am Zug: „Ich kenne Titel und Interpret“; der Spielleiter bestätigt nach dem Auflösen.</summary>
     public Task<HubReply> ClaimBonus() => Publish(rooms.ClaimBonus(Context.ConnectionId));
 
-    /// <summary>Spielleiter: Bonus bestätigen (+1 Chip) oder ablehnen.</summary>
     /// <summary>Spieler am Zug oder Spielleiter: Ansage fertig, jetzt wird aufgelöst.</summary>
     public Task<HubReply> EndAnnouncement() => Publish(rooms.EndAnnouncement(Context.ConnectionId));
 
+    /// <summary>Spielleiter: Bonus bestätigen (+1 Chip) oder ablehnen.</summary>
     public Task<HubReply> ConfirmBonus(bool confirmed) => Publish(rooms.ConfirmBonus(Context.ConnectionId, confirmed));
 
     public Task<HubReply> SkipTurn() => Publish(rooms.Skip(Context.ConnectionId));
@@ -135,6 +135,15 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
 
     /// <summary>Ganze Songs oder nur Vorschau auf diesem Gerät (SPEC 17.2): Sobald einer nur die Vorschau hat, spielen alle sie.</summary>
     public Task<HubReply> SetFullSongs(bool fullSongs) => Publish(rooms.SetFullSongs(Context.ConnectionId, fullSongs));
+
+    /// <summary>Startet dieses Gerät Ton ohne Tipp? Kann eins es nicht, startet der Spieler am Zug jeden Song.</summary>
+    public Task<HubReply> SetAutoplay(bool autoplay) => Publish(rooms.SetAutoplay(Context.ConnectionId, autoplay));
+
+    /// <summary>Nur der Spieler am Zug: Song für alle ab <paramref name="position"/> ms starten.</summary>
+    public Task<HubReply> PlaySong(long position) => Publish(rooms.PlaySong(Context.ConnectionId, position));
+
+    /// <summary>Nur der Spieler am Zug: Song für alle bei <paramref name="position"/> ms anhalten.</summary>
+    public Task<HubReply> PauseSong(long position) => Publish(rooms.PauseSong(Context.ConnectionId, position));
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {

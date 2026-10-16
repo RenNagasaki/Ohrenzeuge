@@ -878,4 +878,49 @@ public class GameTests
         Assert.Null(view.Bonus);
         Assert.Equal(RoomErrors.WrongPhase, game.EndAnnouncement());
     }
+
+    // ---------- Gemeinsame Wiedergabe (User-Entscheidung 16.10.2026) ----------
+
+    [Fact]
+    public void Playback_AutoStart_RunsFromStartSignal()
+    {
+        var game = Start(["A", "B"]);
+        var view = game.View();
+        Assert.Equal(new PlaybackView(true, view.Draw!.StartsAt, 0), view.Playback);
+    }
+
+    [Fact]
+    public void Playback_WithoutAutoStart_WaitsForPlayerAtTurn_OnlyHeControls()
+    {
+        var auto = false;
+        var game = Game.Start(["A", "B"], Deck(10), _time, new ScriptedRandom(), new GameRules(10, TimeSpan.Zero, Lead), () => auto);
+        Assert.Equal(new PlaybackView(false, null, 0), game.View().Playback);
+
+        Assert.Equal(RoomErrors.OnlyTurnPlays, game.PlaySong("B", 0));   // auch der Spielleiter nicht
+        Assert.Null(game.PlaySong("A", 1_500));
+        Assert.Equal(new PlaybackView(true, (_time.Now - TimeSpan.FromMilliseconds(1_500)).ToUnixTimeMilliseconds(), 0), game.View().Playback);
+
+        _time.Now += TimeSpan.FromSeconds(10);
+        Assert.Equal(RoomErrors.OnlyTurnPlays, game.PauseSong("B", 0));
+        Assert.Null(game.PauseSong("A", 11_400));
+        Assert.Equal(new PlaybackView(false, null, 11_400), game.View().Playback);
+        Assert.Null(game.PauseSong("A", -5));   // nie vor den Anfang
+        Assert.Equal(0, game.View().Playback!.Position);
+
+        // Nach dem Auflösen darf er weiter steuern (der Song läuft weiter); der neue Zug fragt erneut.
+        Placed(game, "A", 0);
+        Assert.Null(game.PlaySong("A", 0));
+        auto = true;
+        game.NextTurn();
+        Assert.True(game.View().Playback!.Playing);
+    }
+
+    [Fact]
+    public void Playback_NoneWhenOver()
+    {
+        var game = Start(["A", "B"]);
+        game.End();
+        Assert.Null(game.View().Playback);
+        Assert.Equal(RoomErrors.WrongPhase, game.PlaySong("A", 0));
+    }
 }

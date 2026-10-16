@@ -65,12 +65,12 @@ test("settingsSummary: Standard und abgeschaltete Regeln", () => {
   const standard = Rooms.settingsSummary(Rooms.DEFAULT_SETTINGS);
   assert.ok(standard.includes("Zugfrist: 90 s"));
   assert.ok(standard.includes("Karte kaufen für 3 Chips"));
-  assert.ok(standard.includes("Song startet sofort auf allen Geräten"));
+  assert.ok(standard.includes("Song startet von selbst, wenn alle Geräte das können"));
 
   const off = Rooms.settingsSummary({ ...Rooms.DEFAULT_SETTINGS, turnSeconds: 0, buyCard: false, bonus: false, autoPlay: false });
   assert.ok(off.includes("Keine Zugfrist"));
   assert.ok(!off.some((l) => l.includes("kaufen") || l.includes("Bonus")));
-  assert.ok(off.some((l) => l.includes("„Hören“")));
+  assert.ok(off.includes("Der Spieler am Zug startet jeden Song"));
 });
 
 test("lobbyStatus: fehlende Spieler und Getrennte", () => {
@@ -457,6 +457,32 @@ test("deadlineState: letzte 10 s auffälliger, letzte 5 s dringend, Uhrabstand z
   assert.deepEqual([at(20_000).level, at(20_000).label, at(20_000).time], ["over", "Die Zeit ist um.", "0:00"]);
   // Geräteuhr 3 s vor dem Server: dieselbe Restzeit wie auf dem Server.
   assert.equal(at(13_000 - 3_000, 3_000).seconds, at(13_000).seconds);
+});
+
+test("Wiedergabe: Stelle für alle, Autoplay, Knopf nur für den Spieler am Zug", () => {
+  assert.equal(Rooms.playbackKey(null), "");
+  assert.equal(Rooms.playbackKey({ playing: true, startsAt: 5000, position: 0 }), "play:5000");
+  assert.equal(Rooms.playbackKey({ playing: false, startsAt: null, position: 1200 }), "pause:1200");
+  // Geräteuhr 300 ms hinter dem Server (offset = Server − Gerät).
+  assert.equal(Rooms.playbackPosition({ playing: true, startsAt: 10_000, position: 0 }, 300, 12_700), 3_000);
+  assert.equal(Rooms.playbackPosition({ playing: true, startsAt: 10_000, position: 0 }, 0, 9_000), -1_000);   // Startsignal kommt noch
+  assert.equal(Rooms.playbackPosition({ playing: false, startsAt: null, position: 4_200 }, 300, 99_999), 4_200);
+
+  assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }), false);
+  assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (Macintosh)", platform: "MacIntel", maxTouchPoints: 5 }), false);   // iPad
+  assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (Windows NT 10.0) Edg/140", platform: "Win32" }), true);
+  assert.equal(Rooms.canAutoplay({ userAgent: "Mozilla/5.0 (Windows NT 10.0)", refused: true }), false);
+
+  const room = (playback, changes = {}) => withGame({ playback, ...changes });
+  const paused = { playing: false, startsAt: null, position: 0 };
+  assert.equal(Rooms.playControl(room(paused), "b"), true);
+  assert.equal(Rooms.playControl(room(paused), "a"), false);   // auch der Spielleiter nicht
+  assert.equal(Rooms.playControl(room(paused, { phase: "over" }), "b"), false);
+  assert.equal(Rooms.playbackText(room(paused), "b"), "Tippe auf Play, dann hören alle den Song.");
+  assert.equal(Rooms.playbackText(room(paused), "a"), "Ben startet gleich den Song.");
+  assert.equal(Rooms.playbackText(room({ ...paused, position: 9000 }), "a"), "Ben hat pausiert.");
+  assert.equal(Rooms.playbackText(room({ ...paused, position: 9000 }), "b"), "Pausiert. Tippe auf Play, dann geht es für alle weiter.");
+  assert.equal(Rooms.playbackText(room({ playing: true, startsAt: 1, position: 0 }), "a"), "");
 });
 
 test("announceState: Schritt vor dem Auflösen, beenden dürfen Spieler am Zug und Spielleitung", () => {

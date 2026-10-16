@@ -110,7 +110,7 @@
     ];
     if (s.buyCard) lines.push("Karte kaufen für 3 Chips");
     if (s.bonus) lines.push("Bonus-Chip für Titel und Interpret");
-    lines.push(s.autoPlay ? "Song startet sofort auf allen Geräten" : "Jedes Gerät startet den Song mit „Hören“");
+    lines.push(s.autoPlay ? "Song startet von selbst, wenn alle Geräte das können" : "Der Spieler am Zug startet jeden Song");
     if (s.alwaysPreview) lines.push("Nur 30-Sekunden-Vorschau");
     return lines;
   }
@@ -176,6 +176,39 @@
     const delay = draw.startsAt - offset - now;
     if (-delay > LATE_MS) return { action: "queue", auto: false, late: true, delay: 0 };
     return { action: "queue", auto: !!autoPlay, late: false, delay: Math.max(0, delay) };
+  }
+
+  // Gemeinsame Wiedergabe (User-Entscheidung 16.10.2026): Der Server führt game.playback; nur der Spieler am Zug
+  // startet und pausiert, alle anderen Geräte folgen und springen nur beim Start an die gemeinsame Stelle.
+  const playbackKey = (pb) => (!pb ? "" : pb.playing ? `play:${pb.startsAt}` : `pause:${pb.position}`);
+
+  // Stelle des Songs in ms auf diesem Gerät; negativ = das Startsignal liegt noch in der Zukunft.
+  function playbackPosition(pb, offset, now) {
+    if (!pb) return 0;
+    return pb.playing ? now + offset - pb.startsAt : pb.position;
+  }
+
+  // iPhone und iPad (auch iPadOS mit Mac-Kennung) starten Ton nie ohne Tipp; andere, bis sie einmal verweigert haben.
+  function canAutoplay({ userAgent = "", platform = "", maxTouchPoints = 0, refused = false } = {}) {
+    if (refused) return false;
+    return !(/iPad|iPhone|iPod/.test(userAgent) || (platform === "MacIntel" && maxTouchPoints > 1));
+  }
+
+  // Play/Pause im Raum: nur der Spieler am Zug, solange es eine Karte gibt. Auch der Spielleiter nicht.
+  function playControl(room, me) {
+    const game = room.game;
+    return !!(game && game.phase !== "over" && game.draw && game.playback && game.turn === me);
+  }
+
+  // Zeile, solange der Song für alle steht.
+  function playbackText(room, me) {
+    const game = room.game;
+    const pb = game && game.playback;
+    if (!pb || pb.playing) return "";
+    const mine = game.turn === me;
+    const name = playerName(room, game.turn);
+    if (pb.position > 0) return mine ? "Pausiert. Tippe auf Play, dann geht es für alle weiter." : `${name} hat pausiert.`;
+    return mine ? "Tippe auf Play, dann hören alle den Song." : `${name} startet gleich den Song.`;
   }
 
   const playerName = (room, id) => (room.players.find((p) => p.id === id) || { name: "Ein Spieler" }).name;
@@ -534,7 +567,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
-    challengeSlots, challengeState, chipActions, announceState, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    challengeSlots, challengeState, chipActions, announceState, playbackKey, playbackPosition, canAutoplay, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,

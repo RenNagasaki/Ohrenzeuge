@@ -62,11 +62,17 @@ public sealed class Game
     private DateTimeOffset? _challengeEndsAt;  // nur in Challenge mit Frist
     private string? _bonus;
     private Action? _afterAnnouncement;        // nur in Announce: das aufgeschobene Auflösen
+    private readonly Func<bool> _autoStart;    // Startet ein neuer Song von selbst? (alle Geräte können Autoplay)
+    private bool _playing;                     // Abspielstand der aktuellen Karte für alle Geräte
+    private DateTimeOffset _playStart;         // wenn _playing: Zeitpunkt der Position 0
+    private TimeSpan _playPosition;            // wenn angehalten: Position
 
     private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt);
 
-    private Game(TimeProvider time, IGameRandom random, GameRules rules, IEnumerable<DeckCard> deck, IEnumerable<string> players)
+    private Game(TimeProvider time, IGameRandom random, GameRules rules, IEnumerable<DeckCard> deck, IEnumerable<string> players,
+        Func<bool>? autoStart)
     {
+        _autoStart = autoStart ?? (() => true);
         _time = time;
         _random = random;
         _rules = rules;
@@ -81,11 +87,16 @@ public sealed class Game
     /// Lost die Reihenfolge aus, gibt jedem eine aufgedeckte Startkarte als Beginn seiner Zeitleiste und die Chips zu
     /// Beginn und zieht die erste Karte für den ersten Spieler. Der Aufrufer prüft vorher <see cref="CardsNeeded"/>.
     /// </summary>
-    public static Game Start(IReadOnlyList<string> players, IReadOnlyList<DeckCard> deck, TimeProvider time, IGameRandom random, GameRules rules)
+    /// <param name="autoStart">
+    /// Wird bei jeder Ziehung gefragt: <c>true</c> = der Song startet zum Startsignal von selbst auf allen Geräten,
+    /// <c>false</c> = er wartet auf <see cref="PlaySong"/> des Spielers am Zug. Ohne Angabe immer von selbst.
+    /// </param>
+    public static Game Start(IReadOnlyList<string> players, IReadOnlyList<DeckCard> deck, TimeProvider time, IGameRandom random,
+        GameRules rules, Func<bool>? autoStart = null)
     {
         if (players.Count == 0 || deck.Count < CardsNeeded(players.Count))
             throw new ArgumentException("Zu wenige Spieler oder Karten.");
-        var game = new Game(time, random, rules, deck, players);
+        var game = new Game(time, random, rules, deck, players, autoStart);
         game.Shuffle();
         foreach (var player in game._order)
         {
@@ -323,6 +334,37 @@ public sealed class Game
     }
 
     /// <summary>
+    /// Nur der Spieler am Zug startet den Song für alle (User-Entscheidung 16.10.2026, damit alle möglichst gleichzeitig
+    /// hören), auch nach einer Pause. <paramref name="positionMs"/> = Stelle, an der sein Gerät gerade loslegt; die
+    /// anderen Geräte steigen an der passenden Stelle ein. Bis zum nächsten Zug in jeder Phase außer dem Spielende.
+    /// </summary>
+    public string? PlaySong(string playerId, long positionMs)
+    {
+        if (PlaybackError(playerId) is { } error)
+            return error;
+        _playing = true;
+        _playStart = _time.GetUtcNow() - TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
+        return null;
+    }
+
+    /// <summary>Nur der Spieler am Zug hält den Song für alle an, bei <paramref name="positionMs"/>.</summary>
+    public string? PauseSong(string playerId, long positionMs)
+    {
+        if (PlaybackError(playerId) is { } error)
+            return error;
+        _playing = false;
+        _playPosition = TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
+        return null;
+    }
+
+    private string? PlaybackError(string playerId)
+    {
+        if (_phase == GamePhases.Over || _current is null)
+            return RoomErrors.WrongPhase;
+        return playerId == Turn ? null : RoomErrors.OnlyTurnPlays;
+    }
+
+    /// <summary>
     /// Der Spielleiter bestätigt den Bonus nach dem Auflösen oder lehnt ihn ab: +1 Chip, nie über das Höchstmaß.
     /// Entscheidet er bis zum nächsten Zug nicht, verfällt der Bonus.
     /// </summary>
@@ -453,7 +495,12 @@ public sealed class Game
         AfterPlacing ? _placedGap : null,
         AfterPlacing ? [.. _challenges] : [],
         AfterPlacing ? [.. _passed] : [],
-        _bonus);
+        _bonus,
+        _current is null || _phase == GamePhases.Over
+            ? null
+            : _playing
+                ? new PlaybackView(true, _playStart.ToUnixTimeMilliseconds(), 0)
+                : new PlaybackView(false, null, (long)_playPosition.TotalMilliseconds));
 
     // Gelegt, aber noch nicht aufgelöst: Die Ansage zeigt weiter, wo gelegt und angezweifelt wurde.
     private bool AfterPlacing => _phase is GamePhases.Challenge or GamePhases.Announce;
@@ -547,6 +594,9 @@ public sealed class Game
         _reveal = null;
         _bonus = null;
         _afterAnnouncement = null;
+        _playing = card is not null && _autoStart();
+        _playStart = _current?.StartsAt ?? default;
+        _playPosition = TimeSpan.Zero;
         ClearChallenge();
         if (card is null)
         {
