@@ -220,9 +220,17 @@ async function requeueCurrent(statusText) {
 // Mit Maus und Tastatur (PC) liegt kein Handy zum Umdrehen da; dort auf die Leertaste hinweisen.
 const hasKeyboard = () => !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);
 
-function readyText() {
+// Läuft nur ein Ausschnitt? Apple: 30-Sekunden-Vorschau; Datei im Raum mit Regel „Nur 30-Sekunden-Vorschau“: das
+// Zufallsstück (draw.clip, SPEC 18.6). Leer = ganzer Song.
+function previewLabel() {
   const p = player();
-  const preview = p && p.previewOnly ? " (30-Sekunden-Vorschau)" : "";
+  if (p === filePlayer) return inGame() && online.room.game.draw && online.room.game.draw.clip ? "30-Sekunden-Stück" : "";
+  return p && p.previewOnly ? "30-Sekunden-Vorschau" : "";
+}
+
+function readyText() {
+  const label = previewLabel();
+  const preview = label ? ` (${label})` : "";
   return hasKeyboard()
     ? `Bereit${preview}. Abspielen mit der Leertaste.`
     : `Bereit${preview}. Handy umdrehen und abspielen.`;
@@ -305,7 +313,7 @@ async function init() {
   await setupMusic();
   // Lief beim Wiederbeitritt schon ein Song, konnte er ohne MusicKit nicht vorbereitet werden.
   reportFullSongs();
-  if (inGame()) syncGameDraw(true);
+  if (inGame() && state.source !== "file") syncGameDraw(true);   // eine Datei lief schon ohne MusicKit
 
   if (link) openCardLink(link);
   else if (isCardPath) notice("Dieser Kartenlink ist unvollständig. Bitte die Karte scannen oder die Nummer eintippen.");
@@ -1208,7 +1216,9 @@ function onPlaybackChange() {
       online.songEnded = true;
       again = Rooms.playControl(online.room, online.seat.playerId) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
     }
-    requeueCurrent(`${p.previewOnly ? "Vorschau zu Ende" : "Zu Ende"}. ${again}`.trim());
+    const label = previewLabel();
+    const over = label === "30-Sekunden-Stück" ? "Stück zu Ende" : label ? "Vorschau zu Ende" : "Zu Ende";
+    requeueCurrent(`${over}. ${again}`.trim());
   } else if (document.body.dataset.state === "playing") {
     setState("ready");
     setStatus((inGame() && Rooms.playbackText(online.room, online.seat.playerId)) || "Pausiert.");
@@ -1232,12 +1242,18 @@ function setAudible(on) {
 
 function playingText() {
   if (!state.audible) return "Startet …";
-  const p = player();
-  return p && p.previewOnly ? "Läuft … (30-Sekunden-Vorschau)" : "Läuft …";
+  const label = previewLabel();
+  return label ? `Läuft … (${label})` : "Läuft …";
 }
 
 function onPlaybackTime() {
   const p = player();
+  // Zufallsstück zu Ende (SPEC 18.6): anhalten wie am Song-Ende; Play beginnt danach wieder am Anfang des Stücks.
+  if (p === filePlayer && inGame() && p.isPlaying && Rooms.clipEnded(online.room.game.draw, p.currentPlaybackTime * 1000)) {
+    filePlayer.hasEnded = true;
+    filePlayer.pause();
+    return;
+  }
   if (!p || state.audible || !p.isPlaying || !(p.currentPlaybackTime > state.playFrom)) return;
   setAudible(true);
   if (state.playRequestedAt) {
@@ -1329,8 +1345,9 @@ async function reveal() {
 
 // Auflösung anzeigen, im Einzelspiel und im Raum (dort mit Jahr, Titel und Interpret vom Server). appleId: Cover und
 // Albumdaten von Apple, null = ohne. stillCurrent: Gilt die Anzeige nach dem Laden des Covers noch?
-// detailsUrl: Datei-Karte (SPEC 18.7), Album/Jahr/Cover von dort, Apple nur für Fehlendes.
-async function showReveal(song, appleId, stillCurrent, detailsUrl = null) {
+// fileDetails: Datei-Karte (SPEC 18.7), Album/Jahr/Cover als Adresse von …/details (Einzelspiel) oder schon als
+// Objekt (Raum, aus der Auflösung); Apple nur für Fehlendes.
+async function showReveal(song, appleId, stillCurrent, fileDetails = null) {
   clearReveal();
   const years = Ed.revealYears(song);
   el.revYear.textContent = years.year || "";
@@ -1344,12 +1361,12 @@ async function showReveal(song, appleId, stillCurrent, detailsUrl = null) {
   }
   el.revTitle.textContent = song.title;
   el.revArtist.textContent = song.artist;
-  el.wrong.hidden = !!detailsUrl;   // eine Datei hat keinen Apple-Treffer, den man korrigieren müsste
+  el.wrong.hidden = !!fileDetails;   // eine Datei hat keinen Apple-Treffer, den man korrigieren müsste
   const fromApple = !!(appleId && state.music);
-  showArt(fromApple || !!(detailsUrl && song.hasCover));   // dunkler Platzhalter, bis das Cover da ist
+  showArt(fromApple || !!(fileDetails && song.hasCover));   // dunkler Platzhalter, bis das Cover da ist
   el.revealBox.hidden = false;
 
-  if (detailsUrl) return showFileDetails(detailsUrl, fromApple ? appleId : null, stillCurrent);
+  if (fileDetails) return showFileDetails(fileDetails, fromApple ? appleId : null, stillCurrent);
   if (!fromApple) return;
   let cover = null;
   try {
@@ -1373,10 +1390,12 @@ async function showReveal(song, appleId, stillCurrent, detailsUrl = null) {
 
 // Datei-Karte: Titel und Interpret bleiben die der Edition (sie sind die richtige Antwort). Album, Jahr und Cover aus
 // den Tags; was dort fehlt, feldweise von Apple über die Apple-ID der Karte.
-async function showFileDetails(url, appleId, stillCurrent) {
-  let details = null;
+async function showFileDetails(source, appleId, stillCurrent) {
+  let details = typeof source === "string" ? null : source;
   let apple = null;
-  try { details = await getJson(url); } catch { /* Details sind optional */ }
+  if (!details) {
+    try { details = await getJson(source); } catch { /* Details sind optional */ }
+  }
   if (appleId && Aud.needsApple(details)) {
     try {
       const item = await getCatalogSong(appleId);
@@ -1560,6 +1579,7 @@ const online = {
   autoTimer: 0,      // Start beim Signal bzw. Prüfung, ob danach Ton kam
   readySeq: null,    // Ziehung, deren Song fertig vorbereitet ist
   audioUnlocked: false,  // Ton per Tipp freigeschaltet (unlockAudio), gilt bis zum Neuladen
+  musicUnlocked: false,  // MusicKits deferPlayback im Tipp aufgerufen
   autoplayRefused: false,  // seit dem Laden einmal ein Start ohne Tipp verweigert
   playbackKey: null, // zuletzt umgesetzter Abspielstand (Rooms.playbackKey)
   pendingPlay: false,  // Spieler am Zug hat Play getippt; PlaySong geht raus, sobald sein Ton läuft
@@ -1584,7 +1604,7 @@ const SETTING_SWITCHES = [
   ["buyCard", "Karte kaufen für 3 Chips"],
   ["bonus", "Bonus-Chip für Titel und Interpret"],
   ["autoPlay", "Song startet von selbst (wenn das Gerät des Spielers am Zug das kann, ein iPhone erst nach einem Tipp; sonst startet er ihn per Play)"],
-  ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer)"],
+  ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer); eigene Musikdateien spielen ein zufälliges 30-Sekunden-Stück"],
 ];
 
 function inRoom() { return !el.roomStage.hidden; }
@@ -1708,14 +1728,18 @@ function reportFullSongs() {
 // auf der Seite (Beitreten, Spiel starten, irgendein Knopf) deshalb vorsorgen: MusicKits deferPlayback() lädt seinen
 // Vorrat an Audio-Elementen im Tipp vor (undokumentiert; MusicKit ruft es selbst in authorize und setQueue auf, im
 // Raum läuft setQueue aber ohne Tipp), dazu ein kurzer stummer Ton. Ob es reicht, zeigt erst der Start ohne Tipp;
-// verweigert iOS trotzdem, meldet refusedStart das und der Spieler am Zug startet wieder von Hand.
-const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+// verweigert iOS trotzdem, meldet refusedStart das und der Spieler am Zug startet wieder von Hand. Das <audio>-Element
+// für eigene Musikdateien schaltet filePlayer.unlock frei (SPEC 18.6); dafür braucht es MusicKit nicht. Kommt MusicKit
+// erst nach dem ersten Tipp, holt der nächste Tipp deferPlayback nach.
 function unlockAudio() {
-  filePlayer.unlock();   // eigenes <audio>-Element (SPEC 18.6), einmal je Laden
-  if (online.audioUnlocked || !state.music) return;
+  filePlayer.unlock();
+  if (state.music && !online.musicUnlocked) {
+    online.musicUnlocked = true;
+    try { if (typeof state.music.deferPlayback === "function") state.music.deferPlayback(); } catch { /* best effort */ }
+  }
+  if (online.audioUnlocked) return;
   online.audioUnlocked = true;
-  try { if (typeof state.music.deferPlayback === "function") state.music.deferPlayback(); } catch { /* best effort */ }
-  try { new Audio(SILENCE).play().catch(() => {}); } catch { /* best effort */ }
+  try { new Audio(Aud.SILENCE).play().catch(() => {}); } catch { /* best effort */ }
   console.info("Ohrenzeuge: Ton per Tipp freigeschaltet.");
   reportAutoplay();
   // Steht der Song, ist „Mithören“ damit erledigt; läuft er, steigt erst der Knopf (oder dieser Tipp auf ihn) ein.
@@ -1826,7 +1850,8 @@ function renderRoom(room) {
     li.append(swatch, edition ? edition.name : slug);
     return li;
   }));
-  el.roomRules.replaceChildren(...Rooms.settingsSummary(room.settings).map((line) => {
+  const filesText = Rooms.filesLine(room, room.editions.map((slug) => state.editions.get(slug)));
+  el.roomRules.replaceChildren(...[...Rooms.settingsSummary(room.settings), ...(filesText ? [filesText] : [])].map((line) => {
     const li = document.createElement("li");
     li.textContent = line;
     return li;
@@ -2172,8 +2197,11 @@ function renderGameReveal(room, me) {
   online.revealSeq = reveal.seq;
   const edition = state.editions.get(reveal.edition);
   const card = (edition && edition.cards.get(reveal.card)) || {};
-  const song = { ...card, playYear: reveal.year, title: reveal.title, artist: reveal.artist };   // reveal.year = Spieljahr
-  showReveal(song, reveal.appleId, () => online.revealSeq === reveal.seq);
+  const song = { ...card, playYear: reveal.year, title: reveal.title, artist: reveal.artist,   // reveal.year = Spieljahr
+    hasCover: !!reveal.cover };
+  // Datei-Karte (SPEC 18.7): Album, Jahr und Cover stehen schon in der Auflösung.
+  const details = reveal.file ? { album: reveal.album, releaseYear: reveal.releaseYear, cover: reveal.cover } : null;
+  showReveal(song, reveal.appleId, () => online.revealSeq === reveal.seq, details);
 }
 
 // Restzeit (Zugfrist oder Anzweifeln) groß mit Balken, viermal je Sekunde nachgeführt (Uhr per syncClock
@@ -2234,21 +2262,27 @@ async function syncGameDraw(again = false) {
   el.gameCardNo.textContent = pad(draw.card);
   state.current = { card: draw.card, online: true };
   setState("loading");
-  if (!state.music) {
-    setStatus("Apple Music ist noch nicht bereit …");
-    return;
-  }
-  setStatus("Song wird vorbereitet …");
-  applyPlaybackMode();
-  try {
-    state.appleId = draw.appleId;
-    state.source = "apple";
-    await queueSong(draw.appleId);
-  } catch (err) {
-    if (myLoad !== state.loadToken) return;
-    setState("idle");
-    setStatus("Fehler beim Laden: " + errText(err));
-    return;
+  if (draw.audio) {
+    // Eigene Musikdatei (SPEC 18.6): Adresse mit Zufallstoken je Ziehung, ohne Apple Music. Vorladen genügt.
+    state.source = "file";
+    filePlayer.load(draw.audio);
+  } else {
+    if (!state.music) {
+      setStatus("Apple Music ist noch nicht bereit …");
+      return;
+    }
+    setStatus("Song wird vorbereitet …");
+    applyPlaybackMode();
+    try {
+      state.appleId = draw.appleId;
+      state.source = "apple";
+      await queueSong(draw.appleId);
+    } catch (err) {
+      if (myLoad !== state.loadToken) return;
+      setState("idle");
+      setStatus("Fehler beim Laden: " + errText(err));
+      return;
+    }
   }
   if (myLoad !== state.loadToken) return;
   setState("ready");
@@ -2261,14 +2295,14 @@ async function syncGameDraw(again = false) {
 // ein (Start ohne Tipp, sonst „Mithören“); steht er, hält es an. Nachgestellt wird nur beim Start (User-Entscheidung).
 function syncPlayback() {
   const game = online.room && online.room.game;
-  if (!game || !game.draw || online.readySeq !== game.draw.seq || !state.music || !state.appleId) return;
+  if (!game || !game.draw || online.readySeq !== game.draw.seq || !state.source || !player()) return;
   const pb = game.playback;
   const key = Rooms.playbackKey(pb);
   if (key === online.playbackKey) return;
   online.playbackKey = key;
   clearTimeout(online.autoTimer);
   el.gameListen.hidden = true;
-  const music = state.music;
+  const music = player();
   const me = online.seat.playerId;
   const unlockHelps = !autoplayHere() && autoplayHere(true);
   const offer = Rooms.listenOffer(online.room, me, { unlockHelps });
@@ -2288,7 +2322,8 @@ function syncPlayback() {
     else setStatus("Der Song läuft für alle. Tippe auf Play, dann hörst du mit.");
     return;
   }
-  const wait = -Rooms.playbackPosition(pb, online.offset, Date.now());
+  // Mit Zufallsstück steht die gemeinsame Position zum Startsignal an dessen Anfang, nicht bei 0.
+  const wait = Rooms.clipStartMs(game.draw) - Rooms.playbackPosition(pb, online.offset, Date.now());
   setStatus(wait > 0 ? "Gleich geht es los …" : "Startet …");
   const myLoad = state.loadToken;
   online.autoTimer = setTimeout(() => autoStart(myLoad), Math.max(0, wait));
@@ -2308,8 +2343,18 @@ function seekToShared(music) {
 
 // Start ohne Tipp. Ob iOS das zulässt, ist offen (SPEC 17.5); verweigert das Gerät, kommt der Knopf „Mithören“.
 function autoStart(myLoad) {
-  if (myLoad !== state.loadToken || !state.appleId) return;
+  if (myLoad !== state.loadToken || !state.source) return;
   console.info("Ohrenzeuge: Start ohne Tipp (Startsignal).");
+  if (player() === filePlayer) {
+    playFileAt(sharedSeconds()).catch((err) => {
+      console.warn("Ohrenzeuge: Start ohne Tipp verweigert.", err);
+      if (myLoad === state.loadToken) refusedStart();
+    });
+    online.autoTimer = setTimeout(() => {
+      if (myLoad === state.loadToken && !state.audible) refusedStart();
+    }, Rooms.AUTOPLAY_TIMEOUT_MS);
+    return;
+  }
   requestPlay(0);
   // Verweigert iOS den Start, zeigt MusicKit sonst einen eigenen Dialog „The request is not allowed by the user
   // agent …“ und schluckt den Fehler. Undokumentiert: _playbackErrorDialog (öffentlich nur suppressErrorDialog in
@@ -2325,6 +2370,14 @@ function autoStart(myLoad) {
   }, Rooms.AUTOPLAY_TIMEOUT_MS);
 }
 
+// Datei an einer Stelle starten: erst springen, dann spielen. So ist bei einem Zufallsstück nie der Song-Anfang zu
+// hören. Im Tipp-Handler ohne await davor aufrufen (iOS).
+function playFileAt(seconds) {
+  requestPlay(seconds);
+  filePlayer.seekToTime(seconds);
+  return filePlayer.play();
+}
+
 function refusedStart() {
   console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Mithören“.");
   // Bis zum Neuladen merken: Ist dieses Gerät am Zug, wartet der Song dann auf sein Play.
@@ -2333,7 +2386,8 @@ function refusedStart() {
     reportAutoplay();
   }
   clearTimeout(online.autoTimer);
-  if (state.music && state.music.isPlaying) state.music.pause().catch(() => {});
+  const p = player();
+  if (p && p.isPlaying) p.pause().catch(() => {});
   offerListen("Dein Gerät startet den Song nicht von selbst. Tippe auf „Mithören“.");
 }
 
@@ -2347,11 +2401,15 @@ function offerListen(text) {
 // den Ton; gesprungen wird danach.
 function listen() {
   el.gameListen.hidden = true;
-  if (!state.music || !state.appleId) return;
+  if (!state.source || !player()) return;
   // Steht der Song, hat der Tipp nur freigeschaltet (unlockAudio); er startet hier dann mit den anderen.
   const game = online.room && online.room.game;
   if (inGame() && !(game && game.playback && game.playback.playing)) {
     setStatus(Rooms.playbackText(online.room, online.seat.playerId) || readyText());
+    return;
+  }
+  if (player() === filePlayer) {
+    playFileAt(sharedSeconds()).catch((err) => setStatus("Wiedergabe nicht möglich: " + errText(err)));
     return;
   }
   const music = state.music;
@@ -2363,8 +2421,8 @@ function listen() {
 // Ton läuft (onPlaybackTime), damit die anderen nicht vor ihm loslegen (das iPhone braucht nach dem Tipp 2–3 s).
 function toggleGamePlay() {
   const game = online.room && online.room.game;
-  const music = state.music;
-  if (!music || !state.appleId || !game || !game.playback) return;
+  const music = player();
+  if (!music || !state.source || !game || !game.playback) return;
   if (music.isPlaying) {
     online.pendingPlay = false;
     const at = Math.round(music.currentPlaybackTime * 1000);
@@ -2372,10 +2430,15 @@ function toggleGamePlay() {
     gameCommand("PauseSong", null, at);
     return;
   }
-  // Nach dem Ende von vorn, sonst an der Stelle, an der der Song für alle steht bzw. läuft.
-  const from = online.songEnded ? 0 : sharedSeconds();
+  // Nach dem Ende von vorn (beim Zufallsstück: von dessen Anfang), sonst an der Stelle, an der der Song für alle
+  // steht bzw. läuft.
+  const from = online.songEnded ? Rooms.clipStartMs(game.draw) / 1000 : sharedSeconds();
   online.songEnded = false;
   online.pendingPlay = true;
+  if (music === filePlayer) {
+    playFileAt(from).catch((err) => { online.pendingPlay = false; setStatus("Wiedergabe nicht möglich: " + errText(err)); });
+    return;
+  }
   requestPlay(from > 1 ? from : 0);
   music.play().then(() => (from > 1 ? music.seekToTime(from) : null))
     .catch((err) => { online.pendingPlay = false; setStatus("Wiedergabe nicht möglich: " + errText(err)); });
@@ -2471,7 +2534,8 @@ function renderCreateEditions() {
     name.className = "edition-name";
     name.textContent = edition.name;
     const meta = document.createElement("small");
-    meta.textContent = Rooms.playableLine(edition) + (empty ? " · erst „Karten vorbereiten“" : "");
+    meta.textContent = Rooms.playableLine(edition, !!(state.files && state.files.unlocked)) +
+      (empty ? " · erst „Karten vorbereiten“" : "");
     name.appendChild(meta);
     label.append(box, swatch, name);
     li.appendChild(label);

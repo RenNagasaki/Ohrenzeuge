@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Ohrenzeuge.Web.Audio;
 using Ohrenzeuge.Web.Configuration;
 using Ohrenzeuge.Web.Hosting;
 using Ohrenzeuge.Web.Print;
@@ -37,6 +38,25 @@ public static class RoomEndpoints
                 ? Results.Text(QrSvg.Render(LinkFor(PublicUrl.Base(options.Value, http.Request), normalized)), "image/svg+xml")
                 : Results.BadRequest(new { error = "Das ist kein gültiger Raumcode." }));
 
+        // Musikdatei der aktuellen Ziehung (SPEC 18.6): Das Token (128 Bit, je Ziehung neu) ist die Berechtigung, ohne
+        // Cookie und ohne Platz-Schlüssel in der Adresse. Ausgeliefert wie im Einzelspiel: ohne Tags, mit Range.
+        app.MapGet("/api/rooms/audio/{token}", (string token, IRoomManager rooms, IAudioLibrary library) =>
+        {
+            if (rooms.FindAudio(token) is not { } found || library.Find(found.Edition, found.Card) is not { } track)
+                return GoneAudio();
+            var stream = new SubStream(File.OpenRead(track.FullPath), track.Start, track.Length);
+            return Results.File(stream, "audio/mpeg", enableRangeProcessing: true);
+        });
+
+        // Cover erst nach dem Auflösen, vorher 404 wie ein unbekanntes Token (SPEC 18.5).
+        app.MapGet("/api/rooms/audio/{token}/cover", (string token, IRoomManager rooms, ICoverStore covers) =>
+            rooms.FindAudio(token) is { Revealed: true } found && covers.Find(found.Edition, found.Card) is { } cover
+                ? Results.File(cover.Path, cover.ContentType)
+                : GoneAudio());
+
         return app;
     }
+
+    private static IResult GoneAudio() =>
+        Results.NotFound(new { error = "Diesen Song gibt es hier nicht (mehr)." });
 }

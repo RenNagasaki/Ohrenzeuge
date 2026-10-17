@@ -1,3 +1,4 @@
+using Ohrenzeuge.Web.Audio;
 using Ohrenzeuge.Web.Editions;
 using Ohrenzeuge.Web.Overrides;
 
@@ -5,17 +6,23 @@ namespace Ohrenzeuge.Web.Rooms;
 
 /// <summary>
 /// Eine Karte im Stapel eines Raums. Titel, Interpret und Jahr bleiben auf dem Server, bis aufgelöst wird.
-/// <c>Year</c> ist das Spieljahr (<see cref="Card.PlayYear"/>).
+/// <c>Year</c> ist das Spieljahr (<see cref="Card.PlayYear"/>). <c>File</c>: Die Karte läuft über die eigene Datei
+/// (SPEC 18.2), <c>AppleId</c> ist dann nur noch der Rückfall für fehlende Songdetails beim Auflösen.
 /// </summary>
-public sealed record DeckCard(string Edition, int Number, string AppleId, int Year, string Title, string Artist);
+public sealed record DeckCard(string Edition, int Number, string? AppleId, int Year, string Title, string Artist, DeckFile? File = null);
+
+/// <summary>Eigene Musikdatei einer Karte im Stapel: Dauer (fürs Zufallsstück), Album und Jahr aus den Tags, Cover vorhanden.</summary>
+public sealed record DeckFile(int DurationMs, string? Album, int? ReleaseYear, bool HasCover);
 
 public static class GameDeck
 {
     /// <summary>
-    /// Alle Karten der Editionen mit gültiger Apple-ID (SPEC 17.6), Stand beim Spielstart. Kommt derselbe Song in zwei
-    /// Editionen vor, zählt er nur einmal, damit er im Raum nicht doppelt läuft.
+    /// Alle spielbaren Karten der Editionen, Stand beim Spielstart: mit <paramref name="library"/> (Raum mit eigenen
+    /// Musikdateien, SPEC 18.1) zuerst über die Datei, sonst mit gültiger Apple-ID (SPEC 17.6). Kommt derselbe Song in
+    /// zwei Editionen vor (gleiche Apple-ID oder gleiche Datei), zählt er nur einmal, damit er im Raum nicht doppelt läuft.
     /// </summary>
-    public static IReadOnlyList<DeckCard> Build(IEnumerable<Edition> editions, IOverrideStore overrides)
+    public static IReadOnlyList<DeckCard> Build(IEnumerable<Edition> editions, IOverrideStore overrides,
+        IAudioLibrary? library = null, ICoverStore? covers = null)
     {
         var deck = new List<DeckCard>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -24,12 +31,30 @@ public static class GameDeck
             var stored = overrides.GetForEdition(edition.Slug);
             foreach (var card in edition.Cards)
             {
-                if (EffectiveAppleId.For(card, stored.GetValueOrDefault(card.Number)).AppleId is { } id && seen.Add(id))
-                    deck.Add(new DeckCard(edition.Slug, card.Number, id, card.PlayYear, card.Title, card.Artist));
+                var appleId = EffectiveAppleId.For(card, stored.GetValueOrDefault(card.Number)).AppleId;
+                var track = library?.Find(edition.Slug, card.Number);
+                if (track is not null)
+                {
+                    var fileSeen = !seen.Add("file:" + track.FullPath);
+                    var appleSeen = appleId is not null && !seen.Add("apple:" + appleId);
+                    if (fileSeen || appleSeen)
+                        continue;
+                    var file = new DeckFile(track.DurationMs, track.Album, track.ReleaseYear,
+                        covers?.Find(edition.Slug, card.Number) is not null);
+                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, file));
+                }
+                else if (appleId is not null && seen.Add("apple:" + appleId))
+                {
+                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist));
+                }
             }
         }
         return deck;
     }
+
+    /// <summary>Spielbare Karten einer Edition im Raum, wie <see cref="Build"/> sie zählt (ohne Doppelte über Editionen).</summary>
+    public static int CountPlayable(Edition edition, IOverrideStore overrides, IAudioLibrary? library) =>
+        Build([edition], overrides, library).Count;
 }
 
 /// <summary>Zufall für Reihenfolge und Ziehen; in den Tests durch eine feste Folge ersetzbar.</summary>

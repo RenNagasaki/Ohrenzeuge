@@ -188,3 +188,16 @@ Vorbereitung: Musik-Code gesetzt (`App:MusicCode`, BETRIEB.md §11), eine Editio
 - [ ] Karte, deren Datei fehlt: läuft über Apple wie bisher, „Falscher Song?“ ist da.
 - [ ] Neuen `App:MusicCode` auf dem Server setzen und neu starten, dann eine Datei-Karte öffnen → Hinweis „Der Musik-Code gilt auf diesem Gerät nicht mehr …“, Knopf „Musik-Code“ ist wieder da, die Karte fällt auf Apple zurück.
 - [ ] PC: Der Lautstärkeregler wirkt auch auf Datei-Karten.
+
+## 19. Eigene Musikdateien im Online-Spiel
+
+Vorbereitung wie Abschnitt 18. Spieler A hat den Musik-Code, B und C nicht; wenn möglich ist ein Gerät ein iPhone **ohne** Apple-Music-Anmeldung.
+
+- [ ] A eröffnet einen Raum mit der Edition mit Dateien → in der Lobby steht „Mit eigenen Musikdateien“. Eröffnet B (ohne Code) einen Raum mit derselben Edition, steht dort „Nur Apple Music – Musik-Code fehlt“.
+- [ ] Im Raum von A: Spiel starten. Eine Datei-Karte startet auf allen Geräten von selbst und ganz, auch auf dem iPhone ohne Apple-Konto (dort nach dem ersten Tipp seit dem Laden; sonst „Mithören“).
+- [ ] Alle hören etwa dieselbe Stelle; Pause und Play des Spielers am Zug wirken für alle.
+- [ ] Sperrbildschirm des iPhones: nur „Edition · 0042“.
+- [ ] Vor dem Auflösen kein Titel und kein Cover; nach dem Auflösen Titel und Interpret aus der Edition, Cover und Album aus der Datei.
+- [ ] Eine Karte ohne Datei (nur Apple-ID) läuft in derselben Runde über Apple wie bisher.
+- [ ] iPhone mitten im Song neu laden → steigt an der gemeinsamen Stelle wieder ein (nach einem Tipp bzw. „Mithören“).
+- [ ] Neuer Raum mit „Nur 30-Sekunden-Vorschau“: Bei Datei-Karten hören alle dasselbe Stück, nie den Song-Anfang; der Status zeigt „(30-Sekunden-Stück)“. Nach dem Stück „Stück zu Ende“; Play des Spielers am Zug spielt es noch einmal von vorn.

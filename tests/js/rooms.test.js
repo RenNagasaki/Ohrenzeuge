@@ -84,6 +84,10 @@ test("lobbyStatus: fehlende Spieler und Getrennte", () => {
 test("playableLine", () => {
   assert.equal(Rooms.playableLine({ playableCount: 812, cardCount: 1028 }), "812 von 1.028 Karten spielbar");
   assert.equal(Rooms.playableLine({ cardCount: 3 }), "0 von 3 Karten spielbar");
+  // Mit Musik-Code zählt playableCount die Dateien mit; ohne bleibt die Zahl der Dateien weg (SPEC 18.2).
+  assert.equal(Rooms.playableLine({ playableCount: 900, cardCount: 1028, fileCount: 300 }, true), "900 von 1.028 Karten spielbar (300 als Datei)");
+  assert.equal(Rooms.playableLine({ playableCount: 600, cardCount: 1028, fileCount: 300 }, false), "600 von 1.028 Karten spielbar");
+  assert.equal(Rooms.playableLine({ playableCount: 6, cardCount: 6, fileCount: 0 }, true), "6 von 6 Karten spielbar");
 });
 
 test("validSeat: nur mit gültigem Code und Schlüssel", () => {
@@ -513,4 +517,29 @@ test("announceState: Schritt vor dem Auflösen, beenden dürfen Spieler am Zug u
   assert.equal(Rooms.challengeState(room({}), "a").show, false);
   assert.equal(Rooms.bonusState(room({}), "a").text, "");
   assert.equal(Rooms.deadlineState({ ...room({}), settings: { turnSeconds: 60, challengeSeconds: 15 } }, "a", 0, 0), null);
+});
+
+test("filesLine: eigene Musikdateien im Raum nur erwähnt, wo es welche gibt (SPEC 18.1)", () => {
+  assert.equal(Rooms.filesLine({ files: true }, [{ fileCount: 3 }]), "Mit eigenen Musikdateien");
+  assert.equal(Rooms.filesLine({ files: false }, [{ fileCount: 0 }, { fileCount: 3 }]), "Nur Apple Music – Musik-Code fehlt");
+  assert.equal(Rooms.filesLine({ files: false }, [{ fileCount: 0 }, undefined]), null);
+});
+
+test("clipStartMs und clipEnded: Zufallsstück einer Datei-Karte (SPEC 18.6)", () => {
+  const draw = { clip: { startMs: 75000, endMs: 105000 } };
+  assert.equal(Rooms.clipStartMs(draw), 75000);
+  assert.equal(Rooms.clipStartMs({ clip: null }), 0);
+  assert.equal(Rooms.clipStartMs(null), 0);
+  assert.equal(Rooms.clipEnded(draw, 104999), false);
+  assert.equal(Rooms.clipEnded(draw, 105000), true);
+  assert.equal(Rooms.clipEnded({ clip: null }, 9e9), false);
+});
+
+test("playbackNote: mit eigenen Musikdateien gilt die Vorschau nur für Apple-Karten (SPEC 18.6)", () => {
+  const players = [{ id: "a", name: "Anna", fullSongs: true }, { id: "b", name: "Ben", fullSongs: false }];
+  const room = { previewOnly: true, files: true, settings: { ...Rooms.DEFAULT_SETTINGS }, players };
+  assert.equal(Rooms.playbackNote(room, "a"), "Alle hören die 30-Sekunden-Vorschau, weil Ben nicht mit Apple Music verbunden ist. Eigene Musikdateien laufen trotzdem ganz.");
+  const rule = { ...room, settings: { ...Rooms.DEFAULT_SETTINGS, alwaysPreview: true } };
+  assert.match(Rooms.playbackNote(rule, "a"), /zufälliges 30-Sekunden-Stück/);
+  assert.equal(Rooms.playbackNote({ ...room, files: false }, "a"), "Alle hören die 30-Sekunden-Vorschau, weil Ben nicht mit Apple Music verbunden ist.");
 });

@@ -51,7 +51,8 @@ internal sealed class Device : IAsyncDisposable
         connection.On<string>(RoomHub.Removed, reason => Removed.Writer.TryWrite(reason));
     }
 
-    public static async Task<Device> ConnectAsync(OhrenzeugeFactory factory)
+    /// <param name="cookie">Optional ein Cookie für den WebSocket-Aufbau (Musik-Code, SPEC 18.1).</param>
+    public static async Task<Device> ConnectAsync(OhrenzeugeFactory factory, string? cookie = null)
     {
         var server = factory.Server;
         var connection = new HubConnectionBuilder()
@@ -60,7 +61,13 @@ internal sealed class Device : IAsyncDisposable
                 options.Transports = HttpTransportType.WebSockets;
                 options.SkipNegotiation = true;
                 options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                options.WebSocketFactory = async (context, ct) => await server.CreateWebSocketClient().ConnectAsync(context.Uri, ct);
+                options.WebSocketFactory = async (context, ct) =>
+                {
+                    var client = server.CreateWebSocketClient();
+                    if (cookie is not null)
+                        client.ConfigureRequest = request => request.Headers.Cookie = cookie;
+                    return await client.ConnectAsync(context.Uri, ct);
+                };
             })
             .Build();
         var device = new Device(connection);
@@ -262,7 +269,12 @@ internal static class Spoilers
             return;
         if (game.GetProperty("draw") is not { ValueKind: JsonValueKind.Object } draw)
             return;
-        Assert.Equal(["seq", "playerId", "edition", "card", "appleId", "startsAt"], draw.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["seq", "playerId", "edition", "card", "appleId", "startsAt", "audio", "clip"], draw.EnumerateObject().Select(p => p.Name));
+        // Datei-Adresse nur mit Zufallstoken (kein Dateiname), Stück nur als Zahlen (SPEC 18.6).
+        if (draw.GetProperty("audio") is { ValueKind: JsonValueKind.String } audio)
+            Assert.Matches("^api/rooms/audio/[A-Za-z0-9_-]{22}$", audio.GetString());
+        if (draw.GetProperty("clip") is { ValueKind: JsonValueKind.Object } clip)
+            Assert.Equal(["startMs", "endMs"], clip.EnumerateObject().Select(p => p.Name));
         var revealed = game.GetProperty("reveal") is { ValueKind: JsonValueKind.Object } reveal
             && reveal.GetProperty("seq").GetInt32() == draw.GetProperty("seq").GetInt32();
         if (revealed)

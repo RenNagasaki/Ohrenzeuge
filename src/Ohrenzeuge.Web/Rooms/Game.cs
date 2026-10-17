@@ -12,16 +12,37 @@ public sealed record GameRules(
     int StartChips = 2,
     int MaxChips = 5,
     bool BuyCard = true,
-    bool Bonus = true)
+    bool Bonus = true,
+    bool FileClips = false)
 {
     public const int ChallengeCost = 1;
     public const int SkipSongCost = 1;
     public const int BuyCardCost = 3;
     public const int BonusChips = 1;
 
+    /// <summary>Länge des Zufallsstücks bei Dateien und der Rand am Anfang und Ende, der nie läuft (SPEC 18.6).</summary>
+    public const int ClipMs = 30_000;
+    public const int ClipMarginMs = 5_000;
+
+    /// <summary><c>FileClips</c>: Regel „Nur 30-Sekunden-Vorschau“ – Datei-Karten spielen ein Zufallsstück (SPEC 18.6).</summary>
     public static GameRules From(RoomSettings settings, RoomOptions options) =>
         new(settings.Target, TimeSpan.FromSeconds(settings.TurnSeconds), options.PlayLead,
-            TimeSpan.FromSeconds(settings.ChallengeSeconds), settings.StartChips, settings.MaxChips, settings.BuyCard, settings.Bonus);
+            TimeSpan.FromSeconds(settings.ChallengeSeconds), settings.StartChips, settings.MaxChips, settings.BuyCard, settings.Bonus,
+            settings.AlwaysPreview);
+
+    /// <summary>
+    /// Zufälliges 30-Sekunden-Stück, nie in den ersten und letzten 5 s: Start gleichverteilt in [5 s, Dauer − 35 s].
+    /// Unter 40 s von 5 s bis Dauer − 5 s, unter 15 s <c>null</c> (ganzer Song).
+    /// </summary>
+    public static ClipView? Clip(int durationMs, IGameRandom random)
+    {
+        if (durationMs < 3 * ClipMarginMs)
+            return null;
+        if (durationMs < ClipMs + 2 * ClipMarginMs)
+            return new ClipView(ClipMarginMs, durationMs - ClipMarginMs);
+        var start = ClipMarginMs + random.Next(durationMs - ClipMs - 2 * ClipMarginMs + 1);
+        return new ClipView(start, start + ClipMs);
+    }
 }
 
 /// <summary>
@@ -67,7 +88,8 @@ public sealed class Game
     private DateTimeOffset _playStart;         // wenn _playing: Zeitpunkt der Position 0
     private TimeSpan _playPosition;            // wenn angehalten: Position
 
-    private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt);
+    // Token: Zufallswert der Datei-Adresse dieser Ziehung (SPEC 18.6), Clip: das Zufallsstück; beide null bei Apple-Karten.
+    private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt, string? Token, ClipView? Clip);
 
     private Game(TimeProvider time, IGameRandom random, GameRules rules, IEnumerable<DeckCard> deck, IEnumerable<string> players,
         Func<string, bool>? autoStart)
@@ -121,6 +143,15 @@ public sealed class Game
 
     /// <summary>Die aktuelle Karte, <c>null</c> = Stapel leer. Nur für den Server, nie an die Geräte.</summary>
     public DeckCard? Current => _current?.Card;
+
+    /// <summary>Token der Datei-Adresse der aktuellen Ziehung, <c>null</c> bei Apple-Karten oder leerem Stapel.</summary>
+    public string? AudioToken => _current?.Token;
+
+    /// <summary>Ist die aktuelle Karte aufgelöst? Erst dann ist ihr Cover abrufbar (SPEC 18.5).</summary>
+    public bool CurrentRevealed => _current is not null && _reveal?.Seq == _current.Seq;
+
+    /// <summary>Adresse der Datei bzw. des Covers einer Ziehung; relativ wie alle Adressen der App.</summary>
+    public static string AudioUrl(string token) => $"api/rooms/audio/{token}";
 
     public int CardsLeft => _stack.Count;
 
@@ -486,7 +517,8 @@ public sealed class Game
         _phase,
         _order.Select(Timeline).ToArray(),
         _current is { } c
-            ? new DrawView(c.Seq, c.PlayerId, c.Card.Edition, c.Card.Number, c.Card.AppleId, c.StartsAt.ToUnixTimeMilliseconds())
+            ? new DrawView(c.Seq, c.PlayerId, c.Card.Edition, c.Card.Number, c.Token is null ? c.Card.AppleId : null,
+                c.StartsAt.ToUnixTimeMilliseconds(), c.Token is null ? null : AudioUrl(c.Token), c.Clip)
             : null,
         _stack.Count,
         Deadline?.ToUnixTimeMilliseconds(),
@@ -555,8 +587,10 @@ public sealed class Game
     private void Resolve(string outcome, int? gap, string? takenBy, IReadOnlyList<ChallengeResultView> challenges)
     {
         var c = _current!;
+        var file = c.Token is null ? null : c.Card.File;
         _reveal = new RevealView(c.Seq, c.PlayerId, c.Card.Edition, c.Card.Number, c.Card.AppleId,
-            c.Card.Year, c.Card.Title, c.Card.Artist, gap, outcome, takenBy, challenges);
+            c.Card.Year, c.Card.Title, c.Card.Artist, gap, outcome, takenBy, challenges,
+            file is not null, file?.Album, file?.ReleaseYear, file is { HasCover: true } ? AudioUrl(c.Token!) + "/cover" : null);
         _phase = GamePhases.Reveal;
         ClearChallenge();
     }
@@ -590,14 +624,18 @@ public sealed class Game
     {
         var card = Take();
         _seq++;
-        _current = card is null ? null : new Drawn(card, player, _seq, _time.GetUtcNow() + _rules.PlayLead);
+        var clip = card?.File is { } file && _rules.FileClips ? GameRules.Clip(file.DurationMs, _random) : null;
+        _current = card is null ? null : new Drawn(card, player, _seq, _time.GetUtcNow() + _rules.PlayLead,
+            card.File is null ? null : NewToken(), clip);
         _heardAt = null;
         _reveal = null;
         _bonus = null;
         _afterAnnouncement = null;
+        // Die Position zählt ab Song-Anfang; mit Zufallsstück steht sie zum Startsignal an dessen Anfang.
+        var clipStart = TimeSpan.FromMilliseconds(clip?.StartMs ?? 0);
         _playing = card is not null && _autoStart(player);
-        _playStart = _current?.StartsAt ?? default;
-        _playPosition = TimeSpan.Zero;
+        _playStart = (_current?.StartsAt ?? default) - clipStart;
+        _playPosition = clipStart;
         ClearChallenge();
         if (card is null)
         {
@@ -608,6 +646,11 @@ public sealed class Game
         _phase = GamePhases.Guess;
         return true;
     }
+
+    // 128 Bit Zufall, Base64url: nicht erratbar, nur bis zur nächsten Ziehung gültig (SPEC 18.6).
+    private static string NewToken() =>
+        Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     // Gezogene Karten verlassen den Stapel: Im Raum kommt keine Karte zweimal.
     private DeckCard? Take()

@@ -14,10 +14,12 @@
 
   // Ein Element für alle Songs (SPEC 18.6): neue Quelle, play(). onChange bei play/pause/ended (wie MusicKits
   // playbackStateDidChange), onTime bei timeupdate, onError, wenn die Quelle nicht lädt (Datei weg, Cookie abgelaufen).
-  // Während des stummen Freischalt-Tons meldet er nichts.
+  // Während des Freischaltens (silent: "unlock" = stiller Ton, "hold" = geladener Song kurz stumm angespielt) und
+  // beim Stopp ("stop") meldet er nichts.
   class FilePlayer {
     constructor(audio, { onChange = () => {}, onTime = () => {}, onError = () => {} } = {}) {
       this.audio = audio;
+      this.onChange = onChange;
       this.previewOnly = false;   // Dateien laufen im Einzelspiel immer ganz (SPEC 18.6)
       this.hasEnded = false;
       this.unlocked = false;
@@ -25,7 +27,8 @@
       audio.preload = "auto";
       for (const type of ["play", "pause", "ended"]) {
         audio.addEventListener(type, () => {
-          // Freischalt-Ton: meldet sich mit play, pause und ended ab (erst ended beendet ihn); Stopp: mit pause.
+          // Stiller Ton: meldet sich mit play, pause und ended ab (erst ended beendet ihn); Stopp und stumm
+          // Anspielen enden mit pause.
           if (this.silent) {
             if (type === (this.silent === "unlock" ? "ended" : "pause")) this.silent = false;
             return;
@@ -43,7 +46,7 @@
       return !!src && src !== SILENCE;
     }
 
-    get isPlaying() { return this.hasSource && !this.audio.paused && !this.audio.ended; }
+    get isPlaying() { return this.hasSource && this.silent !== "hold" && !this.audio.paused && !this.audio.ended; }
 
     get currentPlaybackTime() { return this.audio.currentTime || 0; }
 
@@ -53,6 +56,7 @@
     // Quelle setzen und vorladen; gespielt wird erst mit play().
     load(url) {
       this.silent = false;
+      this.audio.muted = false;
       this.hasEnded = false;
       this.audio.src = url;
       this.audio.load();
@@ -61,6 +65,15 @@
     // Wie MusicKit: Promise. Nach dem Ende beginnt play() laut HTML-Standard von vorn.
     play() {
       this.hasEnded = false;
+      // Tipp auf Play, während unlock den Song stumm anspielt: Er läuft schon, also nur laut machen und melden.
+      if (this.silent === "hold") {
+        this.silent = false;
+        this.audio.muted = false;
+        if (!this.audio.paused) {
+          Promise.resolve().then(() => this.onChange("play"));
+          return Promise.resolve();
+        }
+      }
       try {
         return Promise.resolve(this.audio.play());
       } catch (err) {
@@ -81,6 +94,7 @@
     stop() {
       if (!this.audio.getAttribute("src")) return Promise.resolve();
       this.hasEnded = false;
+      this.audio.muted = false;
       if (!this.audio.paused) this.silent = "stop";   // das pause dieses Stopps gehört zu keinem Song mehr
       this.audio.pause();
       this.audio.removeAttribute("src");
@@ -88,14 +102,35 @@
       return Promise.resolve();
     }
 
-    // Im ersten Tipp seit dem Laden aufrufen. Nur ohne geladenen Song: Ein Song liefe sonst kurz hörbar los, und der
-    // Tipp auf Abspielen fände ihn schon laufend vor. Liefert true, wenn freigeschaltet wurde.
+    // Im ersten Tipp seit dem Laden aufrufen; danach darf das Element auch ohne Tipp spielen (iOS). Ohne Song spielt
+    // es einen stillen Ton. Mit geladenem Song (Neuladen mitten im Spiel) spielt es ihn stumm an und hält an derselben
+    // Stelle wieder an; bis dahin gilt er nicht als laufend, ein Play im selben Tipp übernimmt ihn. Liefert true beim
+    // ersten Mal.
     unlock() {
-      if (this.unlocked || this.hasSource) return false;
+      if (this.unlocked) return false;
       this.unlocked = true;
-      this.silent = "unlock";
-      this.audio.src = SILENCE;
-      this.play().catch(() => { this.silent = false; });
+      if (!this.hasSource) {
+        this.silent = "unlock";
+        this.audio.src = SILENCE;
+        this.play().catch(() => { this.silent = false; });
+        return true;
+      }
+      if (!this.audio.paused) return true;   // läuft schon (im Tipp gestartet), ist also freigeschaltet
+      const at = this.audio.currentTime;
+      this.silent = "hold";
+      this.audio.muted = true;
+      let started;
+      try { started = Promise.resolve(this.audio.play()); } catch (err) { started = Promise.reject(err); }
+      started.then(() => {
+        if (this.silent !== "hold") return;   // Play hat übernommen
+        this.audio.pause();
+        this.audio.currentTime = at;
+        this.audio.muted = false;
+      }).catch(() => {
+        if (this.silent !== "hold") return;
+        this.silent = false;
+        this.audio.muted = false;
+      });
       return true;
     }
   }

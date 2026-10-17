@@ -126,9 +126,27 @@
   }
 
   // „812 von 1.028 Karten spielbar“ beim Eröffnen (SPEC 17.6).
-  function playableLine(edition) {
+  // files: Dieses Gerät hat den Musik-Code; dann zählt playableCount die Dateien mit, und ihre Zahl steht dabei.
+  function playableLine(edition, files = false) {
     const fmt = (n) => n.toLocaleString("de-DE");
-    return `${fmt(edition.playableCount || 0)} von ${fmt(edition.cardCount)} Karten spielbar`;
+    const line = `${fmt(edition.playableCount || 0)} von ${fmt(edition.cardCount)} Karten spielbar`;
+    return files && edition.fileCount ? `${line} (${fmt(edition.fileCount)} als Datei)` : line;
+  }
+
+  // Lobby: Spielt der Raum eigene Musikdateien (SPEC 18.1)? Nur erwähnt, wenn eine seiner Editionen Dateien hat.
+  // editions: die Editionen des Raums (mit fileCount aus /api/editions).
+  function filesLine(room, editions) {
+    if (room.files) return "Mit eigenen Musikdateien";
+    return editions.some((e) => e && e.fileCount > 0) ? "Nur Apple Music – Musik-Code fehlt" : null;
+  }
+
+  // Zufallsstück einer Datei-Karte (draw.clip, SPEC 18.6): Anfang in ms (0 = ganzer Song) und ob es vorbei ist.
+  function clipStartMs(draw) {
+    return draw && draw.clip ? draw.clip.startMs : 0;
+  }
+
+  function clipEnded(draw, positionMs) {
+    return !!(draw && draw.clip) && positionMs >= draw.clip.endMs;
   }
 
   // Warum das Gerät nicht (mehr) im Raum ist.
@@ -557,15 +575,22 @@
   const usePreview = (room, authorized) => !authorized || !!(room && room.previewOnly);
 
   // Hinweis unter der Spielerliste, warum der Raum ganze Songs oder nur die Vorschau spielt.
+  // Mit eigenen Musikdateien (room.files, SPEC 18.6) gilt die Vorschau nur für Apple-Karten; die Regel des Raums
+  // macht aus jeder Datei ein zufälliges 30-Sekunden-Stück.
   function playbackNote(room, me) {
     if (!room.previewOnly) return "Alle hören ganze Songs.";
-    if (room.settings && room.settings.alwaysPreview) return "Alle hören die 30-Sekunden-Vorschau (Regel des Raums).";
+    if (room.settings && room.settings.alwaysPreview) {
+      return room.files
+        ? "Alle hören die 30-Sekunden-Vorschau, bei eigenen Musikdateien ein zufälliges 30-Sekunden-Stück (Regel des Raums)."
+        : "Alle hören die 30-Sekunden-Vorschau (Regel des Raums).";
+    }
     const without = room.players.filter((p) => !p.fullSongs);
     const reason = without.length > 1 ? `${without.length} Spieler nicht mit Apple Music verbunden sind`
       : without.length === 1 && without[0].id === me ? "du nicht mit Apple Music verbunden bist"
       : without.length === 1 ? `${without[0].name} nicht mit Apple Music verbunden ist`
       : "noch nicht alle Geräte gemeldet haben";
-    return `Alle hören die 30-Sekunden-Vorschau, weil ${reason}.`;
+    const files = room.files ? " Eigene Musikdateien laufen trotzdem ganz." : "";
+    return `Alle hören die 30-Sekunden-Vorschau, weil ${reason}.${files}`;
   }
 
   // Karte der Zeitleiste neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4).
@@ -582,7 +607,7 @@
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
     challengeSlots, challengeState, chipActions, announceState, playbackKey, playbackPosition, canAutoplay, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
-    playableLine, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
+    playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,
     usePreview, playbackNote, nextPlayer, gapLabel, timelineSlots, canPlace, remainingSeconds, remainingText, deadlineState, shouldReportHeard, revealText,
     nextState, resultText,

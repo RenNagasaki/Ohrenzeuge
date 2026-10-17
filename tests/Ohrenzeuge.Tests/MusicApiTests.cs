@@ -10,7 +10,7 @@ namespace Ohrenzeuge.Tests;
 /// Eigene Edition „musik“ mit MP3-Dateien (SPEC 18): 1 mit Tags und Bild, 2 im Unterordner mit Cover-Datei daneben,
 /// 3 Datei fehlt (Apple-ID als Rückfall), 4 nur Apple-ID, 5 keine MP3, 6 mit Bild (nur für das Übernehmen).
 /// </summary>
-public sealed class MusicFactory : OhrenzeugeFactory
+public class MusicFactory : OhrenzeugeFactory
 {
     public const string Code = "geheim-123";
     public const string SecretTitle = "Geheimer Titel";
@@ -70,11 +70,11 @@ public class MusicApiTests(MusicFactory factory) : IClassFixture<MusicFactory>
 
         var right = await client.PostAsJsonAsync("/api/music/unlock", new { code = MusicFactory.Code });
         Assert.Equal(HttpStatusCode.OK, right.StatusCode);
-        var cookie = Assert.Single(right.Headers.GetValues("Set-Cookie"));
-        Assert.StartsWith("oz-music=", cookie);
+        var cookie = Assert.Single(right.Headers.GetValues("Set-Cookie"), c => c.StartsWith("oz-music-access="));
         Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("path=/api", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("path=/;", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(right.Headers.GetValues("Set-Cookie"), c => c.StartsWith("oz-music=;") && c.Contains("path=/api"));
 
         var after = await client.GetFromJsonAsync<JsonElement>("/api/music");
         Assert.True(after.GetProperty("unlocked").GetBoolean());
@@ -84,7 +84,7 @@ public class MusicApiTests(MusicFactory factory) : IClassFixture<MusicFactory>
     public async Task ForgedCookie_IsRejected()
     {
         var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("Cookie", "oz-music=gefaelscht");
+        client.DefaultRequestHeaders.Add("Cookie", "oz-music-access=gefaelscht");
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/editions/musik/cards/1/audio")).StatusCode);
     }

@@ -272,6 +272,6 @@ Neben Apple Music kann der Server eigene MP3-Dateien abspielen (SPEC 18). **Hat 
 
 **Format:** nur MP3; 128 kbit/s reichen fürs Raten. Andere Formate vorher selbst umwandeln (z. B. `ffmpeg -i song.flac -b:a 128k song.mp3`). Titel, Interpret und Cover in den Tags stören nicht: Der Server liefert die Datei ohne Tags aus. Album und Jahr aus den Tags zeigt die App beim Auflösen; fehlen sie, kommen sie über die Apple-ID der Karte von Apple.
 
-**Musik-Code auf den Geräten:** Wer eine Karte mit Datei öffnet, gibt den Code einmal ein und bekommt ein Cookie für 180 Tage. Ein neuer `OZ_MUSIC_CODE` macht alle alten Cookies ungültig. Nach 5 falschen Codes in 15 Minuten antwortet der Server dieser Besucher-IP mit `429` (wie bei der Admin-PIN, Abschnitt 8).
+**Musik-Code auf den Geräten:** Wer eine Karte mit Datei öffnet, gibt den Code oben über „Musik-Code“ einmal ein und bekommt ein Cookie für 180 Tage. Im Online-Spiel braucht ihn nur, wer den Raum eröffnet: Dann spielt der Raum Dateien, Mitspieler laden sie über eine Adresse mit Zufallswert, die nur für den aktuellen Song gilt. Ein neuer `OZ_MUSIC_CODE` macht alle alten Cookies ungültig. Nach 5 falschen Codes in 15 Minuten antwortet der Server dieser Besucher-IP mit `429` (wie bei der Admin-PIN, Abschnitt 8).
 
 **Speicher und Bandbreite** bei 128 kbit/s: etwa 1 MB je Minute, ein Song rund 3,5 MB, 1.000 Songs rund 3,5 GB. Im Online-Spiel lädt jedes Gerät den Song selbst: 8 Spieler rund 28 MB je Zug, ein Spiel mit 40 Zügen bis rund 1,1 GB Upload vom Server; Mitspieler über Mobilfunk laden rund 140 MB je Spiel.

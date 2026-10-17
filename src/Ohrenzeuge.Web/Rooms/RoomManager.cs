@@ -8,8 +8,12 @@ namespace Ohrenzeuge.Web.Rooms;
 
 public interface IRoomManager
 {
-    /// <summary>Raum eröffnen; der Aufrufer wird Spielleiter. <paramref name="editions"/> prüft der Aufrufer gegen den Katalog.</summary>
-    RoomResult Create(string connectionId, string? clientIp, string? name, IReadOnlyList<string> editions, RoomSettings settings);
+    /// <summary>
+    /// Raum eröffnen; der Aufrufer wird Spielleiter. <paramref name="editions"/> prüft der Aufrufer gegen den Katalog.
+    /// <paramref name="files"/>: Der Eröffnende hat den Musik-Code, der Raum spielt eigene Musikdateien (SPEC 18.1).
+    /// </summary>
+    RoomResult Create(string connectionId, string? clientIp, string? name, IReadOnlyList<string> editions, RoomSettings settings,
+        bool files = false);
 
     RoomResult Join(string connectionId, string? code, string? name);
 
@@ -27,6 +31,15 @@ public interface IRoomManager
     /// <paramref name="deckFor"/> baut aus den Editionen des Raums den Stapel (nur Karten mit Apple-ID).
     /// </summary>
     RoomResult Start(string connectionId, Func<IReadOnlyList<string>, IReadOnlyList<DeckCard>> deckFor);
+
+    /// <summary>Wie <see cref="Start(string, Func{IReadOnlyList{string}, IReadOnlyList{DeckCard}})"/>; <paramref name="deckFor"/> bekommt dazu <c>room.files</c>.</summary>
+    RoomResult Start(string connectionId, Func<IReadOnlyList<string>, bool, IReadOnlyList<DeckCard>> deckFor);
+
+    /// <summary>
+    /// Musikdatei zum Token einer Ziehung (SPEC 18.6): Edition, Karte und ob schon aufgelöst ist. <c>null</c>, wenn das
+    /// Token zu keiner aktuellen Ziehung gehört (nächste Ziehung, Spiel oder Raum vorbei).
+    /// </summary>
+    (string Edition, int Card, bool Revealed)? FindAudio(string token);
 
     /// <summary>Nur der Spielleiter, nur vor dem Legen: Karte verwerfen; neue Karte, derselbe Spieler (SPEC 17.6).</summary>
     RoomResult Discard(string connectionId);
@@ -121,9 +134,11 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
 
     private RoomOptions Limits => options.Value;
 
-    private sealed class Room(string code, string? creatorIp, IReadOnlyList<string> editions, RoomSettings settings, DateTimeOffset now)
+    private sealed class Room(string code, string? creatorIp, IReadOnlyList<string> editions, RoomSettings settings, DateTimeOffset now,
+        bool files)
     {
         public string Code { get; } = code;
+        public bool Files { get; } = files;
         public string? CreatorIp { get; } = creatorIp;
         public IReadOnlyList<string> Editions { get; } = editions;
         public RoomSettings Settings { get; } = settings;
@@ -154,7 +169,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         get { lock (_gate) return _rooms.Count; }
     }
 
-    public RoomResult Create(string connectionId, string? clientIp, string? name, IReadOnlyList<string> editions, RoomSettings settings)
+    public RoomResult Create(string connectionId, string? clientIp, string? name, IReadOnlyList<string> editions, RoomSettings settings,
+        bool files = false)
     {
         lock (_gate)
         {
@@ -172,7 +188,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return RoomResult.Fail(RoomErrors.TooManyRoomsFromIp, $"Von deinem Anschluss sind schon {Limits.MaxRoomsPerIp} Räume offen. Erst einen davon beenden.");
 
             var code = NewCode();
-            var room = new Room(code, clientIp, editions.Distinct().ToArray(), settings, time.GetUtcNow());
+            var room = new Room(code, clientIp, editions.Distinct().ToArray(), settings, time.GetUtcNow(), files);
             _rooms[code] = room;
             var player = Seat(room, connectionId, displayName);
             room.Host = player;
@@ -258,7 +274,24 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         }
     }
 
-    public RoomResult Start(string connectionId, Func<IReadOnlyList<string>, IReadOnlyList<DeckCard>> deckFor)
+    public RoomResult Start(string connectionId, Func<IReadOnlyList<string>, IReadOnlyList<DeckCard>> deckFor) =>
+        Start(connectionId, (editions, _) => deckFor(editions));
+
+    public (string Edition, int Card, bool Revealed)? FindAudio(string token)
+    {
+        lock (_gate)
+        {
+            foreach (var room in _rooms.Values)
+            {
+                if (room.Game is { AudioToken: { } current, Current: { } card } game && CryptographicOperations.FixedTimeEquals(
+                        Encoding.ASCII.GetBytes(current), Encoding.ASCII.GetBytes(token)))
+                    return (card.Edition, card.Number, game.CurrentRevealed);
+            }
+            return null;
+        }
+    }
+
+    public RoomResult Start(string connectionId, Func<IReadOnlyList<string>, bool, IReadOnlyList<DeckCard>> deckFor)
     {
         lock (_gate)
         {
@@ -271,7 +304,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return RoomResult.Fail(RoomErrors.GameRunning, "Das Spiel läuft schon.");
             if (room.Players.Count < MinPlayers)
                 return RoomResult.Fail(RoomErrors.NotEnoughPlayers, $"Zum Starten braucht es mindestens {MinPlayers} Spieler.");
-            var deck = deckFor(room.Editions);
+            var deck = deckFor(room.Editions, room.Files);
             if (deck.Count < Game.CardsNeeded(room.Players.Count))
                 return RoomResult.Fail(RoomErrors.NotEnoughCards,
                     $"Die Editionen haben zu wenige spielbare Karten ({deck.Count}). Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
@@ -623,7 +656,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         time.GetUtcNow().ToUnixTimeMilliseconds(),
         room.Settings.AlwaysPreview || room.Players.Any(p => !p.FullSongs),
         room.Game?.View(),
-        AutoStart(room, room.Game?.Turn));
+        AutoStart(room, room.Game?.Turn),
+        room.Files);
 
     private static RoomResult InvalidName() =>
         RoomResult.Fail(RoomErrors.InvalidName, $"Bitte einen Namen mit 1 bis {MaxNameLength} Zeichen eingeben.");

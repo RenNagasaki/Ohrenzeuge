@@ -197,8 +197,9 @@ public class GameTests
     [Fact]
     public void DrawView_CarriesNoSongData()
     {
-        // Spoiler-Schutz (SPEC 17.5): vor dem Auflösen nur, was zum Abspielen nötig ist.
-        Assert.Equal(["Seq", "PlayerId", "Edition", "Card", "AppleId", "StartsAt"],
+        // Spoiler-Schutz (SPEC 17.5): vor dem Auflösen nur, was zum Abspielen nötig ist. Audio und Clip (SPEC 18.6)
+        // tragen nur ein Zufallstoken und Millisekunden; GameFileTests und Spoilers.AssertNone prüfen den Inhalt.
+        Assert.Equal(["Seq", "PlayerId", "Edition", "Card", "AppleId", "StartsAt", "Audio", "Clip"],
             typeof(DrawView).GetProperties().Select(p => p.Name));
     }
 

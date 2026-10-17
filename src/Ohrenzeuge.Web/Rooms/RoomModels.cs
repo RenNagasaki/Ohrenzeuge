@@ -14,7 +14,8 @@ public sealed record PlayerView(string Id, string Name, bool Connected, bool IsH
 /// <c>PreviewOnly</c>: Alle spielen die 30-Sekunden-Vorschau, weil der Raum es so eingestellt hat oder mindestens ein
 /// Spieler nur sie spielen kann; so hören alle denselben Ausschnitt (SPEC 17.2). <c>AutoStart</c>: Ein neuer Song
 /// startet von selbst (Einstellung <c>AutoPlay</c> an und das Gerät des Spielers am Zug kann Autoplay; in der Lobby nur
-/// die Einstellung), sonst mit Play des Spielers am Zug.
+/// die Einstellung), sonst mit Play des Spielers am Zug. <c>Files</c>: Der Raum spielt eigene Musikdateien, weil der
+/// Eröffnende den Musik-Code hatte (SPEC 18.1); bleibt so, auch wenn die Leitung wandert.
 /// </summary>
 public sealed record RoomView(
     string Code,
@@ -28,7 +29,8 @@ public sealed record RoomView(
     long ServerTime,
     bool PreviewOnly,
     GameView? Game = null,
-    bool AutoStart = false);
+    bool AutoStart = false,
+    bool Files = false);
 
 /// <summary>Aufgedeckte Karte einer Zeitleiste (SPEC 17.4): Jahr, Titel und Interpret sind kein Geheimnis.</summary>
 public sealed record TimelineCardView(string Edition, int Number, int Year, string Title, string Artist);
@@ -46,8 +48,17 @@ public sealed record ChallengeResultView(string PlayerId, int Gap, bool Correct)
 /// Die gezogene Karte vor dem Auflösen: nur, was zum Abspielen und Anzeigen der Nummer nötig ist (SPEC 17.5,
 /// Spoiler-Schutz), nie Titel, Interpret oder Jahr. <c>Seq</c> zählt jede Ziehung hoch; ein neuer Wert ist das
 /// Startsignal. <c>StartsAt</c> (Unix-ms, Serverzeit) ist der gemeinsame Startzeitpunkt.
+/// <para>
+/// Eigene Musikdatei (SPEC 18.6): <c>Audio</c> = Adresse mit Zufallstoken je Ziehung (<c>api/rooms/audio/{token}</c>),
+/// <c>AppleId</c> ist dann <c>null</c>. <c>Clip</c> = das 30-Sekunden-Stück bei „Nur 30-Sekunden-Vorschau“, sonst
+/// <c>null</c> (ganzer Song). Beides verrät nichts über den Song.
+/// </para>
 /// </summary>
-public sealed record DrawView(int Seq, string PlayerId, string Edition, int Card, string AppleId, long StartsAt);
+public sealed record DrawView(int Seq, string PlayerId, string Edition, int Card, string? AppleId, long StartsAt,
+    string? Audio = null, ClipView? Clip = null);
+
+/// <summary>Ausschnitt einer Musikdatei in ms ab Song-Anfang (SPEC 18.6): Alle Geräte spielen genau dieses Stück.</summary>
+public sealed record ClipView(long StartMs, long EndMs);
 
 /// <summary>
 /// Auflösung der gezogenen Karte (SPEC 17.4, Schritt 10d), ein eigenes Objekt neben <see cref="DrawView"/>: Erst hier
@@ -55,10 +66,13 @@ public sealed record DrawView(int Seq, string PlayerId, string Edition, int Card
 /// abgelaufener Zugfrist; beim Kauf die Stelle, an die die Karte kam), <c>Outcome</c> aus <see cref="RevealOutcomes"/>.
 /// <c>TakenBy</c>: wer die Karte bekommen hat (der Spieler am Zug, ein Anzweifler oder <c>null</c> = weg).
 /// <c>Challenges</c>: alle Anzweifler in der Reihenfolge des Eingangs, mit richtig/falsch.
+/// Eigene Musikdatei (SPEC 18.7): <c>Album</c>/<c>ReleaseYear</c> aus den Tags, <c>Cover</c> = Adresse des Covers (erst
+/// ab jetzt abrufbar); was fehlt, holt das Gerät über <c>AppleId</c>, falls die Karte eine hat.
 /// </summary>
 public sealed record RevealView(
-    int Seq, string PlayerId, string Edition, int Card, string AppleId, int Year, string Title, string Artist, int? Gap, string Outcome,
-    string? TakenBy, IReadOnlyList<ChallengeResultView> Challenges);
+    int Seq, string PlayerId, string Edition, int Card, string? AppleId, int Year, string Title, string Artist, int? Gap, string Outcome,
+    string? TakenBy, IReadOnlyList<ChallengeResultView> Challenges, bool File = false, string? Album = null, int? ReleaseYear = null,
+    string? Cover = null);
 
 /// <summary>Spielende: Grund aus <see cref="GameEndReasons"/> und die Sieger (leer, wenn der Spielleiter beendet hat).</summary>
 public sealed record GameResultView(string Reason, IReadOnlyList<string> Winners);

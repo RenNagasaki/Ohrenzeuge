@@ -27,7 +27,10 @@ public interface IMusicAccess
 public sealed class MusicAccess(IOptionsMonitor<AppOptions> options, IDataProtectionProvider protection, TimeProvider time)
     : IMusicAccess
 {
-    public const string CookieName = "oz-music";
+    public const string CookieName = "oz-music-access";
+
+    /// <summary>Cookie bis 11b: nur unter /api, erreichte den Raum-Hub nicht. Wird beim Freischalten gelöscht.</summary>
+    private const string OldCookieName = "oz-music";
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(180);
 
     private readonly IDataProtector _protector = protection.CreateProtector("Ohrenzeuge.MusicCookie.v1");
@@ -66,10 +69,11 @@ public sealed class MusicAccess(IOptionsMonitor<AppOptions> options, IDataProtec
             HttpOnly = true,
             Secure = context.Request.IsHttps,
             SameSite = SameSiteMode.Strict,
-            Path = "/api",
+            Path = "/",   // auch für den Raum-Hub (/hub/rooms): room.files hängt am Cookie des Eröffnenden
             MaxAge = Lifetime,
             IsEssential = true,
         });
+        context.Response.Cookies.Delete(OldCookieName, new CookieOptions { Path = "/api" });
     }
 
     private static string Fingerprint(string code) =>

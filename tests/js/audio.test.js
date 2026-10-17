@@ -15,6 +15,7 @@ class FakeAudio extends EventTarget {
     this.ended = false;
     this.currentTime = 0;
     this.volume = 1;
+    this.muted = false;
     this.preload = "";
     this.error = null;
     this.attrs = {};
@@ -109,7 +110,7 @@ test("FilePlayer: stop ohne laufenden Song verschluckt das nächste Pausieren ni
   assert.deepEqual(events, ["play", "pause"]);
 });
 
-test("FilePlayer: unlock spielt einmal still, ohne Ereignisse, und nie über einen geladenen Song", async () => {
+test("FilePlayer: unlock spielt ohne Song einmal einen stillen Ton, ohne Ereignisse", async () => {
   const { audio, player, events } = setup();
   assert.equal(player.unlock(), true);
   assert.equal(audio.src, A.SILENCE);
@@ -118,11 +119,47 @@ test("FilePlayer: unlock spielt einmal still, ohne Ereignisse, und nie über ein
   assert.deepEqual(events, []);
   assert.equal(player.hasEnded, false);
   assert.equal(player.unlock(), false, "nur einmal");
+});
 
-  const other = setup();
-  other.player.load("song");
-  assert.equal(other.player.unlock(), false);
-  assert.equal(other.audio.src, "song");
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("FilePlayer: unlock mit geladenem Song spielt ihn stumm an und hält an derselben Stelle (Neuladen im Spiel)", async () => {
+  const { audio, player, events } = setup();
+  player.load("song");
+  audio.currentTime = 12;
+  assert.equal(player.unlock(), true);
+  assert.equal(audio.src, "song", "Quelle bleibt");
+  assert.equal(audio.muted, true);
+  assert.equal(player.isPlaying, false, "stumm angespielt zählt nicht als laufend");
+  await tick();
+  assert.equal(audio.paused, true);
+  assert.equal(audio.currentTime, 12);
+  assert.equal(audio.muted, false);
+  assert.deepEqual(events, []);
+  await player.play();
+  assert.deepEqual(events, ["play"], "danach meldet er wieder");
+});
+
+test("FilePlayer: Play im selben Tipp übernimmt den stumm angespielten Song", async () => {
+  const { audio, player, events } = setup();
+  player.load("song");
+  player.unlock();
+  await player.play();   // Tipp auf Abspielen: unlock lief im selben Klick zuerst (Capture)
+  await tick();
+  assert.equal(audio.muted, false);
+  assert.equal(audio.paused, false, "läuft weiter");
+  assert.equal(player.isPlaying, true);
+  assert.deepEqual(events, ["play"]);
+});
+
+test("FilePlayer: stop während des stummen Anspielens macht wieder laut", async () => {
+  const { audio, player } = setup();
+  player.load("song");
+  player.unlock();
+  await player.stop();
+  await tick();
+  assert.equal(audio.muted, false);
+  assert.equal(audio.getAttribute("src"), null);
 });
 
 test("FilePlayer: verweigertes unlock blockiert keine späteren Ereignisse", async () => {

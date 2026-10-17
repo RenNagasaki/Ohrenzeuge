@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using Ohrenzeuge.Web.Audio;
 using Ohrenzeuge.Web.Editions;
 using Ohrenzeuge.Web.Overrides;
 
@@ -23,15 +24,22 @@ public sealed record HubReply(bool Ok, string? ErrorCode = null, string? Error =
 /// Das Startsignal ist kein eigenes Ereignis: <see cref="RoomUpdated"/> trägt den Spielstand, und eine neue
 /// <see cref="DrawView.Seq"/> heißt „neue Karte, ab <see cref="DrawView.StartsAt"/> abspielen“.
 /// </summary>
-public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEditionCatalog catalog, IOverrideStore overrides, TimeProvider time) : Hub
+public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEditionCatalog catalog, IOverrideStore overrides, TimeProvider time,
+    IAudioLibrary library, ICoverStore covers, IMusicAccess access) : Hub
 {
     public const string Path = "/hub/rooms";
     public const string RoomUpdated = nameof(RoomUpdated);
     public const string RoomClosed = nameof(RoomClosed);
     public const string Removed = nameof(Removed);
 
+    /// <summary>
+    /// Raum eröffnen. Hat der Eröffnende den Musik-Code (Cookie, SPEC 18.1), spielt der Raum eigene Musikdateien
+    /// (<see cref="RoomView.Files"/>); Mitspieler brauchen ihn nicht.
+    /// </summary>
     public async Task<HubReply> CreateRoom(CreateRoomRequest request)
     {
+        var http = Context.GetHttpContext();
+        var files = http is not null && access.IsUnlocked(http);
         var editions = new List<string>();
         var playable = 0;
         foreach (var slug in request.Editions ?? [])
@@ -41,14 +49,14 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
             if (editions.Contains(edition.Slug))
                 continue;
             editions.Add(edition.Slug);
-            playable += EffectiveAppleId.CountPlayable(edition, overrides);
+            playable += GameDeck.CountPlayable(edition, overrides, files ? library : null);
         }
         if (editions.Count > 0 && playable == 0)
             return new HubReply(false, RoomErrors.InvalidEditions,
                 "In den gewählten Editionen hat noch keine Karte einen Song. Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
 
-        var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
-        var result = rooms.Create(Context.ConnectionId, ip, request.Name, editions, request.Settings ?? new RoomSettings());
+        var ip = http?.Connection.RemoteIpAddress?.ToString();
+        var result = rooms.Create(Context.ConnectionId, ip, request.Name, editions, request.Settings ?? new RoomSettings(), files);
         return await Publish(result);
     }
 
@@ -74,11 +82,12 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     public Task<HubReply> KickPlayer(string? playerId) => Publish(rooms.Kick(Context.ConnectionId, playerId));
 
     /// <summary>
-    /// Spiel starten (SPEC 17.4). Der Stapel entsteht jetzt aus Katalog und Zuordnungen; später vorbereitete Karten
-    /// kommen erst im nächsten Spiel dazu.
+    /// Spiel starten (SPEC 17.4). Der Stapel entsteht jetzt aus Katalog, Zuordnungen und, wenn der Raum sie spielt,
+    /// den eigenen Musikdateien (SPEC 18.2); später vorbereitete Karten kommen erst im nächsten Spiel dazu.
     /// </summary>
     public Task<HubReply> StartGame() =>
-        Publish(rooms.Start(Context.ConnectionId, slugs => GameDeck.Build(slugs.Select(catalog.Find).OfType<Edition>(), overrides)));
+        Publish(rooms.Start(Context.ConnectionId, (slugs, files) => GameDeck.Build(slugs.Select(catalog.Find).OfType<Edition>(),
+            overrides, files ? library : null, files ? covers : null)));
 
     public Task<HubReply> DiscardCard() => Publish(rooms.Discard(Context.ConnectionId));
 
