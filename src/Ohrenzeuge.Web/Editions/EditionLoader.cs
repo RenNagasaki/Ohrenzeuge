@@ -20,6 +20,8 @@ public sealed record EditionLoadResult(IReadOnlyList<Edition> Editions, IReadOnl
 public static partial class EditionLoader
 {
     private const int MaxErrorsPerFile = 20;
+    private const int MinBonusText = 3;
+    private const int MaxBonusText = 40;
 
     /// <summary>Vorsilbe der Quellnamen eigener Editionen in Meldungen („eigene/weihnachten.json“).</summary>
     public const string CustomSourcePrefix = "eigene/";
@@ -183,6 +185,17 @@ public static partial class EditionLoader
                 break;
         }
 
+        // Wird in Sätze eingesetzt („Ich kenne …“), deshalb kurz und einzeilig.
+        var bonusText = Edition.DefaultBonusText;
+        if (raw.BonusText is not null)
+        {
+            var text = raw.BonusText.Trim();
+            if (text.Length is < MinBonusText or > MaxBonusText || text.Any(char.IsControl))
+                errors.Add($"bonusText \"{raw.BonusText}\" ist ungültig ({MinBonusText} bis {MaxBonusText} Zeichen, ohne Zeilenumbruch).");
+            else
+                bonusText = text;
+        }
+
         var cards = new List<Card>();
         if (raw.Cards is null || raw.Cards.Count == 0)
         {
@@ -214,7 +227,7 @@ public static partial class EditionLoader
 
         var edition = new Edition(
             raw.Slug!, raw.Code!, raw.Name!.Trim(), NullIfBlank(raw.Description), raw.Color!.ToUpperInvariant(),
-            cards.OrderBy(c => c.Number).ToArray());
+            cards.OrderBy(c => c.Number).ToArray(), bonusText);
         return (edition, errors);
     }
 
@@ -296,6 +309,7 @@ public static partial class EditionLoader
         public string? Description { get; set; }
         public string? Color { get; set; }
         public string? YearFrom { get; set; }
+        public string? BonusText { get; set; }
         public List<RawCard?>? Cards { get; set; }
     }
 

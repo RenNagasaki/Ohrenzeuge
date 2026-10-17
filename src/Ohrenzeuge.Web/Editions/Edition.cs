@@ -1,14 +1,21 @@
 namespace Ohrenzeuge.Web.Editions;
 
-/// <summary>Eine geladene und validierte Edition.</summary>
+/// <summary>
+/// Eine geladene und validierte Edition.
+/// BonusText: was man für den Bonus-Chip im Online-Spiel kennen muss (SPEC 4.1, 17.11), immer ausgefüllt.
+/// </summary>
 public sealed record Edition(
     string Slug,
     string Code,
     string Name,
     string? Description,
     string Color,
-    IReadOnlyList<Card> Cards)
+    IReadOnlyList<Card> Cards,
+    string BonusText = Edition.DefaultBonusText)
 {
+    /// <summary>Gilt, wenn die Editionsdatei kein <c>bonusText</c> setzt.</summary>
+    public const string DefaultBonusText = "Titel und Interpret";
+
     private readonly Dictionary<int, Card> _byNumber = Cards.ToDictionary(c => c.Number);
 
     public Card? FindCard(int number) => _byNumber.GetValueOrDefault(number);

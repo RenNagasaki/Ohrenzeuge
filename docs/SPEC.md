@@ -48,6 +48,7 @@ Jede Edition ist eine JSON-Datei. Die Standard-Editionen liegen in `data/edition
   "description": "Soundtracks, Titelmelodien und Cartoon-Intros aus Filmen und Serien von 1960 bis heute.",
   "color": "#E8B04A",
   "yearFrom": "work",
+  "bonusText": "Interpret und Film/Serie",
   "cards": [
     {
       "card": 1,
@@ -71,6 +72,7 @@ Edition:
 - `name`, `description`: Anzeige in der App.
 - `color`: Akzentfarbe der Edition für App und gedruckte Karten.
 - `yearFrom`: **optional**, `song` (Standard) oder `work`. Welches Jahr im Spiel zählt (Kartenrückseite, Auflösung, Zeitleiste). „Kino & Serie“ nutzt `work`: Gespielt wird mit dem Start des Films bzw. der Serie, nicht mit dem Songjahr (User-Entscheidung 15.10.2026 nach dem 10d-Test). Dann braucht jede Karte `workYear`. Das jeweils andere Jahr steht klein über dem Werk, wenn es abweicht.
+- `bonusText`: **optional**, was man für den Bonus-Chip im Online-Spiel kennen muss (Abschnitt 17.11), Standard „Titel und Interpret“. Der Text wird in Sätze eingesetzt („Ich kenne …“, „Sag jetzt … laut an.“, „Hat Ben … richtig angesagt?“) und muss deshalb ohne Artikel hineinpassen. „Kino & Serie“ setzt „Interpret und Film/Serie“ (User-Entscheidung 18.10.2026). Das gedruckte Regelblatt (Abschnitt 11) bleibt davon unberührt, es gilt für das Spiel mit Papierkarten.
 
 Karte:
 
@@ -84,7 +86,7 @@ Karte:
 
 ### 4.2 Validierung beim Start
 
-Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe, `workImage` ohne `https://`, ungültiges `audio` (Regeln in 18.3). Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
+Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe, `bonusText` nicht 3 bis 40 Zeichen oder mit Zeilenumbruch, `workImage` ohne `https://`, ungültiges `audio` (Regeln in 18.3). Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
 
 ### 4.3 Neue Edition hinzufügen
 
@@ -190,7 +192,7 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | Methode und Pfad | Zweck |
 |---|---|
 | `GET /api/musickit/token` | Liefert `{ token, expiresAt, storefront }`. Der Token wird im Speicher zwischengespeichert und erst neu signiert, wenn er weniger als 24 h gültig ist. Header `Cache-Control: no-store`. |
-| `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, Kartenanzahl (`cardCount`) und Anzahl der Karten mit gültiger Apple-ID (`playableCount`, Abschnitt 17.6). Ohne Karten. Seit Abschnitt 18 zählt `playableCount` auch Karten mit eigener Datei (nur mit Musik-Cookie), dazu `fileCount`. |
+| `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, `bonusText` (immer ausgefüllt, Abschnitt 4.1), Kartenanzahl (`cardCount`) und Anzahl der Karten mit gültiger Apple-ID (`playableCount`, Abschnitt 17.6). Ohne Karten. Seit Abschnitt 18 zählt `playableCount` auch Karten mit eigener Datei (nur mit Musik-Cookie), dazu `fileCount`. |
 | `GET /api/editions/{slug}/cards` | Alle Karten einer Edition, zusammengeführt mit `overrides.json`: Gibt es eine Zuordnung, steht sie in `appleId`, zusätzlich `appleIdSource: "auto" \| "manual"`. Seit Abschnitt 18 zusätzlich `hasAudio`, `durationMs` und `hasCover` (18.6, 18.7). |
 | `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. Nach 5 falschen PINs in 15 Minuten antwortet der Server dieser Besucher-IP bis zum Ende des Zeitfensters mit 429 und `Retry-After`. |
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
@@ -569,6 +571,8 @@ Die Zugfrist gilt nur in `guess`; nach dem Legen läuft nur noch die Frist zum A
 **`room.game`** zusätzlich: je Zeitleiste `chips`; `placedGap` (nur `challenge`; die Karte steht noch nicht in der Zeitleiste), `challenges` (`[{ playerId, gap }]`, nur `challenge`), `passed` (Spieler-Ids, nur `challenge`), `bonus` (`null` | `claimed` | `confirmed` | `rejected`). `reveal` zusätzlich: `takenBy` (wer die Karte bekommen hat, `null` = weg) und `challenges` (`[{ playerId, gap, correct }]`). `draw` bleibt unverändert; in `challenge` steht nirgends etwas über den gezogenen Song (Hub-Test über alle Chip-Fälle mit `Spoilers.AssertNone`).
 
 **Gerät:** Der Spieler am Zug sieht „Du hast 2 Chips.“ mit „Song überspringen (1 Chip)“, „Karte kaufen (3 Chips)“ (nur mit der Regel) und „Ich kenne Titel und Interpret“; Knöpfe ohne genug Chips sind gesperrt. Der Countdown oben zeigt „zum Anzweifeln“ (wer noch entscheiden muss, am lautesten), „bis zur Auflösung“ (schon entschieden) bzw. „Die anderen zweifeln an“ (Spieler am Zug). Im Schritt Anzweifeln sehen alle die Zeitleiste des Spielers am Zug mit „Ben hat hier gelegt“, vergebenen Lücken („Cleo zweifelt hier an“) und, wer darf, freien Lücken zum Wählen; „Anzweifeln: vor 1985 (1 Chip)“ schickt ab, „Kein Zweifel“ verzichtet. Darunter „Noch unentschieden: …“, für den Spielleiter „Jetzt auflösen“. Die Auflösung nennt das Ergebnis mit Anzweifler bzw. Kauf; die Karte ist in der Zeitleiste dessen hervorgehoben, der sie bekommen hat. **Ansage als eigener Schritt** (User-Entscheidung 16.10.2026, damit der Spieler in Ruhe ansagen kann): Hat der Spieler am Zug „Ich kenne Titel und Interpret“ getippt, kommt **nach dem Legen und Anzweifeln, direkt vor dem Auflösen** die Phase `announce`; ohne Ansage wird wie bisher sofort aufgelöst. Die Ansage unterbricht das Legen bewusst nicht: Sonst ließe sich damit Bedenkzeit schinden. Und sie kommt nach dem Anzweifeln, damit Titel und Interpret den Anzweiflern nicht helfen. `announce` folgt auf jedes Auflösen (alle entschieden, „Jetzt auflösen“, Frist zum Anzweifeln um, Karte gekauft, Zugfrist um) und hat keine Frist (`game.deadline` = `null`). Die Karte steht noch in keiner Zeitleiste, `reveal` fehlt; `placedGap`/`challenges`/`passed` bleiben im Stand. Alles außer `EndAnnouncement` ist gesperrt (`wrong-phase`). „Ansage fertig“ (Spieler am Zug) bzw. „Ansage beenden“ (Spielleiter) löst auf, so wie es vor der Ansage feststand. Geht in der Ansage ein Anzweifler, zählt sein Zweifel nicht; geht der Spieler am Zug, zieht der Nächste. Gerät: großer Kasten „Sag jetzt Titel und Interpret laut an.“ bzw. „Ben sagt jetzt Titel und Interpret an.“; vor dem Tippen auf „Ich kenne Titel und Interpret“ fragt das Gerät nach, vorher steht „Du sagst Titel und Interpret vor dem Auflösen an.“ Die Bonus-Frage mit „Bonus bestätigen“ / „Ablehnen“ steht für den Spielleiter unter Titel und Interpret, alle anderen sehen nur den Hinweis. Die Spielerliste zeigt die Chips je Spieler. Im Formular „Regeln anpassen“ gibt es für die Frist zum Anzweifeln „ohne Frist“.
+
+**Bonus je Edition** (User-Entscheidung 18.10.2026): Was man ansagen muss, richtet sich nach der Edition der gezogenen Karte (`bonusText`, Abschnitt 4.1, gefunden über `draw.edition`, nach dem Auflösen `reveal.edition`). „Titel und Interpret“ in den Texten oben steht für diesen Text: Knopf („Ich kenne Interpret und Film/Serie“, danach „Angesagt: …“), Rückfrage vor dem Ansagen, Hinweis, Kasten in der Ansage und die Frage an den Spielleiter („Hat Ben Interpret und Film/Serie richtig angesagt?“). Kennt das Gerät die Edition nicht, gilt der Standardtext. Der Server braucht den Text nicht (kein Textabgleich, `draw` bleibt unverändert); er kommt mit `/api/editions`. Beim Bestätigen bleibt der Auflösen-Block, wie er ist (Werk und Interpret stehen dort schon). Gemischte Editionen im Raum: Der Text gilt je Karte. Nur die Regelzeile der Lobby fasst zusammen: ein gemeinsamer Text → „Bonus-Chip für Titel und Interpret“, verschiedene → „Bonus-Chip für Titel und Interpret bzw. Interpret und Film/Serie (je nach Edition)“, jeder Text einmal.
 
 ## 18. Eigene Musikdateien (Meilenstein 11, nach Version 1)
 

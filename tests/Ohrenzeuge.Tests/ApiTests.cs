@@ -92,8 +92,10 @@ public class ApiTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFacto
         Assert.Equal("Kino & Serie", ks.GetProperty("name").GetString());
         Assert.Equal("#E8B04A", ks.GetProperty("color").GetString());
         Assert.Equal(1028, ks.GetProperty("cardCount").GetInt32());
+        Assert.Equal("Interpret und Film/Serie", ks.GetProperty("bonusText").GetString());
         Assert.False(ks.TryGetProperty("cards", out _));
-        Assert.Contains(json.EnumerateArray(), e => e.GetProperty("slug").GetString() == "test-edition");
+        var test = json.EnumerateArray().Single(e => e.GetProperty("slug").GetString() == "test-edition");
+        Assert.Equal("Titel und Interpret", test.GetProperty("bonusText").GetString());   // Standard ohne Feld
     }
 
     [Fact]

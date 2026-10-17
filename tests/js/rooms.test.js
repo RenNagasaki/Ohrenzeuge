@@ -429,6 +429,33 @@ test("bonusState: Hinweis vor dem Auflösen, Bestätigung nur für den Spielleit
   assert.deepEqual(Rooms.bonusState(own, "a"), { text: "Hast du Titel und Interpret richtig angesagt? Bestätige selbst.", confirm: true });
 });
 
+test("Bonus je Edition: bonusTextFor, bonusLine und die Texte", () => {
+  const editions = new Map([["ks", { bonusText: "Interpret und Film/Serie" }], ["pop", { bonusText: "Titel und Interpret" }]]);
+  const find = (slug) => editions.get(slug);
+  const drawn = (edition, changes) => ({ game: { draw: { seq: 1, edition }, ...changes } });
+  assert.equal(Rooms.bonusTextFor(drawn("ks"), find), "Interpret und Film/Serie");
+  assert.equal(Rooms.bonusTextFor(drawn("pop"), find), "Titel und Interpret");
+  assert.equal(Rooms.bonusTextFor(drawn("weg"), find), "Titel und Interpret");   // unbekannte Edition
+  assert.equal(Rooms.bonusTextFor({ game: null }, find), "Titel und Interpret");
+  // Nach dem Auflösen zählt die aufgelöste Karte.
+  assert.equal(Rooms.bonusTextFor(drawn("pop", { reveal: { edition: "ks" } }), find), "Interpret und Film/Serie");
+
+  assert.equal(Rooms.bonusLine([]), "Bonus-Chip für Titel und Interpret");
+  assert.equal(Rooms.bonusLine(["Interpret und Film/Serie", "Interpret und Film/Serie"]), "Bonus-Chip für Interpret und Film/Serie");
+  assert.equal(Rooms.bonusLine(["Titel und Interpret", "Interpret und Film/Serie", undefined, "Titel und Interpret"]),
+    "Bonus-Chip für Titel und Interpret bzw. Interpret und Film/Serie (je nach Edition)");
+  assert.ok(Rooms.settingsSummary(Rooms.DEFAULT_SETTINGS, ["Interpret und Film/Serie"]).includes("Bonus-Chip für Interpret und Film/Serie"));
+  assert.ok(Rooms.settingsSummary(Rooms.DEFAULT_SETTINGS).includes("Bonus-Chip für Titel und Interpret"));
+
+  const what = "Interpret und Film/Serie";
+  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "b", what).text, "Du sagst Interpret und Film/Serie vor dem Auflösen an.");
+  const revealed = withChips({ phase: "reveal", bonus: "claimed", reveal: { playerId: "b", outcome: "correct" } });
+  assert.equal(Rooms.bonusState(revealed, "a", what).text, "Hat Ben Interpret und Film/Serie richtig angesagt?");
+  const announce = withChips({ phase: "announce", bonus: "claimed", placedGap: 1 });
+  assert.equal(Rooms.announceState(announce, "b", what).text, "Sag jetzt Interpret und Film/Serie laut an.");
+  assert.equal(Rooms.announceState(announce, "a", what).text, "Ben sagt jetzt Interpret und Film/Serie an.");
+});
+
 test("revealText: Anzweifeln und Kauf", () => {
   const revealed = (reveal) => withChips({ phase: "reveal", reveal: { playerId: "b", challenges: [], ...reveal } });
   assert.equal(Rooms.revealText(revealed({ outcome: "wrong", takenBy: "a", challenges: [{ playerId: "a", gap: 0, correct: true }] }), "a"),

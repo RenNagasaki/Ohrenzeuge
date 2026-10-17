@@ -47,6 +47,7 @@ Die Feldnamen sind unabhängig von Groß- und Kleinschreibung. Kommentare (`//`,
 | `description` | nein | frei | Editionsliste |
 | `color` | ja | `#RRGGBB` oder `#RGB` | Akzentfarbe (siehe Abschnitt 5) |
 | `yearFrom` | nein | `song` (Standard) oder `work` | welches Jahr im Spiel zählt: das Songjahr (`year`) oder das Werkjahr (`workYear`, dann bei jeder Karte Pflicht). „Kino & Serie“ spielt mit dem Start des Films bzw. der Serie. Gilt für Kartenrückseite, Auflösung und Zeitleiste im Online-Spiel. |
+| `bonusText` | nein | 3 bis 40 Zeichen, eine Zeile; Standard „Titel und Interpret“ | was man im Online-Spiel für den Bonus-Chip ansagen muss. Wird in Sätze eingesetzt („Ich kenne …“, „Sag jetzt … laut an.“), also ohne Artikel: „Kino & Serie“ setzt `"Interpret und Film/Serie"`. Das gedruckte Regelblatt ändert sich nicht. |
 | `cards` | ja | mindestens eine Karte | |
 
 ## 3. Felder der Karte

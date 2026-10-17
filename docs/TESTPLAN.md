@@ -150,6 +150,7 @@ Raum mit 3 Chips zu Beginn, Frist zum Anzweifeln 15 s, „Karte kaufen“ und Bo
 - [ ] **Bonus mit Ansage:** Spieler am Zug tippt „Ich kenne Titel und Interpret“ (Rückfrage) → Hinweis „Du sagst Titel und Interpret vor dem Auflösen an.“; Legen und Countdown laufen ungestört weiter. Nach dem Anzweifeln großer Kasten „Sag jetzt Titel und Interpret laut an.“ bzw. bei den anderen „… sagt jetzt Titel und Interpret an.“, ohne Countdown. „Ansage fertig“ (oder Spielleiter „Ansage beenden“) → Auflösung.
 - [ ] Der Spielleiter sieht unter Titel und Interpret „Bonus bestätigen“ / „Ablehnen“ → bestätigt: +1 Chip in der Spielerliste. Beim Höchstmaß gibt es keinen Chip mehr. Ist der Spielleiter selbst am Zug, bestätigt er sich selbst.
 - [ ] Die Spielerliste zeigt die Chips je Spieler.
+- [ ] **Bonus je Edition:** Bei einer Karte aus „Kino & Serie“ heißt der Knopf „Ich kenne Interpret und Film/Serie“; Hinweis, Ansage und die Frage an den Spielleiter nennen ebenfalls „Interpret und Film/Serie“. Bei einer Edition ohne `bonusText` bleibt es bei „Titel und Interpret“. Lobby mit beiden Editionen: Regelzeile „Bonus-Chip für Titel und Interpret bzw. Interpret und Film/Serie (je nach Edition)“.
 
 ## 16. Online-Spiel: Sieg, Spielende, Lobby
 

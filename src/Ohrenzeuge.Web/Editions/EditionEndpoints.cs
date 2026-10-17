@@ -7,9 +7,11 @@ namespace Ohrenzeuge.Web.Editions;
 /// <summary>
 /// <c>PlayableCount</c>: Karten mit eigener Datei (nur mit Musik-Code, SPEC 18.2) oder gültiger Apple-ID.
 /// <c>FileCount</c>: Karten mit vorhandener eigener Datei, unabhängig vom Musik-Code.
+/// <c>BonusText</c>: was man für den Bonus-Chip kennen muss (SPEC 17.11), immer ausgefüllt.
 /// </summary>
 public sealed record EditionSummaryDto(
-    string Slug, string Code, string Name, string? Description, string Color, int CardCount, int PlayableCount, int FileCount);
+    string Slug, string Code, string Name, string? Description, string Color, int CardCount, int PlayableCount, int FileCount,
+    string BonusText);
 
 /// <summary>
 /// <c>Year</c>: Erscheinungsjahr des Songs (für die Apple-Suche); <c>PlayYear</c>: das Jahr, das im Spiel zählt.
@@ -36,7 +38,7 @@ public static class EditionEndpoints
                 var playable = e.Cards.Count(c => (files && library.Find(e.Slug, c.Number) is not null)
                                                  || EffectiveAppleId.For(c, stored.GetValueOrDefault(c.Number)).AppleId is not null);
                 return new EditionSummaryDto(e.Slug, e.Code, e.Name, e.Description, e.Color, e.Cards.Count, playable,
-                    library.CountFiles(e));
+                    library.CountFiles(e), e.BonusText);
             });
         });
 

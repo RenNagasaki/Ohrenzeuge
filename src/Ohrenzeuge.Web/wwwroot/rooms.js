@@ -100,8 +100,27 @@
     return result;
   }
 
-  // Kurzfassung der Regeln für die Lobby, eine Zeile je Punkt.
-  function settingsSummary(s) {
+  // Was man für den Bonus-Chip kennen muss, steht je Edition (`bonusText` aus /api/editions, SPEC 17.11).
+  const DEFAULT_BONUS_TEXT = "Titel und Interpret";
+
+  // Text der Edition, deren Karte gerade dran ist (nach dem Auflösen die aufgelöste). findEdition(slug) liefert die
+  // Edition aus /api/editions oder nichts; unbekannt → Standardtext.
+  function bonusTextFor(room, findEdition) {
+    const game = room && room.game;
+    const slug = game && ((game.reveal && game.reveal.edition) || (game.draw && game.draw.edition));
+    const edition = slug && findEdition ? findEdition(slug) : null;
+    return (edition && edition.bonusText) || DEFAULT_BONUS_TEXT;
+  }
+
+  // Regelzeile der Lobby: ein Text für alle Editionen oder alle verschiedenen, je einmal.
+  function bonusLine(texts) {
+    const unique = [...new Set((texts || []).filter(Boolean))];
+    if (unique.length <= 1) return `Bonus-Chip für ${unique[0] || DEFAULT_BONUS_TEXT}`;
+    return `Bonus-Chip für ${unique.join(" bzw. ")} (je nach Edition)`;
+  }
+
+  // Kurzfassung der Regeln für die Lobby, eine Zeile je Punkt. bonusTexts: `bonusText` der Raum-Editionen.
+  function settingsSummary(s, bonusTexts) {
     const lines = [
       `Ziel: ${s.target} Karten in der Zeitleiste`,
       s.turnSeconds ? `Zugfrist: ${s.turnSeconds} s` : "Keine Zugfrist",
@@ -109,7 +128,7 @@
       `Chips: ${s.startChips} zu Beginn, höchstens ${s.maxChips}`,
     ];
     if (s.buyCard) lines.push("Karte kaufen für 3 Chips");
-    if (s.bonus) lines.push("Bonus-Chip für Titel und Interpret");
+    if (s.bonus) lines.push(bonusLine(bonusTexts));
     lines.push(s.autoPlay ? "Song startet von selbst, wenn das Gerät des Spielers am Zug das kann" : "Der Spieler am Zug startet jeden Song");
     if (s.alwaysPreview) lines.push("Nur 30-Sekunden-Vorschau");
     return lines;
@@ -471,24 +490,24 @@
     };
   }
 
-  // Ansage von Titel und Interpret (Schritt announce, User-Entscheidung 16.10.2026): nur nach „Ich kenne Titel und
-  // Interpret“, nach dem Legen und Anzweifeln, direkt vor dem Auflösen. Ohne Frist; weiter geht es, wenn der Spieler
-  // am Zug oder der Spielleiter tippt.
-  function announceState(room, me) {
+  // Ansage (Schritt announce, User-Entscheidung 16.10.2026): nur nach „Ich kenne Titel und Interpret“ (bzw. dem
+  // bonusText der Edition), nach dem Legen und Anzweifeln, direkt vor dem Auflösen. Ohne Frist; weiter geht es, wenn
+  // der Spieler am Zug oder der Spielleiter tippt.
+  function announceState(room, me, what = DEFAULT_BONUS_TEXT) {
     const game = room.game;
     if (!game || game.phase !== "announce") return { show: false, text: "", hint: "", canEnd: false, button: "" };
     if (game.turn === me) {
-      return { show: true, text: "Sag jetzt Titel und Interpret laut an.",
+      return { show: true, text: `Sag jetzt ${what} laut an.`,
         hint: "Lass dir Zeit. Tippe „Ansage fertig“, dann wird aufgelöst.", canEnd: true, button: "Ansage fertig" };
     }
     const host = room.hostId === me;
-    return { show: true, text: `${playerName(room, game.turn)} sagt jetzt Titel und Interpret an.`,
+    return { show: true, text: `${playerName(room, game.turn)} sagt jetzt ${what} an.`,
       hint: host ? "Danach wird aufgelöst. Du kannst die Ansage auch beenden." : "Danach wird aufgelöst.",
       canEnd: host, button: "Ansage beenden" };
   }
 
-  // Bonus für Titel und Interpret: Hinweis für alle, für den Spielleiter nach dem Auflösen die Bestätigung.
-  function bonusState(room, me) {
+  // Bonus (what = bonusText der Edition): Hinweis für alle, für den Spielleiter nach dem Auflösen die Bestätigung.
+  function bonusState(room, me, what = DEFAULT_BONUS_TEXT) {
     const game = room.game;
     if (!game || !game.bonus) return { text: "", confirm: false };
     const player = game.reveal ? game.reveal.playerId : game.turn;
@@ -499,9 +518,9 @@
       case "claimed":
         if (game.phase === "announce") return { text: "", confirm: false };   // steht groß in announceState
         if (game.phase !== "reveal") {
-          return { text: mine ? "Du sagst Titel und Interpret vor dem Auflösen an." : `${name} sagt vor dem Auflösen Titel und Interpret an.`, confirm: false };
+          return { text: mine ? `Du sagst ${what} vor dem Auflösen an.` : `${name} sagt vor dem Auflösen ${what} an.`, confirm: false };
         }
-        if (host) return { text: mine ? "Hast du Titel und Interpret richtig angesagt? Bestätige selbst." : `Hat ${name} Titel und Interpret richtig angesagt?`, confirm: true };
+        if (host) return { text: mine ? `Hast du ${what} richtig angesagt? Bestätige selbst.` : `Hat ${name} ${what} richtig angesagt?`, confirm: true };
         return { text: mine ? "Der Spielleiter bestätigt gleich deinen Bonus." : `Der Spielleiter bestätigt gleich den Bonus von ${name}.`, confirm: false };
       case "confirmed":
         return { text: mine ? "Bonus bestätigt: +1 Chip (nicht über das Höchstmaß)." : `Bonus für ${name} bestätigt.`, confirm: false };
@@ -605,7 +624,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
-    challengeSlots, challengeState, chipActions, announceState, playbackKey, playbackPosition, canAutoplay, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    challengeSlots, challengeState, chipActions, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,

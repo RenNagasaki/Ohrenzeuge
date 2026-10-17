@@ -65,6 +65,30 @@ public class EditionLoaderTests
         Assert.Contains(errors, e => e.Contains("Karte 2") && e.Contains("Karte 1"));
     }
 
+    [Theory]
+    [InlineData("", "Titel und Interpret")]
+    [InlineData("\"bonusText\": \"  Interpret und Film/Serie \",", "Interpret und Film/Serie")]
+    public void BonusText_DefaultsAndIsTrimmed(string extra, string expected)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(extra: extra));
+
+        Assert.Empty(errors);
+        Assert.Equal(expected, edition!.BonusText);
+    }
+
+    [Theory]
+    [InlineData("\"\"")]
+    [InlineData("\"ab\"")]
+    [InlineData("\"Titel\nund Interpret\"")]
+    [InlineData("\"Titel, Interpret, Album, Jahr und Komponist\"")]
+    public void InvalidBonusText_IsReported(string value)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(extra: $"\"bonusText\": {value},"));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.Contains("bonusText"));
+    }
+
     [Fact]
     public void YearFromWork_NeedsWorkYearOnEveryCard()
     {
@@ -94,6 +118,7 @@ public class EditionLoaderTests
         Assert.Equal("KS", edition.Code);
         Assert.Equal("#E8B04A", edition.Color);
         Assert.Equal(1028, edition.Cards.Count);
+        Assert.Equal("Interpret und Film/Serie", edition.BonusText);
 
         var card2 = edition.FindCard(2);
         Assert.NotNull(card2);

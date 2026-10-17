@@ -638,7 +638,7 @@ function bindEvents() {
   el.gameBuy.addEventListener("click", () => gameCommand("BuyCard",
     "Karte kaufen? Das kostet drei Chips, und die Karte kommt ohne Anzweifeln an die richtige Stelle."));
   el.gameBonus.addEventListener("click", () => gameCommand("ClaimBonus",
-    "Titel und Interpret ansagen? Das machst du nach dem Legen, direkt vor dem Auflösen."));
+    `${roomBonusText(online.room)} ansagen? Das machst du nach dem Legen, direkt vor dem Auflösen.`));
   el.gameAnnounceDone.addEventListener("click", () => gameCommand("EndAnnouncement"));
   el.gameBonusYes.addEventListener("click", () => gameCommand("ConfirmBonus", null, true));
   el.gameBonusNo.addEventListener("click", () => gameCommand("ConfirmBonus", null, false));
@@ -1615,12 +1615,15 @@ const SETTING_SELECTS = [
 ];
 const SETTING_SWITCHES = [
   ["buyCard", "Karte kaufen für 3 Chips"],
-  ["bonus", "Bonus-Chip für Titel und Interpret"],
+  ["bonus", "Bonus-Chip für Titel und Interpret (bzw. was die Edition vorgibt)"],
   ["autoPlay", "Song startet von selbst (wenn das Gerät des Spielers am Zug das kann, ein iPhone erst nach einem Tipp; sonst startet er ihn per Play)"],
   ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer); eigene Musikdateien spielen ein zufälliges 30-Sekunden-Stück"],
 ];
 
 function inRoom() { return !el.roomStage.hidden; }
+
+// Was man für den Bonus kennen muss: bonusText der Edition der aktuellen Karte (SPEC 17.11).
+function roomBonusText(room) { return Rooms.bonusTextFor(room, (slug) => state.editions.get(slug)); }
 
 function inGame() { return inRoom() && !!online.room && online.room.state === "playing"; }
 
@@ -1864,7 +1867,8 @@ function renderRoom(room) {
     return li;
   }));
   const filesText = Rooms.filesLine(room, room.editions.map((slug) => state.editions.get(slug)));
-  el.roomRules.replaceChildren(...[...Rooms.settingsSummary(room.settings), ...(filesText ? [filesText] : [])].map((line) => {
+  const bonusTexts = room.editions.map((slug) => (state.editions.get(slug) || {}).bonusText);
+  el.roomRules.replaceChildren(...[...Rooms.settingsSummary(room.settings, bonusTexts), ...(filesText ? [filesText] : [])].map((line) => {
     const li = document.createElement("li");
     li.textContent = line;
     return li;
@@ -2031,8 +2035,9 @@ function renderChips(room, me) {
   el.gameBuy.disabled = !chips.buy.ok;
   el.gameBonus.hidden = !chips.bonus.show;
   el.gameBonus.disabled = !chips.bonus.ok;
-  el.gameBonus.textContent = chips.bonus.claimed ? "Angesagt: Titel und Interpret" : "Ich kenne Titel und Interpret";
-  const bonus = Rooms.bonusState(room, me);
+  const what = roomBonusText(room);
+  el.gameBonus.textContent = chips.bonus.claimed ? `Angesagt: ${what}` : `Ich kenne ${what}`;
+  const bonus = Rooms.bonusState(room, me, what);
   // Die Frage an die Spielleitung steht bei den Knöpfen unter Titel und Interpret, der Hinweis sonst über dem Legen.
   el.gameBonusNote.hidden = !bonus.text || bonus.confirm;
   el.gameBonusNote.textContent = bonus.text;
@@ -2040,9 +2045,10 @@ function renderChips(room, me) {
   el.gameBonusQuestion.textContent = bonus.confirm ? bonus.text : "";
 }
 
-// Ansage von Titel und Interpret (Bonus): eigener Schritt, bis der Spieler am Zug oder der Spielleiter weitermacht.
+// Ansage für den Bonus (Titel und Interpret bzw. bonusText der Edition): eigener Schritt, bis der Spieler am Zug oder
+// der Spielleiter weitermacht.
 function renderAnnounce(room, me) {
-  const announce = Rooms.announceState(room, me);
+  const announce = Rooms.announceState(room, me, roomBonusText(room));
   el.gameAnnounce.hidden = !announce.show;
   el.gameAnnounceText.textContent = announce.text;
   el.gameAnnounceHint.textContent = announce.hint;
