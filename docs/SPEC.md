@@ -17,8 +17,8 @@ Hauptzielgerät ist das **iPhone** (als installierte PWA). Zusätzlich soll die 
 Diese Punkte sind entschieden und sollen nicht neu diskutiert werden.
 
 - **Name:** Ohrenzeuge. Überall verwenden: App-Titel, Manifest, Karten-PDF, Projektnamen (`Ohrenzeuge.Web` usw.). Im Prototyp steht noch „HittingStar". Das ist überall zu ersetzen, auch bei `localStorage`-Schlüsseln (Präfix `oz-`).
-- **Wiedergabe ausschließlich über MusicKit JS v3** (`https://js-cdn.music.apple.com/musickit/v3/musickit.js`). Der Nutzer hat ein Apple-Music-Abo und ein Apple-Developer-Konto (bezahlte Mitgliedschaft) für den MusicKit-Schlüssel.
-- **Kein Spotify, kein YouTube** (entschieden am 14.10.2026, auch für den Multiplayer). Spotify verbietet Spiele und Quizspiele in seiner Developer Policy, spielt im Browser nur mit Premium, liefert für neue Apps keine 30-Sekunden-Vorschauen mehr und verlangt im Entwicklungsmodus eine Freischaltliste je Nutzer. YouTube verbietet verstecktes Video bzw. reine Tonwiedergabe, der sichtbare Player würde den Song verraten. Apple Music ist die einzige Quelle: Ohne Abo laufen die 30-Sekunden-Vorschauen für jeden, ohne Konto und ohne installierte App.
+- **Wiedergabe über MusicKit JS v3** (`https://js-cdn.music.apple.com/musickit/v3/musickit.js`). Der Nutzer hat ein Apple-Music-Abo und ein Apple-Developer-Konto (bezahlte Mitgliedschaft) für den MusicKit-Schlüssel. **Einzige zweite Quelle:** eigene MP3-Dateien des Servers (entschieden am 17.10.2026, Abschnitt 18). Hat eine Karte eine Datei, wird immer die Datei gespielt; Apple Music ist dann der Rückfall.
+- **Kein Spotify, kein YouTube** (entschieden am 14.10.2026, auch für den Multiplayer). Spotify verbietet Spiele und Quizspiele in seiner Developer Policy, spielt im Browser nur mit Premium, liefert für neue Apps keine 30-Sekunden-Vorschauen mehr und verlangt im Entwicklungsmodus eine Freischaltliste je Nutzer. YouTube verbietet verstecktes Video bzw. reine Tonwiedergabe, der sichtbare Player würde den Song verraten. Apple Music ist der einzige Streamingdienst (neben eigenen Dateien, Abschnitt 18): Ohne Abo laufen die 30-Sekunden-Vorschauen für jeden, ohne Konto und ohne installierte App.
 - **Ohne Anmeldung bei Apple Music** spielt MusicKit nur 30-Sekunden-Vorschauen. Die App muss das erkennen, dem Nutzer anzeigen und trotzdem funktionieren.
 - **Windows-PC:** Die installierte Apple-Music-App für Windows lässt sich aus einer Web-App heraus **nicht** steuern. Auf dem PC läuft die Wiedergabe deshalb ebenfalls über MusicKit JS im Browser (Edge oder Chrome). Bitte keine Versuche, die Windows-App fernzusteuern.
 - **Backend: ASP.NET Core (C#)**, Minimal API. Der Nutzer programmiert hauptsächlich in C#. Ziel-Framework: aktuelle .NET-LTS-Version. Vorher mit `dotnet --list-sdks` prüfen, welche SDKs installiert sind, und den Nutzer informieren, falls ein SDK fehlt.
@@ -79,11 +79,12 @@ Karte:
 - `work`, `type`, `workYear`: **optional.** Bei „Kino & Serie" stehen hier Film oder Serie, Typ und Erscheinungsjahr. Andere Editionen können sie weglassen (Weihnachten oder K-Pop haben kein Werk). Die Oberfläche blendet fehlende Felder einfach aus.
 - `cast: true`: Interpret ist ein Ensemble oder eine Synchronfassung („Deutscher Film-Cast"). Die Suche läuft dann über Songtitel und Werktitel statt über den Interpreten.
 - `appleId`: optional fest hinterlegte Apple-Music-Song-ID. Ist sie leer, sucht die App selbst (Abschnitt 8.2).
+- `audio`: **optional**, Dateiname einer eigenen MP3 im Musikordner der Edition (Abschnitt 18). Ist die Datei da, hat sie Vorrang vor Apple Music.
 - `workImage`: **optional**, Adresse (`https://`) eines Titelbilds für das Werk. Normalerweise nicht nötig, weil der Server Titelbilder selbst findet (Abschnitt 4.4); ist sie gesetzt, lädt der Server genau dieses Bild statt zu suchen. Andere Adressen gelten als Fehler (Abschnitt 4.2).
 
 ### 4.2 Validierung beim Start
 
-Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe, `workImage` ohne `https://`. Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
+Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe, `workImage` ohne `https://`, ungültiges `audio` (Regeln in 18.3). Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
 
 ### 4.3 Neue Edition hinzufügen
 
@@ -120,9 +121,12 @@ Browser / iPhone-PWA ──HTTPS──> Reverse Proxy ──HTTP──> Docker-C
                                                      ├─ wwwroot/        statisches Frontend (PWA)
                                                      ├─ /api/...        kleine JSON-API
                                                      ├─ editions/       Editionsdateien (im Image oder gemountet)
-                                                     └─ /data (Volume)  overrides.json, work-images/
+                                                     ├─ /data (Volume)  overrides.json, work-images/
+                                                     └─ /data/audio     eigene MP3-Dateien und Cover (Abschnitt 18)
 Browser ──direkt──> Apple (MusicKit JS, Apple Music API, Audio-Streams)
 ```
+
+Seit Abschnitt 18 liefert das Backend außerdem die eigenen MP3-Dateien aus (nur nach Musik-Code bzw. im Raum) und hat Vorrang vor Apple. Für Karten ohne Datei bleibt alles wie unten beschrieben.
 
 Das Backend hat nur wenige Aufgaben:
 
@@ -336,7 +340,7 @@ Entschieden am 15.10.2026: Das Image baut eine GitLab-Pipeline (`.gitlab-ci.yml`
 
 ## 12. Nicht Teil von Version 1
 
-Nur notieren, nicht bauen: Benutzerkonten, Bearbeiten von Editionen in der Oberfläche, Import aus Excel, native App. Spotify und YouTube sind endgültig verworfen (Abschnitt 2).
+Nur notieren, nicht bauen: Benutzerkonten, Bearbeiten von Editionen in der Oberfläche, Import aus Excel, native App. Spotify und YouTube sind endgültig verworfen (Abschnitt 2). Eigene Musikdateien kommen erst nach Version 1 als Meilenstein 11 (Abschnitt 18).
 
 Der **Online-Multiplayer** ist ebenfalls nicht Teil von Version 1, kommt aber als Meilenstein 10 danach (Abschnitt 17).
 
@@ -376,6 +380,7 @@ Nach jedem Meilenstein kurz zusammenfassen, was fertig ist, wie man es testet un
 Damit ist Version 1 (die App für gedruckte Karten) fertig. Erst danach:
 
 10. **Online-Multiplayer** nach Abschnitt 17, in den Schritten 10a bis 10g aus 17.7 (10f entfällt). Jeder Schritt wird einzeln abgenommen.
+11. **Eigene Musikdateien** nach Abschnitt 18, in den Schritten 11a bis 11c aus 18.9. Jeder Schritt wird einzeln abgenommen.
 
 ## 16. Vorbereitung durch den Nutzer (nicht Aufgabe von Claude)
 
@@ -398,7 +403,7 @@ Mehrere Spieler an verschiedenen Orten spielen eine Runde Ohrenzeuge gemeinsam, 
 ### 17.2 Ton
 
 - Jedes Gerät spielt selbst über MusicKit JS. **Spieler mit Apple-Music-Abo** können den ganzen Song hören, **alle anderen die 30-Sekunden-Vorschau** (kein Konto, keine App nötig). **Sobald ein Spieler im Raum nur die Vorschau hat, spielen alle die Vorschau** (User-Entscheidung 15.10.2026: Ganzer Song und Vorschau laufen an verschiedenen Stellen, gemeinsames Mithören klappt sonst nicht). Das Gerät zeigt an, was es spielt und warum.
-- Der Server schickt nur das Startsignal, keine Audiodaten und keine Weiterleitung von Streams.
+- Der Server schickt nur das Startsignal, keine Audiodaten und keine Weiterleitung von Streams. Ausnahme seit Abschnitt 18: Karten mit eigener Datei holt jedes Gerät als MP3 vom Server (Vorrang vor Apple); Startsignal und gemeinsame Wiedergabe bleiben gleich. „Vorschau für alle“ gilt nur für Karten, die über Apple laufen.
 - Genaue Gleichzeitigkeit ist nicht nötig, weil jeder für sich hört. Ein grober Start (Signal mit Serverzeit) genügt.
 - Vorschauen sind ein Ausschnitt aus der Songmitte. Das ist im Spiel in Ordnung.
 
@@ -558,3 +563,74 @@ Die Zugfrist gilt nur in `guess`; nach dem Legen läuft nur noch die Frist zum A
 **`room.game`** zusätzlich: je Zeitleiste `chips`; `placedGap` (nur `challenge`; die Karte steht noch nicht in der Zeitleiste), `challenges` (`[{ playerId, gap }]`, nur `challenge`), `passed` (Spieler-Ids, nur `challenge`), `bonus` (`null` | `claimed` | `confirmed` | `rejected`). `reveal` zusätzlich: `takenBy` (wer die Karte bekommen hat, `null` = weg) und `challenges` (`[{ playerId, gap, correct }]`). `draw` bleibt unverändert; in `challenge` steht nirgends etwas über den gezogenen Song (Hub-Test über alle Chip-Fälle mit `Spoilers.AssertNone`).
 
 **Gerät:** Der Spieler am Zug sieht „Du hast 2 Chips.“ mit „Song überspringen (1 Chip)“, „Karte kaufen (3 Chips)“ (nur mit der Regel) und „Ich kenne Titel und Interpret“; Knöpfe ohne genug Chips sind gesperrt. Der Countdown oben zeigt „zum Anzweifeln“ (wer noch entscheiden muss, am lautesten), „bis zur Auflösung“ (schon entschieden) bzw. „Die anderen zweifeln an“ (Spieler am Zug). Im Schritt Anzweifeln sehen alle die Zeitleiste des Spielers am Zug mit „Ben hat hier gelegt“, vergebenen Lücken („Cleo zweifelt hier an“) und, wer darf, freien Lücken zum Wählen; „Anzweifeln: vor 1985 (1 Chip)“ schickt ab, „Kein Zweifel“ verzichtet. Darunter „Noch unentschieden: …“, für den Spielleiter „Jetzt auflösen“. Die Auflösung nennt das Ergebnis mit Anzweifler bzw. Kauf; die Karte ist in der Zeitleiste dessen hervorgehoben, der sie bekommen hat. **Ansage als eigener Schritt** (User-Entscheidung 16.10.2026, damit der Spieler in Ruhe ansagen kann): Hat der Spieler am Zug „Ich kenne Titel und Interpret“ getippt, kommt **nach dem Legen und Anzweifeln, direkt vor dem Auflösen** die Phase `announce`; ohne Ansage wird wie bisher sofort aufgelöst. Die Ansage unterbricht das Legen bewusst nicht: Sonst ließe sich damit Bedenkzeit schinden. Und sie kommt nach dem Anzweifeln, damit Titel und Interpret den Anzweiflern nicht helfen. `announce` folgt auf jedes Auflösen (alle entschieden, „Jetzt auflösen“, Frist zum Anzweifeln um, Karte gekauft, Zugfrist um) und hat keine Frist (`game.deadline` = `null`). Die Karte steht noch in keiner Zeitleiste, `reveal` fehlt; `placedGap`/`challenges`/`passed` bleiben im Stand. Alles außer `EndAnnouncement` ist gesperrt (`wrong-phase`). „Ansage fertig“ (Spieler am Zug) bzw. „Ansage beenden“ (Spielleiter) löst auf, so wie es vor der Ansage feststand. Geht in der Ansage ein Anzweifler, zählt sein Zweifel nicht; geht der Spieler am Zug, zieht der Nächste. Gerät: großer Kasten „Sag jetzt Titel und Interpret laut an.“ bzw. „Ben sagt jetzt Titel und Interpret an.“; vor dem Tippen auf „Ich kenne Titel und Interpret“ fragt das Gerät nach, vorher steht „Du sagst Titel und Interpret vor dem Auflösen an.“ Die Bonus-Frage mit „Bonus bestätigen“ / „Ablehnen“ steht für den Spielleiter unter Titel und Interpret, alle anderen sehen nur den Hinweis. Die Spielerliste zeigt die Chips je Spieler. Im Formular „Regeln anpassen“ gibt es für die Frist zum Anzweifeln „ohne Frist“.
+
+## 18. Eigene Musikdateien (Meilenstein 11, nach Version 1)
+
+Entschieden am 17.10.2026 (Grundsatzentscheidung, Idee vom 15.10.2026; überarbeitet am selben Tag nach Rückmeldung des Users). Neben Apple Music kann der Server eigene MP3-Dateien ausliefern. **Gibt es zu einer Karte eine Datei, wird immer die Datei gespielt; Apple Music ist nur noch der Rückfall.** Spotify und YouTube bleiben verworfen (Abschnitt 2).
+
+### 18.1 Rechte und Zugang
+
+- Die Dateien besorgt und verantwortet der Betreiber des Servers (Privatkopien eigener CDs, DRM-freie Käufe; Downloads aus Apple Music sind DRM-geschützt und taugen nicht). **Musikdateien und daraus gewonnene Cover kommen nie ins Repository und nie ins Image**, nur in Ordner auf dem Server (18.4). `.gitignore` und `.dockerignore` schließen `*.mp3` aus.
+- Weil jeder ohne PIN einen Raum eröffnen kann, wären die Dateien ohne Sperre für jeden im Internet hörbar (öffentliche Zugänglichmachung, über das private Spiel hinaus). Deshalb gibt es einen **Musik-Code** `App:MusicCode`, getrennt von der Admin-PIN (wer Musik hören darf, darf nicht automatisch Zuordnungen ändern). Leer heißt: Dateien sind gesperrt (nicht: offen), alle Karten laufen über Apple; gibt es dann Karten mit Datei, steht beim Start eine Warnung im Log.
+- Wer den Code einmal eingibt (`POST /api/music/unlock`), bekommt ein Cookie (HttpOnly, Secure hinter HTTPS, SameSite=Strict, signiert über ASP.NET Data Protection, 180 Tage). Ein Cookie statt Header, weil ein `<audio>`-Element keine eigenen Header schickt. Die Schlüssel der Data Protection liegen unter `{App:DataPath}/keys`, damit das Cookie einen Neustart des Containers übersteht. Falsche Codes bremst eine Sperre wie `PinAttemptLimiter` (5 in 15 min je IP).
+- **Ohne Cookie** gilt eine Karte mit Datei so, als hätte sie keine: Sie läuft über Apple, falls sie eine Apple-ID hat, sonst ist sie nicht spielbar. Das Gerät zeigt dann einen Hinweis mit Eingabe des Musik-Codes (`askDialog`, kein `prompt()`).
+- **Raum:** Ob ein Raum Dateien spielt, entscheidet das Musik-Cookie dessen, der ihn eröffnet (`room.files`, in der Lobby angezeigt: „Mit eigenen Musikdateien“ bzw. „Nur Apple Music – Musik-Code fehlt“). Mitspieler brauchen den Code nicht; sie sind vom Spielleiter eingeladen, und ihr Zugriff gilt nur für die jeweils aktuelle Ziehung (18.6). Wandert die Spielleitung, bleibt `room.files`, wie es beim Eröffnen war.
+
+### 18.2 Datei zuerst, Apple als Rückfall (je Karte)
+
+- Jede Karte jeder Edition kann eine Datei haben (Feld `audio`, 18.3). Kein Feld `source` an der Edition; Editionen mit und ohne Dateien sowie gemischte Editionen funktionieren gleich.
+- **Reihenfolge je Karte:** Datei vorhanden (und Zugriff, 18.1) → Datei. Sonst gültige Apple-ID (`EffectiveAppleId`) → Apple Music wie bisher. Sonst nicht spielbar.
+- Für Karten, die über die Datei laufen, entfallen Apple-Anmeldung, Katalogsuche und „Falscher Song?“. Zuordnungen und Apple-Suche bleiben für den Rückfall bestehen; „Karten vorbereiten“ sucht Apple-IDs nur noch für Karten ohne Datei (18.7).
+- `/api/editions` meldet zusätzlich zu `playableCount` (jetzt: Datei oder Apple-ID) die Zahl `fileCount` (Karten mit vorhandener Datei); die Raum-Eröffnung zeigt je Edition „900 von 1.028 Karten spielbar (300 als Datei)“. `GameDeck.Build` nimmt eine Karte, wenn sie im Raum spielbar ist (mit `room.files` auch über die Datei); derselbe Song aus zwei Editionen nur einmal (gleiche Apple-ID oder gleiche Datei).
+
+### 18.3 Zuordnung und Validierung
+
+- Eine Karte nennt ihre Datei im Feld `audio`, z. B. `"audio": "Hans Zimmer - Time.mp3"`, relativ zum Ordner `{App:AudioPath}/{slug}/`. Unterordner sind erlaubt (`"cd1/07.mp3"`). Originale Dateinamen gehen also; sie verlassen den Server nie (18.5). Eine Zuordnung über die Kartennummer ohne Feld gibt es nicht. `audio` und `appleId` dürfen beide gesetzt sein (die ID ist dann der Rückfall).
+- Fehler (Edition wird übersprungen, 4.2): `audio` absolut, mit `..`, mit `\` oder ohne Endung `.mp3`, zwei Karten derselben Edition mit derselben Datei.
+- Datei fehlt: **kein** Fehler, nur eine Warnung je Edition mit Anzahl und den ersten Kartennummern; die Karte fällt auf Apple zurück. Der Dateiabgleich passiert einmal beim Start (Dauer und Tag-Bereiche, 18.5); neue Dateien gelten nach einem Neustart, wie neue Editionen.
+- `audio`-Felder in Standard-Editionen (`data/editions/`) sind erlaubt; auf Servern ohne die Dateien fällt die Karte still auf Apple zurück. Ob und wann die vorhandenen Editionsdateien `audio`-Felder bekommen, entscheidet der User (Editionsdateien nicht ungefragt ändern).
+
+### 18.4 Ablage und Format
+
+- Ordner `App:AudioPath`, im Image `/data/audio` (Unterordner des Daten-Volumes); Compose bindet einen Server-Ordner schreibgeschützt ein (wie `editions-custom`, Abschnitt 4.5), Kubernetes nutzt einen Unterordner im vorhandenen hostPath. Leer konfiguriert oder nicht vorhanden: keine Dateien, alle Karten über Apple, nur Info im Log.
+- **Nur MP3** (läuft in jedem Browser, auch auf dem iPhone). Empfehlung für die Doku: 128 kbit/s, das reicht fürs Raten. Andere Formate (M4A, FLAC …) wandelt der Betreiber vorher selbst um; im Image gibt es kein ffmpeg.
+- **Cover-Dateien** neben der MP3: gleicher Name mit `.jpg` oder `.png` (`Hans Zimmer - Time.jpg`), Vorrang `.jpg`. Aus Tags gewonnene Cover (18.7) liegen beschreibbar unter `{App:DataPath}/covers/{slug}/{card}.{jpg|png}`, weil der Musikordner schreibgeschützt ist.
+- Speicher: bei 128 kbit/s etwa 1 MB je Minute, ein Song rund 3,5 MB; eine Edition mit 1.000 Karten rund 3,5 GB (bei 192 kbit/s rund 5 GB).
+
+### 18.5 Spoiler-Schutz
+
+- **Keine Tags an die Geräte:** Der Server überspringt beim Ausliefern ID3v2 am Dateianfang (samt Footer) sowie ID3v1 und APEv2 am Ende und liefert nur die MPEG-Daten dazwischen. Die Dateien auf dem Server bleiben unverändert. Titel, Interpret und Cover aus den Tags kommen damit weder in den Browser noch auf den Sperrbildschirm. Bereiche und Dauer (aus dem Xing/Info- bzw. VBRI-Kopf, sonst durch Zählen der MPEG-Frames) ermittelt der Server beim Start und hält sie im Speicher.
+- **Keine sprechenden Adressen:** Der Dateiname geht nie an ein Gerät. Im Einzelspiel lautet die Adresse `/api/editions/{slug}/cards/{card}/audio` (die Nummer steht ohnehin auf der gedruckten Karte), im Raum enthält sie nur einen Zufallswert je Ziehung (18.6). Cover analog unter `…/cover` (Einzelspiel) bzw. `/api/rooms/audio/{token}/cover`, im Raum erst ab dem Auflösen abrufbar (vorher 404).
+- **Antwort:** `Content-Type: audio/mpeg`, kein `Content-Disposition` mit Namen, `Cache-Control: no-store` (wie alle `/api`-Antworten), Range-Anfragen mit 206 (Safari spielt sonst nicht). Der Service Worker cacht `/api/*` ohnehin nie.
+- **Sperrbildschirm:** Ohne MusicKit gehört die Media Session der App allein; dort steht zuverlässig nur „Kino & Serie · 0042 / Ohrenzeuge“ (8.3, für Datei-Karten kein Best-effort mehr).
+- Grenze wie bei Apple (17.5): Wer schummeln will, schlägt die Kartennummer in `/api/editions/{slug}/cards` nach. Für private Runden hinnehmbar.
+
+### 18.6 Wiedergabe
+
+- **Abspieler:** ein einziges `<audio>`-Element der App statt MusicKit, für Datei-Karten im Einzelspiel und im Raum. Es wird beim ersten Tipp seit dem Laden freigeschaltet (im Tipp kurz stumm abgespielt) und danach für jeden Song wiederverwendet (neue Quelle, `play()`); so darf iOS auch ohne neuen Tipp starten. Das ist dokumentiertes Safari-Verhalten und ersetzt für Datei-Karten die undokumentierten MusicKit-Kniffe (`deferPlayback`, `_playbackErrorDialog`, `prepareToPlay`). Vorbereiten = Quelle setzen mit `preload="auto"`. Der Lautstärkeregler (8.7) wirkt auf beide Abspieler. Eine gemeinsame Schnittstelle in `app.js` kapselt beide, damit Spielablauf, Auflösen und Raum nicht doppelt verzweigen.
+- **Einzelspiel:** `/api/editions/{slug}/cards` meldet je Karte `hasAudio` (Datei vorhanden und Cookie gültig) und `durationMs`; damit entscheidet das Gerät zwischen Datei und Apple. Keine Apple-Anmeldung nötig, solange die Karte über die Datei läuft; der Hinweis „nur Vorschau“ gilt nur für Apple-Karten.
+- **Raum:** Der Server entscheidet je Ziehung. `draw` bekommt für Datei-Karten statt der `appleId` (dann `null`) das Feld `audio` = `/api/rooms/audio/{token}`; `token` sind 128 Bit Zufall je Ziehung, gültig nur, solange diese Ziehung die aktuelle ist (bis zur nächsten Ziehung oder bis der Raum endet), ohne Cookie und ohne Platz-Schlüssel in der Adresse (der stünde sonst in Proxy-Logs). Die Adresse verrät nichts über das hinaus, was `draw` ohnehin enthält. `DrawView` ändert sich damit bewusst; `GameTests.DrawView_CarriesNoSongData` und `Spoilers.AssertNone` werden um `audio` und `clip` erweitert und prüfen, dass darin nichts aus Titel, Interpret, Jahr oder Dateiname steht.
+- **Gemeinsame Wiedergabe** (17.9) bleibt unverändert: Startsignal `startsAt`, `game.playback`, `SongHeard`, „Mithören“, Uhrabgleich. Jedes Gerät lädt die Datei, sobald die Ziehung ankommt, und startet zu `startsAt`.
+- **„Vorschau für alle“** (17.2, `room.previewOnly`) gilt nur für Karten, die über Apple laufen; Datei-Karten hören alle ganz, auch ohne Apple-Konto.
+- **30 Sekunden bei Dateien** (User-Entscheidung 17.10.2026): Wo bei Apple die 30-Sekunden-Vorschau liefe (Raumregel „Nur 30-Sekunden-Vorschau“, `alwaysPreview`), spielt eine Datei-Karte ein **zufälliges 30-Sekunden-Stück**, nie in den ersten und letzten 5 s (Ein- und Ausblenden). Start gleichverteilt in [5 s, Dauer − 35 s]; Songs unter 40 s spielen von 5 s bis Dauer − 5 s bzw. ganz, wenn sie kürzer als 15 s sind. Jede Ziehung würfelt neu, auch dieselbe Karte in einem späteren Spiel. Im Raum würfelt der Server (Dauer aus 18.5, `IGameRandom`) und schickt `draw.clip` = `{ startMs, endMs }` (sonst `null`); alle Geräte spielen dasselbe Stück, `game.playback.position` zählt ab Song-Anfang. Am Stück-Ende hält das Gerät an; „Play“ danach beginnt wieder beim Stück-Anfang. Für Apple-Karten bleibt die Vorschau von Apple. Das Einzelspiel kennt keine Vorschau-Regel und spielt Dateien immer ganz.
+- **Karten-PDF, QR-Codes, Kartenlinks** bleiben unverändert.
+
+### 18.7 Cover und Songdetails beim Auflösen
+
+- Das Cover soll beim Auflösen möglichst immer sichtbar sein. Reihenfolge je Karte: Cover-Datei neben der MP3 (`.jpg`, dann `.png`, 18.4) → aus den Tags gewonnenes Cover unter `{DataPath}/covers/` → Apple-Cover, falls die Karte eine Apple-ID hat → ohne Cover. Das Werk-Titelbild (4.4) bleibt davon unberührt.
+- Beim Auflösen bekommt das Gerät die Cover-Adresse (Einzelspiel: `/cards` meldet `hasCover`; Raum: `reveal.cover`), nie vorher.
+- **Songdetails** (User-Entscheidung 17.10.2026): Jahr, Titel, Interpret und Werk kommen wie immer aus der Edition (sie sind die „richtige“ Antwort). Die Zusatzangaben, die bei Apple-Karten von Apple kommen (Album, Veröffentlichungsjahr), liest der Server bei Datei-Karten beim Start aus den Tags (ID3v2 `TALB`, `TDRC` bzw. `TYER`; ID3v1 als Notbehelf). **Fehlt ein Tag und hat die Karte eine Apple-ID, kommt diese Angabe von Apple** über MusicKit, wie bei Apple-Karten (gilt feldweise; dafür braucht das Gerät nur den Developer-Token, keine Anmeldung). Ohne Tag und ohne Apple-ID entfällt die Angabe. Ausgeliefert wird erst beim Auflösen: im Einzelspiel über `GET /api/editions/{slug}/cards/{card}/details` (`{ album, releaseYear, cover }`, Musik-Cookie nötig), im Raum in `reveal` (`album`, `releaseYear`, `cover`).
+- **„Karten vorbereiten“ bekommt eine zweite Option** „Cover aus den MP3-Dateien übernehmen“ (mit Admin-PIN, falls gesetzt): Der Server liest für alle Karten mit Datei und ohne Cover-Datei das eingebettete Bild aus den Tags (ID3v2 `APIC`, bevorzugt Typ „Front Cover“, sonst das erste) und legt es unter `{DataPath}/covers/{slug}/{card}.{jpg|png}` ab. Vorhandene werden nicht überschrieben. Endpunkt `POST /api/editions/{slug}/covers/extract`, Antwort mit Zahlen (übernommen, schon vorhanden, ohne Bild in der Datei); das Gerät zeigt sie wie den Apple-Lauf, ohne Titel. Läuft auf dem Server ohne Netz, deshalb ohne Bremse.
+- Die bisherige Option des Werkzeugs (Apple-IDs suchen) überspringt Karten mit Datei.
+
+### 18.8 Bandbreite
+
+- Ausgeliefert wird per normalem HTTP (Range), kein Audio über SignalR, kein Livestream (HLS/Icecast): Abgeglichen wird ohnehin nur beim Start (17.9), ein Livestream brächte nur Aufwand.
+- Richtwerte bei 128 kbit/s: ein Song an 8 Geräte rund 28 MB, ein Spiel mit 40 Zügen bis rund 1,1 GB Upload vom Server; bei 40 Mbit/s Upload sind 28 MB in etwa 6 s übertragen, die Wiedergabe beginnt schon nach den ersten paar hundert KB. Mitspieler über Mobilfunk laden rund 140 MB je Spiel. Mit einem 30-Sekunden-Stück laden die Geräte per Range nur ab dessen Anfang (Safari lädt dennoch oft bis zum Ende vor). Steht später in `docs/BETRIEB.md`.
+- Der Reverse Proxy davor soll diese Antworten nicht puffern oder in der Größe begrenzen (Hinweis in BETRIEB.md, generisch).
+
+### 18.9 Schritte (jeder einzeln abnehmbar)
+
+- **11a Server:** `audio` in `EditionLoader` samt Validierung und Dateiabgleich (Dauer, Tag-Bereiche), `App:AudioPath`, `App:MusicCode`, Unlock mit Cookie und Bremse, Ausliefern ohne Tags mit Range, Cover-Endpunkte samt Reihenfolge, `covers/extract`, Album/Veröffentlichungsjahr aus den Tags und `…/details`, `playableCount`/`fileCount`, `hasAudio`/`durationMs`/`hasCover` in `/cards`; Compose, Dockerfile, `.gitignore`/`.dockerignore`, `docs/BETRIEB.md`, `docs/EDITIONEN.md`. Tests mit kleinen erzeugten MP3-Dateien samt ID3v1/ID3v2 (mit `APIC`)/APE (Tags weg, Range stimmt, Dauer stimmt, ohne Cookie 401, Pfad mit `..` abgelehnt, Cover übernommen). Abnahme: Testedition mit drei Dateien, ausgelieferte Datei ohne Tags (Prüfung mit einem Tag-Leser).
+- **11b Einzelspiel:** Abspieler-Schnittstelle, `<audio>`-Abspieler, Datei vor Apple, Musik-Code-Dialog, Cover und Songdetails beim Auflösen (Tags, sonst Apple über die Apple-ID), „Karten vorbereiten“ mit Cover-Option. Abnahme auf PC und iPhone: Karte scannen, Datei spielt ohne Apple-Anmeldung, Sperrbildschirm zeigt nur „… · 0042“, Cover erscheint erst beim Auflösen.
+- **11c Raum:** `room.files`, `draw.audio` mit Token, `draw.clip` mit Zufallsstück, Stapel mit Datei oder Apple-ID, `previewOnly` nur für Apple-Karten, `reveal.cover`/`album`/`releaseYear`, Spoiler-Tests erweitert, TESTPLAN ergänzt. Abnahme: gemischte Runde mit einem iPhone ohne Apple-Konto (Datei-Karten laufen dort ganz und starten von selbst), dann mit „Nur 30-Sekunden-Vorschau“ (alle hören dasselbe Zufallsstück, nie den Anfang).

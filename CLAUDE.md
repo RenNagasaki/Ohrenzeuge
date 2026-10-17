@@ -11,7 +11,7 @@
 - Niemals Geheimnisse (`*.p8`, Tokens, PINs) ins Repository schreiben.
 - Bei NuGet-Fehler 401: Repository-`nuget.config` mit `<clear />` und nur nuget.org verwenden.
 - **Keine CDN-/Tunnel-Dienste im Projekt** (User-Entscheidung 2026-10-15, auch nicht in Doku oder Testanleitungen): Der Container lauscht normal auf `0.0.0.0:8080`; DNS, Router, Kubernetes, nginx davor verwaltet der User selbst. Nur generisch „hinter einem Reverse Proxy“ (Forwarded Headers, Cache-Header). Das Image baut die GitLab-Pipeline (`.gitlab-ci.yml`, Linux-Runner).
-- Nur Apple Music als Quelle. Spotify und YouTube sind endgültig verworfen (SPEC §2), auch für den späteren Online-Multiplayer (Meilenstein 10, SPEC §17, erst nach Version 1).
+- Quellen: Apple Music und eigene MP3-Dateien des Servers (Grundsatzentscheidung 2026-10-17, SPEC §18, Meilenstein 11: je Karte Datei zuerst, Apple nur Rückfall; Zuordnung nur über Kartenfeld `audio`; Musik-Code `App:MusicCode` mit Cookie; Tags beim Ausliefern entfernt; Raum-Adresse mit Zufallstoken je Ziehung; „Nur Vorschau“ = zufälliges 30-s-Stück ohne erste/letzte 5 s; Cover: Bilddatei neben der MP3, sonst aus den Tags per „Karten vorbereiten“, sonst Apple; Album/Veröffentlichungsjahr aus den Tags, fehlende feldweise von Apple über die Apple-ID; wartet auf Freigabe, nichts umgesetzt). Musikdateien nie ins Repository oder Image. Spotify und YouTube sind endgültig verworfen (SPEC §2).
 - Wenn etwas aus der Spezifikation technisch nicht geht: Ursache erklären und Alternativen vorschlagen, statt still den Umfang zu ändern.
 
 ## Stand und Struktur
