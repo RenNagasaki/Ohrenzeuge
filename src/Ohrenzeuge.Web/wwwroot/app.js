@@ -320,8 +320,10 @@ async function init() {
 }
 
 // Kartenlink aus Adresszeile oder Scanner öffnen. Wie beim Kürzel gilt die Edition auch, wenn sie nicht aktiv ist.
-function openCardLink({ slug, card }) {
+// Unbekannte Edition: erst die Liste neu laden – die App kann seit vor dem Hinzufügen einer Edition offen sein.
+async function openCardLink({ slug, card }, fresh = false) {
   if (!state.editions.has(slug)) {
+    if (!fresh && await refreshEditions()) return openCardLink({ slug, card }, true);
     setStatus("Scanne eine Karte, um zu starten.");
     notice(`Diese Karte gehört zur Edition „${slug}“, die es auf diesem Server nicht gibt.`);
     return;
@@ -933,6 +935,16 @@ async function enterMusicCode() {
 }
 
 // Editionen und Karten neu vom Server holen (hasAudio, hasCover und die Zahlen hängen am Musik-Code).
+// Editionen still neu laden (unbekannte Edition gescannt oder eingetippt). true = geklappt.
+async function refreshEditions() {
+  try {
+    await loadEditions();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function reloadCards() {
   try {
     await loadEditions();
@@ -1000,7 +1012,7 @@ async function connect() {
 
 // Akzeptiert "KS-42", "KS42" oder nur "42". Bei reiner Zahl gilt die einzige aktive Edition; sind mehrere
 // aktiv, kommen nur die mit dieser Karte infrage, und bei mehr als einer fragt die App nach.
-function loadFromInput(text) {
+async function loadFromInput(text, fresh = false) {
   if (state.editions.size === 0) return;
   const parsed = Ed.parseCardInput(text);
   if (!parsed) {
@@ -1009,6 +1021,7 @@ function loadFromInput(text) {
   }
   const result = Ed.resolveEdition(parsed, [...state.editions.values()], state.active, state.edition && state.edition.slug);
   if (result.error === "unknown-code") {
+    if (!fresh && await refreshEditions()) return loadFromInput(text, true);
     setStatus(`Eine Edition mit dem Kürzel ${parsed.code} gibt es nicht.`);
   } else if (result.error === "no-card") {
     setStatus(`Die Karte ${parsed.card} gibt es in keiner aktiven Edition.`);
