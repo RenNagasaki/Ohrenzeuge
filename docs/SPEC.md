@@ -375,7 +375,7 @@ Nach jedem Meilenstein kurz zusammenfassen, was fertig ist, wie man es testet un
 
 Damit ist Version 1 (die App für gedruckte Karten) fertig. Erst danach:
 
-10. **Online-Multiplayer** nach Abschnitt 17, in den Schritten 10a bis 10g aus 17.7. Jeder Schritt wird einzeln abgenommen.
+10. **Online-Multiplayer** nach Abschnitt 17, in den Schritten 10a bis 10g aus 17.7 (10f entfällt). Jeder Schritt wird einzeln abgenommen.
 
 ## 16. Vorbereitung durch den Nutzer (nicht Aufgabe von Claude)
 
@@ -462,7 +462,7 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 - Anzeigename 1–20 Zeichen, eindeutig im Raum; 2 bis 8 Spieler.
 - Ein Raum endet nach 30 min ohne Aktivität, spätestens nach 6 h, sonst nach Spielende.
 
-**Tisch-Ansicht und Ton am Tisch:** Ja, als später Schritt (10f). Ein PC oder Fernseher tritt als „Tisch“ bei (kein Spieler, zählt nicht zu den 8): zeigt alle Zeitleisten groß, wer am Zug ist, Fristen und die Auflösung. Der Raum kann „Ton nur am Tisch“ einstellen; dann bleiben die Handys stumm und dienen nur zum Legen und Anzweifeln.
+**Tisch-Ansicht und Ton am Tisch:** Entfällt (User-Entscheidung 17.10.2026: kein Anwendungsfall). Ursprünglich als Schritt 10f geplant: ein PC oder Fernseher als „Tisch“ (kein Spieler) mit Großanzeige aller Zeitleisten und der Raumeinstellung „Ton nur am Tisch“. Umgesetzt wurde davon nichts.
 
 ### 17.7 Schritte (jeder einzeln abnehmbar)
 
@@ -471,7 +471,7 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 - **10c Ziehen und Start:** Spiel starten, Startkarten, Reihenfolge, Server zieht (nur Karten mit Apple-ID, nicht doppelt), Startsignal, jedes Gerät bereitet vor und spielt; Raumeinstellung „Sofort abspielen“ (Standard an, sonst Knopf „Mithören“; Rückfall auf den Knopf, wenn ein Gerät den Start verweigert), iPhone-Test zum Start ohne Tipp (17.5). Karte verwerfen. Abnahme: alle hören denselben Song, niemand sieht vorher Titel oder Jahr.
 - **10d Zeitleiste, Legen und Auflösen:** Zeitleiste je Spieler, Legen in eine Lücke, Zugfrist, Auflösen mit Jahr/Titel/Interpret/Cover, richtig/falsch, gleiches Jahr, nächster Zug, Zug überspringen, Sieg bei Zielzahl, Spiel beenden. Abnahme: ganzes Spiel ohne Chips bis zum Sieg.
 - **10e Chips:** Anzweifeln als eigener Schritt (Frist optional) mit einmaligen Lücken, Karte an den richtigen Anzweifler, Song überspringen, Karte kaufen, Bonus mit Bestätigung, Höchstmaß. Abnahme: alle Chip-Fälle in einer Runde.
-- **10f Tisch-Ansicht:** Tisch-Gerät, Großanzeige am PC, „Ton nur am Tisch“.
+- **10f Tisch-Ansicht:** entfällt (User-Entscheidung 17.10.2026, siehe 17.6).
 - **10g Abschluss:** `docs/TESTPLAN.md` um Multiplayer ergänzen, README und CLAUDE.md nachziehen, Testlauf auf dem Server hinter dem Reverse Proxy.
 
 Tests in jedem Schritt: Spielregeln und Raumverwaltung mit xUnit (ohne Netz), Hub mit einem echten SignalR-Client gegen `WebApplicationFactory`, reine Frontend-Logik als node:test.
