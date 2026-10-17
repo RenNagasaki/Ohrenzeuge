@@ -173,3 +173,18 @@ Einmal auf dem echten Server (Ingress bzw. Reverse Proxy mit HTTPS, BETRIEB.md A
 - [ ] **Ein ganzes Spiel** mit drei Geräten über den Server bis zum Sieg (Abschnitte 13–16 im Schnelldurchlauf), dabei mindestens einmal Anzweifeln, „Karte kaufen“ und Bonus.
 - [ ] **Neustart beendet Räume:** `kubectl rollout restart deployment/ohrenzeuge -n ohrenzeuge` (bzw. `docker compose restart ohrenzeuge`) während eines Raums → die Geräte melden „Den Raum … gibt es nicht mehr.“ und zeigen das Einzelspiel; ein neuer Raum lässt sich eröffnen. Zuordnungen sind erhalten (Abschnitt 10).
 - [ ] Log nach dem Lauf (`kubectl logs deployment/ohrenzeuge -n ohrenzeuge` bzw. `docker compose logs ohrenzeuge`): keine Ausnahmen aus `RoomHub` oder `RoomSweeper`.
+
+## 18. Eigene Musikdateien im Einzelspiel
+
+Vorbereitung: Musik-Code gesetzt (`App:MusicCode`, BETRIEB.md §11), eine Edition mit `audio`-Feldern und den MP3s auf dem Server, darunter eine Karte mit Bilddatei neben der MP3, eine mit Cover nur in den Tags und eine, deren Datei fehlt, die aber eine Apple-ID hat.
+
+- [ ] Ohne Code: Oben erscheint der Knopf „Musik-Code“. Karten mit Datei laufen über Apple (falls Apple-ID) oder gar nicht.
+- [ ] „Musik-Code“ antippen, falschen Code eingeben → „Der Musik-Code ist falsch.“, das Fenster bleibt offen. Richtigen Code eingeben → Knopf verschwindet, Hinweis „Musik-Code gespeichert …“.
+- [ ] iPhone **ohne** Apple-Music-Anmeldung: Karte mit Datei scannen → „Bereit.“ (ohne „Vorschau“), Play startet sofort den ganzen Song; Pause, „Von vorn“ und das Ende („Zu Ende. …“, danach Play von vorn) verhalten sich wie bei Apple.
+- [ ] Sperrbildschirm und Kontrollzentrum zeigen nur „Edition · 0042“ und „Ohrenzeuge“, keinen Titel und kein Cover.
+- [ ] Vor dem Auflösen stehen nirgends Titel oder Cover. Auflösen → Titel und Interpret aus der Edition, darunter Album und Jahr aus den Tags; kein „Falscher Song?“.
+- [ ] Karte mit Bilddatei neben der MP3: Dieses Bild erscheint beim Auflösen.
+- [ ] „Karten vorbereiten“ → unten „Cover aus den MP3-Dateien übernehmen“ → Zahlen ohne Titel (z. B. „Cover: 2 übernommen, 1 schon vorhanden.“). Danach zeigt die Karte mit Cover nur in den Tags dieses beim Auflösen.
+- [ ] Karte, deren Datei fehlt: läuft über Apple wie bisher, „Falscher Song?“ ist da.
+- [ ] Neuen `App:MusicCode` auf dem Server setzen und neu starten, dann eine Datei-Karte öffnen → Hinweis „Der Musik-Code gilt auf diesem Gerät nicht mehr …“, Knopf „Musik-Code“ ist wieder da, die Karte fällt auf Apple zurück.
+- [ ] PC: Der Lautstärkeregler wirkt auch auf Datei-Karten.

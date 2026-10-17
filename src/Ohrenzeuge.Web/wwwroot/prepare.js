@@ -12,7 +12,7 @@
 
   // Karten ohne gültige Apple-ID, aufsteigend nach Nummer.
   function missingCards(cards) {
-    return [...cards].filter((c) => !c.appleId).sort((a, b) => a.card - b.card);
+    return [...cards].filter((c) => !c.appleId && !c.hasAudio).sort((a, b) => a.card - b.card);
   }
 
   // Wartet ms Millisekunden; ein Abbruch beendet das Warten sofort.

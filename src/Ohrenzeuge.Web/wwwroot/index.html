@@ -25,6 +25,7 @@
   <script src="volume.js" defer></script>
   <script src="matching.js" defer></script>
   <script src="prepare.js" defer></script>
+  <script src="audio.js" defer></script>
   <script src="rooms.js" defer></script>
   <script src="app.js" defer></script>
   <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
@@ -40,6 +41,7 @@
         <input id="volume" type="range" min="0" max="100" step="5">
       </label>
       <button id="keysBtn" class="chip chip-keys" type="button" aria-keyshortcuts="?">Tastenkürzel</button>
+      <button id="musicCodeBtn" class="chip" type="button" hidden>Musik-Code</button>
       <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
     </div>
   </header>
@@ -334,6 +336,11 @@
       <p id="prepareInfo" class="picker-info" aria-live="polite"></p>
       <button id="prepareStart" class="btn btn-primary" type="button">Vorbereiten</button>
       <p id="prepareMissing" class="picker-info prepare-missing" hidden></p>
+      <div id="prepareCovers" class="prepare-covers" hidden>
+        <p class="picker-info">Eigene Musikdateien: Für Karten ohne Bilddatei neben der MP3 übernimmt der Server das Cover aus den Tags der Datei. Vorhandene Cover bleiben.</p>
+        <button id="prepareCoversBtn" class="btn btn-quiet" type="button">Cover aus den MP3-Dateien übernehmen</button>
+        <p id="prepareCoversInfo" class="picker-info" aria-live="polite"></p>
+      </div>
     </div>
   </dialog>
 

@@ -11,6 +11,7 @@ const Match = window.OzMatching;   // Trefferbewertung aus matching.js
 const Prep = window.OzPrepare;     // „Karten vorbereiten“ aus prepare.js
 const Rooms = window.OzRooms;      // Online-Raum aus rooms.js
 const Volume = window.OzVolume;    // Lautstärke aus volume.js
+const Aud = window.OzAudio;        // eigene Musikdateien aus audio.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -33,7 +34,7 @@ const errText = (err) => {
 };
 
 const el = {
-  connect: $("#connectBtn"), notice: $("#notice"), appVersion: $("#appVersion"),
+  connect: $("#connectBtn"), musicCode: $("#musicCodeBtn"), notice: $("#notice"), appVersion: $("#appVersion"),
   volumeBox: $("#volumeBox"), volume: $("#volume"),
   cardEdition: $("#cardEdition"), cardNo: $("#cardNo"), cardStatus: $("#cardStatus"),
   play: $("#playBtn"), restart: $("#restartBtn"), reveal: $("#revealBtn"),
@@ -57,6 +58,7 @@ const el = {
   prepareBtn: $("#prepareBtn"), prepareDialog: $("#prepareDialog"), prepareEditionField: $("#prepareEditionField"),
   prepareEdition: $("#prepareEdition"), prepareCount: $("#prepareCount"), prepareProgress: $("#prepareProgress"),
   prepareInfo: $("#prepareInfo"), prepareStart: $("#prepareStart"), prepareMissing: $("#prepareMissing"),
+  prepareCovers: $("#prepareCovers"), prepareCoversBtn: $("#prepareCoversBtn"), prepareCoversInfo: $("#prepareCoversInfo"),
   stage: $("#stage"), roomStage: $("#roomStage"), roomBtn: $("#roomBtn"),
   roomCode: $("#roomCode"), roomConn: $("#roomConn"), roomQr: $("#roomQr"), roomLink: $("#roomLink"), roomShare: $("#roomShare"),
   roomPlayersHead: $("#roomPlayersHead"), roomPlayers: $("#roomPlayers"), roomStatus: $("#roomStatus"),
@@ -92,6 +94,8 @@ const state = {
   edition: null,        // zuletzt verwendete Edition
   current: null,        // aktuelle Karte aus der API
   appleId: null,        // aufgelöste Apple-Music-ID der aktuellen Karte
+  source: null,         // Abspieler der geladenen Karte: "file" (eigene Datei, SPEC 18) oder "apple"; null = noch keiner
+  files: null,          // Musik-Code laut /api/music: { configured, unlocked }; null = unbekannt
   loadToken: 0,         // verhindert, dass alte Ladevorgänge neue überschreiben
   stopping: false,      // eigenes stop() läuft (kein "Song zu Ende")
   playRequestedAt: 0,   // Zeitpunkt des Tipps auf Abspielen (Messung in der Konsole)
@@ -100,6 +104,16 @@ const state = {
   hasPlayed: false,     // aktuelle Karte lief seit dem Laden bzw. seit dem letzten Ende
   preparing: null,      // AbortController, solange „Karten vorbereiten“ läuft
 };
+
+// Abspieler für eigene Musikdateien (SPEC 18.6): ein <audio>-Element für alle Songs, mit MusicKits Schnittstelle.
+// player() ist der Abspieler der geladenen Karte; Ereignisse des jeweils anderen zählen nicht.
+const filePlayer = new Aud.FilePlayer(document.createElement("audio"), {
+  onChange: () => { if (player() === filePlayer) onPlaybackChange(); },
+  onTime: () => { if (player() === filePlayer) onPlaybackTime(); },
+  onError: onFileError,
+});
+
+function player() { return state.source === "file" ? filePlayer : state.music; }
 
 /* ---------- Lokaler Speicher (aktive Editionen, gespielte Karten, Admin-PIN) ---------- */
 
@@ -162,7 +176,9 @@ function syncAuthorization() {
   applyPlaybackMode();
   updateConnectChip();
   if (!music.isAuthorized) {
-    notice(PREVIEW_NOTICE);
+    notice(state.files && state.files.unlocked
+      ? "Nicht verbunden: Karten mit eigener Musikdatei laufen ganz, die übrigen nur als 30-Sekunden-Vorschau. Für ganze Songs oben auf „Verbinden“ tippen."
+      : PREVIEW_NOTICE);
   } else if (music.storefrontCountryCode && music.storefrontCountryCode !== state.storefront) {
     notice(`Dein Apple-Music-Konto gehört zum Land „${music.storefrontCountryCode}“, die App sucht im Katalog „${state.storefront}“. ` +
       "Songs können deshalb fehlen. Auf dem Server App:Storefront anpassen.");
@@ -179,6 +195,15 @@ function applyPlaybackMode() {
 // Geladene Karte neu einreihen: nach einem Wechsel des Anmeldestatus (richtiger Modus) und nach dem Ende
 // des Songs (sonst steht die Warteschlange hinter dem Titel und der nächste Tipp spielt nichts).
 async function requeueCurrent(statusText) {
+  // Eine Datei muss nicht neu eingereiht werden: Nach dem Ende beginnt play() von vorn.
+  if (state.source === "file") {
+    if (statusText && !filePlayer.isPlaying) {
+      setState("ready");
+      setStatus(statusText);
+      enableControls(true);
+    }
+    return;
+  }
   if (!state.music || !state.appleId || state.music.isPlaying) return;
   const myLoad = state.loadToken;
   try {
@@ -196,7 +221,8 @@ async function requeueCurrent(statusText) {
 const hasKeyboard = () => !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);
 
 function readyText() {
-  const preview = state.music && state.music.previewOnly ? " (30-Sekunden-Vorschau)" : "";
+  const p = player();
+  const preview = p && p.previewOnly ? " (30-Sekunden-Vorschau)" : "";
   return hasKeyboard()
     ? `Bereit${preview}. Abspielen mit der Leertaste.`
     : `Bereit${preview}. Handy umdrehen und abspielen.`;
@@ -273,6 +299,7 @@ async function init() {
     return;
   }
 
+  await refreshMusicAccess();
   // Raum nicht abwarten: Lobby und Wiederbeitritt brauchen MusicKit nicht.
   startOnline(isRoomPath, roomCode);
   await setupMusic();
@@ -313,9 +340,9 @@ async function setupMusic() {
     });
     state.music = MK.getInstance();
     applyVolume();
-    state.music.addEventListener("playbackStateDidChange", onPlaybackChange);
+    state.music.addEventListener("playbackStateDidChange", () => { if (player() === state.music) onPlaybackChange(); });
     state.music.addEventListener("nowPlayingItemDidChange", maskNowPlaying);
-    state.music.addEventListener("playbackTimeDidChange", onPlaybackTime);
+    state.music.addEventListener("playbackTimeDidChange", () => { if (player() === state.music) onPlaybackTime(); });
     state.music.addEventListener("authorizationStatusDidChange", async () => {
       syncAuthorization();
       reportFullSongs();
@@ -552,6 +579,7 @@ function bindEvents() {
   document.addEventListener("click", unlockAudio, true);
   document.addEventListener("touchend", unlockAudio, true);
   el.connect.addEventListener("click", connect);
+  el.musicCode.addEventListener("click", enterMusicCode);
   setupVolume();
   el.play.addEventListener("click", togglePlay);
   el.restart.addEventListener("click", restart);
@@ -559,6 +587,7 @@ function bindEvents() {
   el.wrong.addEventListener("click", openPicker);
   el.revPoster.addEventListener("error", onPosterError);
   el.revPoster.addEventListener("load", onPosterLoad);
+  el.revArt.addEventListener("error", onArtError);
   el.scanBtn.addEventListener("click", openScanner);
   el.scanClose.addEventListener("click", closeScanner);
   el.keysBtn.addEventListener("click", toggleKeysHelp);
@@ -574,6 +603,7 @@ function bindEvents() {
   el.prepareBtn.addEventListener("click", openPrepare);
   el.prepareEdition.addEventListener("change", updatePrepare);
   el.prepareStart.addEventListener("click", togglePrepare);
+  el.prepareCoversBtn.addEventListener("click", extractCovers);
   el.prepareDialog.addEventListener("close", () => { if (state.preparing) state.preparing.abort(); });
   el.roomBtn.addEventListener("click", () => openRoomDialog());
   el.joinForm.addEventListener("submit", submitJoin);
@@ -650,10 +680,15 @@ function setupVolume() {
     applyVolume();
   });
   el.volumeBox.hidden = false;
+  applyVolume();
 }
 
+// Gilt für beide Abspieler (SPEC 18.6).
 function applyVolume() {
-  if (state.music && !el.volumeBox.hidden) state.music.volume = Volume.fromSlider(el.volume.value);
+  if (el.volumeBox.hidden) return;
+  const volume = Volume.fromSlider(el.volume.value);
+  filePlayer.volume = volume;
+  if (state.music) state.music.volume = volume;
 }
 
 /* ---------- Tastaturkürzel (SPEC 8.7) ---------- */
@@ -746,6 +781,7 @@ function openPrepare() {
     el.prepareEditionField.hidden = editions.length === 1;
     el.prepareProgress.hidden = true;
     el.prepareMissing.hidden = true;
+    el.prepareCoversInfo.textContent = "";
     setPrepareInfo("");
     updatePrepare();
   }
@@ -762,7 +798,10 @@ function updatePrepare() {
   if (!edition) return;
   const total = edition.cards.size;
   const missing = Prep.missingCards(edition.cards.values()).length;
-  el.prepareCount.textContent = `${fmtCount(total - missing)} von ${fmtCount(total)} Karten haben einen Treffer`;
+  const files = [...edition.cards.values()].filter((c) => c.hasAudio).length;
+  el.prepareCount.textContent = `${fmtCount(total - missing)} von ${fmtCount(total)} Karten haben einen Treffer` +
+    (files ? ` (${fmtCount(files)} als eigene Datei)` : "");
+  el.prepareCovers.hidden = !edition.fileCount;
   el.prepareStart.textContent = state.preparing ? "Abbrechen" : "Vorbereiten";
   el.prepareStart.disabled = !state.preparing && (missing === 0 || !state.music);
   el.prepareEdition.disabled = Boolean(state.preparing);
@@ -823,6 +862,91 @@ async function togglePrepare() {
     el.prepareMissing.hidden = false;
   }
   updatePrepare();
+}
+
+// Cover aus den Tags der eigenen Musikdateien übernehmen (SPEC 18.7). Läuft ganz auf dem Server; hier nur Zahlen.
+async function extractCovers() {
+  const edition = state.editions.get(el.prepareEdition.value);
+  if (!edition) return;
+  el.prepareCoversBtn.disabled = true;
+  el.prepareCoversInfo.textContent = "Cover werden übernommen …";
+  try {
+    const res = await sendJson("POST", Aud.coversUrl(edition.slug), null, { askPin: true });
+    el.prepareCoversInfo.textContent = res.ok
+      ? Aud.coverResultText(res.data)
+      : (res.data && res.data.error) || `Server antwortet mit ${res.status}.`;
+    if (res.ok && res.data.extracted) await reloadCards();
+  } catch (err) {
+    el.prepareCoversInfo.textContent = errText(err);
+  } finally {
+    el.prepareCoversBtn.disabled = false;
+  }
+}
+
+/* ---------- Musik-Code (SPEC 18.1) ---------- */
+
+// Stand des Musik-Codes holen. Der Knopf im Kopf erscheint nur, wenn der Server Dateien und einen Code hat und dieses
+// Gerät noch nicht freigeschaltet ist.
+async function refreshMusicAccess() {
+  try {
+    state.files = await getJson("api/music");
+  } catch {
+    state.files = null;
+  }
+  el.musicCode.hidden = !Aud.codeOffer(state.files, state.editions.values());
+}
+
+// Code abfragen und per Cookie freischalten. Danach gelten die Karten neu (hasAudio), und eine geladene Karte
+// spielt gleich die Datei.
+async function enterMusicCode() {
+  let text = "Auf diesem Server gibt es eigene Musikdateien. Mit dem Musik-Code laufen sie auf diesem Gerät ohne Apple Music.";
+  for (;;) {
+    const code = await askDialog({ text, ok: "Freischalten", input: { label: "Musik-Code", type: "text" } });
+    if (code === null || !code.trim()) return;
+    let res;
+    try {
+      res = await sendJson("POST", "api/music/unlock", { code: code.trim() });
+    } catch (err) {
+      text = "Freischalten fehlgeschlagen: " + errText(err);
+      continue;
+    }
+    if (res.ok) break;
+    text = (res.data && res.data.error) || `Server antwortet mit ${res.status}.`;
+    if (res.status === 429 || res.status === 503) {
+      notice(text);
+      return;
+    }
+  }
+  await refreshMusicAccess();
+  await reloadCards();
+  syncAuthorization();
+  if (!state.music || state.music.isAuthorized) notice("Musik-Code gespeichert. Karten mit eigener Musikdatei laufen jetzt ohne Apple Music.");
+  if (state.current && !inRoom() && state.edition) loadCard(state.edition.slug, state.current.card);
+}
+
+// Editionen und Karten neu vom Server holen (hasAudio, hasCover und die Zahlen hängen am Musik-Code).
+async function reloadCards() {
+  try {
+    await loadEditions();
+  } catch (err) {
+    notice("Die Karten konnten nicht neu geladen werden: " + errText(err));
+  }
+}
+
+// Musikdatei lädt nicht: meist gilt der Musik-Code nicht mehr (neuer Code auf dem Server), selten fehlt die Datei.
+// Ohne gültigen Code fällt die Karte auf Apple zurück, wie jede Karte ohne Datei.
+async function onFileError() {
+  const song = state.current;
+  if (!song || state.source !== "file") return;
+  console.warn("Ohrenzeuge: Musikdatei nicht ladbar.", filePlayer.audio.error);
+  setState("idle");
+  enableControls(false);
+  setStatus("Die Musikdatei ließ sich nicht laden.");
+  await refreshMusicAccess();
+  if (state.current !== song || !state.files || state.files.unlocked) return;
+  await reloadCards();
+  notice("Der Musik-Code gilt auf diesem Gerät nicht mehr. Oben auf „Musik-Code“ tippen; bis dahin läuft Apple Music.");
+  if (state.current === song && state.edition) loadCard(state.edition.slug, song.card);
 }
 
 const isStandalone = () =>
@@ -895,6 +1019,7 @@ async function loadCard(slug, number) {
   clearReveal();
   state.current = null;
   state.appleId = null;
+  state.source = null;
   state.hasPlayed = false;
   enableControls(false);
 
@@ -922,6 +1047,16 @@ async function loadCard(slug, number) {
   setState("loading");
   setStatus("Song wird vorbereitet …");
 
+  // Eigene Datei vor Apple (SPEC 18.2): keine Anmeldung, keine Suche. Vorladen genügt als Vorbereitung.
+  if (song.hasAudio) {
+    state.source = "file";
+    filePlayer.load(Aud.audioUrl(edition.slug, number));
+    setState("ready");
+    setStatus(readyText());
+    enableControls(true);
+    return;
+  }
+
   if (!state.music) {
     setStatus("Apple Music ist nicht bereit. Hinweis oben beachten.");
     return;
@@ -940,6 +1075,7 @@ async function loadCard(slug, number) {
       return;
     }
     state.appleId = id;
+    state.source = "apple";
 
     await queueSong(id);
     if (myLoad !== state.loadToken) return;
@@ -1013,13 +1149,14 @@ async function queueSong(id) {
 }
 
 async function togglePlay() {
-  if (!state.music || !state.appleId) return;
+  const p = player();
+  if (!state.source || !p) return;
   try {
-    if (state.music.isPlaying) {
-      await state.music.pause();
+    if (p.isPlaying) {
+      await p.pause();
     } else {
-      requestPlay(state.music.currentPlaybackTime);
-      await state.music.play();
+      requestPlay(p.currentPlaybackTime);
+      await p.play();
     }
   } catch (err) {
     setStatus("Wiedergabe nicht möglich: " + errText(err));
@@ -1028,12 +1165,13 @@ async function togglePlay() {
 
 // iOS erlaubt Ton nur direkt aus der Nutzeraktion: play() deshalb ohne vorheriges await aufrufen.
 async function restart() {
-  if (!state.music || !state.appleId) return;
+  const p = player();
+  if (!state.source || !p) return;
   try {
-    const seek = state.music.seekToTime(0);
-    if (!state.music.isPlaying) {
+    const seek = p.seekToTime(0);
+    if (!p.isPlaying) {
       requestPlay(0);
-      await state.music.play();
+      await p.play();
     }
     await seek;
   } catch (err) {
@@ -1042,19 +1180,22 @@ async function restart() {
 }
 
 async function stopPlayback() {
+  filePlayer.stop();
   if (!state.music) return;
   state.stopping = true;
   try { await state.music.stop(); } catch { /* nichts geladen */ } finally { state.stopping = false; }
 }
 
 function onPlaybackChange() {
-  if (!state.current) return;
+  const p = player();
+  if (!state.current || !p) return;
   const PS = window.MusicKit && MusicKit.PlaybackStates;
   // Am Ende einer Vorschau meldet MusicKit "stopped", sonst "ended"/"completed". Das eigene stop() beim
   // Kartenwechsel zählt nicht.
-  const ended = PS && !state.stopping && [PS.completed, PS.ended, PS.stopped].includes(state.music.playbackState);
-  if (!state.music.isPlaying) setAudible(false);
-  if (state.music.isPlaying) {
+  const ended = !state.stopping &&
+    (p === filePlayer ? p.hasEnded : !!PS && [PS.completed, PS.ended, PS.stopped].includes(p.playbackState));
+  if (!p.isPlaying) setAudible(false);
+  if (p.isPlaying) {
     state.hasPlayed = true;
     el.gameListen.hidden = true;
     setState("playing");
@@ -1067,7 +1208,7 @@ function onPlaybackChange() {
       online.songEnded = true;
       again = Rooms.playControl(online.room, online.seat.playerId) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
     }
-    requeueCurrent(`${state.music.previewOnly ? "Vorschau zu Ende" : "Zu Ende"}. ${again}`.trim());
+    requeueCurrent(`${p.previewOnly ? "Vorschau zu Ende" : "Zu Ende"}. ${again}`.trim());
   } else if (document.body.dataset.state === "playing") {
     setState("ready");
     setStatus((inGame() && Rooms.playbackText(online.room, online.seat.playerId)) || "Pausiert.");
@@ -1091,11 +1232,13 @@ function setAudible(on) {
 
 function playingText() {
   if (!state.audible) return "Startet …";
-  return state.music.previewOnly ? "Läuft … (30-Sekunden-Vorschau)" : "Läuft …";
+  const p = player();
+  return p && p.previewOnly ? "Läuft … (30-Sekunden-Vorschau)" : "Läuft …";
 }
 
 function onPlaybackTime() {
-  if (state.audible || !state.music.isPlaying || !(state.music.currentPlaybackTime > state.playFrom)) return;
+  const p = player();
+  if (!p || state.audible || !p.isPlaying || !(p.currentPlaybackTime > state.playFrom)) return;
   setAudible(true);
   if (state.playRequestedAt) {
     console.info(`Ohrenzeuge: Ton nach ${Math.round(performance.now() - state.playRequestedAt)} ms`);
@@ -1105,7 +1248,7 @@ function onPlaybackTime() {
   reportHeard();
   if (online.pendingPlay && inGame()) {
     online.pendingPlay = false;
-    gameCommand("PlaySong", null, Math.round(state.music.currentPlaybackTime * 1000));
+    gameCommand("PlaySong", null, Math.round(p.currentPlaybackTime * 1000));
   }
 }
 
@@ -1176,13 +1319,18 @@ function showPoster(on) {
 async function reveal() {
   const song = state.current;
   if (!song) return;
-  setStatus(state.music && state.music.isPlaying ? playingText() : "Aufgelöst.");
-  await showReveal(song, state.music ? state.appleId : null, () => state.current === song);
+  const p = player();
+  setStatus(p && p.isPlaying ? playingText() : "Aufgelöst.");
+  // Datei-Karte: Zusatzangaben vom Server, die Apple-ID der Karte (falls vorhanden) nur für Fehlendes (SPEC 18.7).
+  const details = song.hasAudio && state.edition ? Aud.detailsUrl(state.edition.slug, song.card) : null;
+  const appleId = details ? song.appleId : state.appleId;
+  await showReveal(song, state.music ? appleId : null, () => state.current === song, details);
 }
 
 // Auflösung anzeigen, im Einzelspiel und im Raum (dort mit Jahr, Titel und Interpret vom Server). appleId: Cover und
 // Albumdaten von Apple, null = ohne. stillCurrent: Gilt die Anzeige nach dem Laden des Covers noch?
-async function showReveal(song, appleId, stillCurrent) {
+// detailsUrl: Datei-Karte (SPEC 18.7), Album/Jahr/Cover von dort, Apple nur für Fehlendes.
+async function showReveal(song, appleId, stillCurrent, detailsUrl = null) {
   clearReveal();
   const years = Ed.revealYears(song);
   el.revYear.textContent = years.year || "";
@@ -1196,10 +1344,12 @@ async function showReveal(song, appleId, stillCurrent) {
   }
   el.revTitle.textContent = song.title;
   el.revArtist.textContent = song.artist;
+  el.wrong.hidden = !!detailsUrl;   // eine Datei hat keinen Apple-Treffer, den man korrigieren müsste
   const fromApple = !!(appleId && state.music);
-  showArt(fromApple);   // dunkler Platzhalter, bis das Cover da ist
+  showArt(fromApple || !!(detailsUrl && song.hasCover));   // dunkler Platzhalter, bis das Cover da ist
   el.revealBox.hidden = false;
 
+  if (detailsUrl) return showFileDetails(detailsUrl, fromApple ? appleId : null, stillCurrent);
   if (!fromApple) return;
   let cover = null;
   try {
@@ -1219,6 +1369,33 @@ async function showReveal(song, appleId, stillCurrent) {
       showArt(!!cover);
     }
   }
+}
+
+// Datei-Karte: Titel und Interpret bleiben die der Edition (sie sind die richtige Antwort). Album, Jahr und Cover aus
+// den Tags; was dort fehlt, feldweise von Apple über die Apple-ID der Karte.
+async function showFileDetails(url, appleId, stillCurrent) {
+  let details = null;
+  let apple = null;
+  try { details = await getJson(url); } catch { /* Details sind optional */ }
+  if (appleId && Aud.needsApple(details)) {
+    try {
+      const item = await getCatalogSong(appleId);
+      apple = item && item.attributes;
+    } catch { /* Details sind optional */ }
+  }
+  if (!stillCurrent()) return;
+  const extras = Aud.revealExtras(details, apple);
+  el.revAlbum.textContent = Aud.metaLine(extras);
+  setImage(el.revArt, extras.cover ? { src: extras.cover, alt: extras.coverAlt } : null);
+  showArt(!!extras.cover);
+}
+
+// Cover nicht ladbar: ohne Cover zeigen.
+function onArtError() {
+  if (!el.revArt.getAttribute("src")) return;
+  console.warn("Ohrenzeuge: Cover nicht ladbar:", el.revArt.src);
+  setImage(el.revArt, null);
+  showArt(false);
 }
 
 // Breite Bilder (Serien-Logos, Titelkarten) stehen über volle Breite über dem Werknamen statt daneben.
@@ -1534,6 +1711,7 @@ function reportFullSongs() {
 // verweigert iOS trotzdem, meldet refusedStart das und der Spieler am Zug startet wieder von Hand.
 const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function unlockAudio() {
+  filePlayer.unlock();   // eigenes <audio>-Element (SPEC 18.6), einmal je Laden
   if (online.audioUnlocked || !state.music) return;
   online.audioUnlocked = true;
   try { if (typeof state.music.deferPlayback === "function") state.music.deferPlayback(); } catch { /* best effort */ }
@@ -2037,6 +2215,7 @@ async function syncGameDraw(again = false) {
   await stopPlayback();
   state.current = null;
   state.appleId = null;
+  state.source = null;
   state.hasPlayed = false;
   enableControls(false);
 
@@ -2063,6 +2242,7 @@ async function syncGameDraw(again = false) {
   applyPlaybackMode();
   try {
     state.appleId = draw.appleId;
+    state.source = "apple";
     await queueSong(draw.appleId);
   } catch (err) {
     if (myLoad !== state.loadToken) return;
@@ -2212,6 +2392,7 @@ function endGamePlayback() {
   online.drawSeq = null;
   state.current = null;
   state.appleId = null;
+  state.source = null;
   stopPlayback();
 }
 

@@ -10,6 +10,11 @@ const Prep = require(path.join(__dirname, "../../src/Ohrenzeuge.Web/wwwroot/prep
 const cards = (...numbers) => numbers.map((n) => ({ card: n, appleId: null }));
 const fast = { pauseMs: 0, errorPauseMs: 0 };
 
+test("missingCards: Karten mit eigener Datei brauchen keinen Treffer (SPEC 18.2)", () => {
+  const all = [{ card: 1, appleId: null, hasAudio: true }, { card: 2, appleId: null, hasAudio: false }];
+  assert.deepEqual(Prep.missingCards(all).map((c) => c.card), [2]);
+});
+
 test("missingCards: nur Karten ohne Apple-ID, nach Nummer sortiert", () => {
   const all = [{ card: 9, appleId: null }, { card: 2, appleId: "1" }, { card: 3, appleId: null }];
   assert.deepEqual(Prep.missingCards(all).map((c) => c.card), [3, 9]);
