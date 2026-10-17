@@ -173,7 +173,7 @@ Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (
 | `App:Storefront` | Apple-Music-Land | `de` |
 | `App:WorkImageLookup` | Titelbilder beim Start auf Wikipedia suchen (Abschnitt 4.4) | `true` |
 | `App:CardSizeMm` | Kantenlänge der gedruckten Karten in mm (Abschnitt 11) | `60` |
-| `App:Rooms:*` | Grenzen des Online-Spiels (Abschnitt 17.6): `MaxRooms`, `MaxRoomsPerIp`, `MaxUnknownCodesPerMinute`, `IdleTimeout`, `MaxLifetime`, `HostGrace` | `20`, `3`, `10`, `00:30:00`, `06:00:00`, `00:02:00` |
+| `App:Rooms:*` | Grenzen des Online-Spiels (Abschnitt 17.6): `MaxRooms`, `MaxRoomsPerIp`, `MaxUnknownCodesPerMinute`, `IdleTimeout`, `MaxLifetime`, `HostGrace`, `PlayLead` | `20`, `3`, `10`, `00:30:00`, `06:00:00`, `00:02:00`, `00:00:02` |
 
 Fehlt der Schlüssel oder ist er ungültig, startet die App trotzdem. `/api/musickit/token` liefert dann einen verständlichen Fehler, und das Frontend zeigt einen Hinweis statt abzustürzen.
 
@@ -472,7 +472,7 @@ Die Werte aus 17.6 sind Einstellungen des Raums mit den dort genannten Standards
 - **10d Zeitleiste, Legen und Auflösen:** Zeitleiste je Spieler, Legen in eine Lücke, Zugfrist, Auflösen mit Jahr/Titel/Interpret/Cover, richtig/falsch, gleiches Jahr, nächster Zug, Zug überspringen, Sieg bei Zielzahl, Spiel beenden. Abnahme: ganzes Spiel ohne Chips bis zum Sieg.
 - **10e Chips:** Anzweifeln als eigener Schritt (Frist optional) mit einmaligen Lücken, Karte an den richtigen Anzweifler, Song überspringen, Karte kaufen, Bonus mit Bestätigung, Höchstmaß. Abnahme: alle Chip-Fälle in einer Runde.
 - **10f Tisch-Ansicht:** entfällt (User-Entscheidung 17.10.2026, siehe 17.6).
-- **10g Abschluss:** `docs/TESTPLAN.md` um Multiplayer ergänzen, README und CLAUDE.md nachziehen, Testlauf auf dem Server hinter dem Reverse Proxy.
+- **10g Abschluss:** `docs/TESTPLAN.md` um Multiplayer ergänzen, README und CLAUDE.md nachziehen, Testlauf auf dem Server hinter dem Reverse Proxy. Umgesetzt (17.10.2026): TESTPLAN Abschnitte 12–16 (Online-Spiel) und 17 (Checkliste für den Testlauf auf dem Server), README mit Kurzfassung; den Testlauf macht der User.
 
 Tests in jedem Schritt: Spielregeln und Raumverwaltung mit xUnit (ohne Netz), Hub mit einem echten SignalR-Client gegen `WebApplicationFactory`, reine Frontend-Logik als node:test.
 

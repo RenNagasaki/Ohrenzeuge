@@ -4,12 +4,14 @@ Ein eigenes Musik-Ratespiel: Song hören, Jahr raten, Zeitleiste bauen. Auf jede
 
 Die Songs sind in Editionen organisiert (`data/editions/*.json`, zurzeit „Kino & Serie“). Eine neue Edition ist nur eine neue Datei, keine Codeänderung. Die App läuft als PWA auf dem iPhone und im Desktop-Browser. Der Server (ASP.NET Core) liefert Editionen, Song-Zuordnungen, MusicKit-Token und das Karten-PDF zum Drucken.
 
+**Online-Spiel:** Über „Online mit anderen spielen“ eröffnet einer einen Raum, die anderen treten per Code, Link oder QR-Code bei (2 bis 8 Spieler, ohne Konto, ohne gedruckte Karten). Der Server zieht die Karten, hält den Spielstand und sorgt dafür, dass alle den Song gemeinsam hören; jedes Gerät spielt ihn selbst über Apple Music. Reihum legt jeder den Song in seine Zeitleiste, die anderen dürfen mit Chips anzweifeln; wer zuerst 10 Karten hat, gewinnt. Gespielt werden nur Karten, denen schon ein Song zugeordnet ist („Karten vorbereiten“). Räume leben nur im Speicher des Servers. Regeln und Ablauf: SPEC Abschnitt 17, Betrieb hinter einem Reverse Proxy: BETRIEB.md Abschnitte 3 und 9.
+
 | Datei | Inhalt |
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | vollständige Spezifikation (Funktionen, API, Konfiguration, Meilensteine) |
 | [`docs/BETRIEB.md`](docs/BETRIEB.md) | Betrieb auf einem Server mit Docker, GitLab-Pipeline, Updates, Sicherung |
 | [`docs/EDITIONEN.md`](docs/EDITIONEN.md) | neue Edition anlegen: Dateiformat, Pflichtfelder, Titelbilder, Farbe, Weg auf den Server |
-| [`docs/TESTPLAN.md`](docs/TESTPLAN.md) | manueller Testplan für iPhone, PC, Drucker und Server |
+| [`docs/TESTPLAN.md`](docs/TESTPLAN.md) | manueller Testplan für iPhone, PC, Drucker, Server und Online-Spiel |
 
 ## Voraussetzungen
 
@@ -45,6 +47,8 @@ dotnet run --project src/Ohrenzeuge.Web
 ```
 
 Die App läuft dann auf **http://localhost:5080**. `localhost` gilt im Browser als sicher; MusicKit, Kamera und Service Worker funktionieren dort ohne HTTPS. Die Standard-Editionen kommen aus `data/editions/`, eigene Editionen zum Ausprobieren aus `src/Ohrenzeuge.Web/.localdata/editions-custom/` (SPEC 4.5), veränderliche Daten (Song-Zuordnungen, Titelbilder) landen in `src/Ohrenzeuge.Web/.localdata/` (gitignored).
+
+Das Online-Spiel lässt sich am selben Rechner mit zwei Browser-Profilen ausprobieren (z. B. Edge und ein InPrivate-Fenster; zwei Tabs desselben Profils teilen sich einen Platz). Lokal kommen alle mit derselben IP, also gilt die Grenze von 3 Räumen für alle zusammen; ein Neustart hebt sie auf.
 
 Alle Einstellungen stehen in SPEC Abschnitt 6. Jede lässt sich als Umgebungsvariable mit `__` statt `:` überschreiben, z. B. `App__AdminPin`.
 
@@ -84,8 +88,8 @@ Gedruckte Testkarten zeigen per QR-Code auf `App:PublicBaseUrl`. Für Karten, di
 
 | Ordner | Inhalt |
 |---|---|
-| `src/Ohrenzeuge.Web/` | ASP.NET-Core-Server (Minimal API): Editionen, Song-Zuordnungen, MusicKit-Token, Titelbilder, Karten-PDF |
-| `src/Ohrenzeuge.Web/wwwroot/` | Frontend ohne Build-Schritt: `app.js` (Oberfläche), reine Logik in `editions.js`, `keys.js`, `matching.js` (Trefferbewertung) und `prepare.js` (Karten vorbereiten) |
+| `src/Ohrenzeuge.Web/` | ASP.NET-Core-Server (Minimal API): Editionen, Song-Zuordnungen, MusicKit-Token, Titelbilder, Karten-PDF; in `Rooms/` das Online-Spiel (SignalR-Hub `/hub/rooms`, Spielregeln in `Game.cs`) |
+| `src/Ohrenzeuge.Web/wwwroot/` | Frontend ohne Build-Schritt: `app.js` (Oberfläche), reine Logik in `editions.js`, `keys.js`, `matching.js` (Trefferbewertung), `prepare.js` (Karten vorbereiten), `rooms.js` (Online-Spiel), `volume.js` und `version.js` |
 | `data/editions/` | Standard-Editionen, eine JSON-Datei je Edition (im Image; eigene Editionen je Server: `docs/EDITIONEN.md`) |
 | `tests/Ohrenzeuge.Tests/` | xUnit-Tests für den Server |
 | `tests/js/` | node:test-Tests für die reine Frontend-Logik |
@@ -99,7 +103,7 @@ node .claude/verify.js
 
 Das ist das einzige Prüfkommando. Es baut die Solution, führt die xUnit-Tests (`tests/Ohrenzeuge.Tests`) aus, prüft die Frontend-Skripte mit `node --check` und führt die node:test-Tests aus `tests/js/` aus. Grün heißt Exit-Code 0. Die GitLab-Pipeline führt dieselben Prüfungen aus.
 
-Einzeln: `dotnet test` für den Server, `node --test tests/js/*.test.js` für das Frontend. Was sich nur von Hand prüfen lässt (Apple Music, Kamera, Druck, Container), steht in [`docs/TESTPLAN.md`](docs/TESTPLAN.md).
+Einzeln: `dotnet test` für den Server, `node --test tests/js/*.test.js` für das Frontend. Was sich nur von Hand prüfen lässt (Apple Music, Kamera, Druck, Container, Online-Spiel mit mehreren Geräten), steht in [`docs/TESTPLAN.md`](docs/TESTPLAN.md).
 
 ## Betrieb auf dem Server
 

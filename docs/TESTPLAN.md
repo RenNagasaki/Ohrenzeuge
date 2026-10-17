@@ -1,6 +1,6 @@
 # Manueller Testplan
 
-Was die automatischen Tests (`node .claude/verify.js`, siehe README) nicht abdecken: echte Geräte, Apple Music, Kamera, Drucker, Container. Vor einem Release einmal komplett durchgehen, nach kleineren Änderungen die betroffenen Abschnitte.
+Was die automatischen Tests (`node .claude/verify.js`, siehe README) nicht abdecken: echte Geräte, Apple Music, Kamera, Drucker, Container, das Online-Spiel mit mehreren Geräten. Vor einem Release einmal komplett durchgehen, nach kleineren Änderungen die betroffenen Abschnitte.
 
 Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schritt und Meldung notieren (bei Wiedergabeproblemen auch die Konsole, am PC F12).
 
@@ -10,6 +10,7 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 - `App:AdminPin` gesetzt, um den PIN-Schutz mitzutesten.
 - Ein paar gedruckte Karten (Abschnitt 8) oder das PDF auf einem zweiten Bildschirm.
 - iPhone mit Apple-Music-Abo; ein PC mit Edge oder Chrome und Webcam.
+- Für das Online-Spiel (Abschnitte 12–17) mindestens drei Spieler: das iPhone und am PC zwei getrennte Browser-Profile (z. B. Edge und Edge InPrivate, oder Edge und Chrome; zwei Tabs desselben Profils teilen sich einen Platz). Wenn möglich ein zweites Handy ohne Apple-Music-Anmeldung. Die Edition ist vorbereitet (Abschnitt 7, „Karten vorbereiten“), sonst ist keine Karte spielbar.
 
 ## 1. iPhone: PWA installieren und starten
 
@@ -94,3 +95,81 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 - [ ] Server ohne MusicKit-Schlüssel starten → App zeigt einen verständlichen Hinweis, Editionen und PDF funktionieren trotzdem.
 - [ ] Aufruf über eine Adresse, die nicht in `App:AllowedOrigins` steht → Hinweis nennt genau diese Adresse.
 - [ ] Nach einem Update der App (neues Image) öffnet das iPhone beim nächsten Start die neue Version.
+
+## 12. Online-Spiel: Raum und Lobby
+
+Spieler im Folgenden: **A** = PC-Profil 1 (Spielleiter), **B** = PC-Profil 2, **C** = iPhone.
+
+- [ ] A: „Online mit anderen spielen“ → Dialog mit Name, „Raum beitreten“ und „Neuen Raum eröffnen“. Je Edition steht „… von 1.028 Karten spielbar“.
+- [ ] A: „Regeln anpassen“ zeigt Zielzahl, Zugfrist (Häkchen und Sekunden), Frist zum Anzweifeln, Chips, „Karte kaufen“, Bonus, „Song startet von selbst“ und „Nur 30-Sekunden-Vorschau“. Zugfrist `5` → verständliche Meldung, kein Raum.
+- [ ] A: Name eingeben, „Raum eröffnen“ → Lobby mit dem Code groß auf dem Ticket, QR-Code, Link, Spielerliste mit A und „Spielleitung“, Editionen und Regeln wie gewählt.
+- [ ] B: Code von Hand eingeben (klein geschrieben geht auch) → B steht bei allen in der Liste. Derselbe Name wie A (auch in anderer Groß-/Kleinschreibung) → Meldung, kein Beitritt.
+- [ ] C: QR-Code aus der Lobby mit der iPhone-Kamera scannen → die App öffnet den Dialog mit eingetragenem Code; beitreten. Ohne Apple-Music-Anmeldung steht C mit „nur Vorschau“ in der Liste, darunter ein Hinweis mit Namen.
+- [ ] Unbekannter Code → „Einen Raum mit diesem Code gibt es nicht (mehr).“ Elf unbekannte Codes in einer Minute → „Zu viele unbekannte Raumcodes …“, nach Ablauf der genannten Sekunden geht es wieder.
+- [ ] **Wiederbeitritt:** B lädt die Seite neu → B ist sofort wieder im Raum, auf demselben Platz. C schließt die PWA ganz und öffnet sie neu → wieder im Raum. Solange C weg ist, steht C bei den anderen als „getrennt“.
+- [ ] Denselben Raum in einem zweiten Tab von B öffnen → der neue Tab übernimmt, der alte meldet „… in einem anderen Fenster beigetreten“.
+- [ ] A: „Entfernen“ bei B (Rückfrage auf der Seite, kein Browser-Fenster) → B sieht „Der Spielleiter hat dich aus dem Raum … entfernt.“ und ist draußen; B tritt neu bei.
+- [ ] **Spielleitung wandert:** A tippt „Raum verlassen“ → sofort ist der nächste verbundene Spieler Spielleiter. A tritt als normaler Spieler neu bei. Optional: Der Spielleiter schließt den Browser ganz → nach 2 Minuten übernimmt der nächste verbundene Spieler.
+- [ ] „Link teilen“ (Teilen-Menü) bzw. „Link kopieren“ in Browsern ohne Teilen-Funktion → der Link `…/r/CODE` öffnet auf einem anderen Gerät den Dialog mit dem Code.
+
+## 13. Online-Spiel: Ziehen und gemeinsame Wiedergabe
+
+Raum mit „Song startet von selbst“ an und Zugfrist 90 s.
+
+- [ ] Spielleiter „Spiel starten“ (erst ab 2 Spielern) → alle sehen die ausgeloste Reihenfolge, je Spieler eine aufgedeckte Startkarte mit Jahr, „… ist am Zug“ und das Ticket mit Edition und Nummer. Ein neuer Beitritt per Code wird jetzt abgelehnt („In diesem Raum läuft das Spiel schon …“); Neuladen eines Mitspielers bringt ihn wieder ins Spiel.
+- [ ] **Spoiler-Schutz:** Vor dem Auflösen steht nirgends Titel, Interpret oder Jahr der gezogenen Karte. Am PC in den Entwicklertools im DOM und unter Netzwerk › `/hub/rooms` › Nachrichten nach dem Titel suchen → kein Fund bis zur Auflösung. Sperrbildschirm des iPhones wie Abschnitt 5.
+- [ ] **Autostart:** Ist ein PC am Zug, startet der Song nach etwa 2 s auf allen Geräten von selbst, ungefähr gleichzeitig. Die Zugfrist zählt erst, wenn beim Spieler am Zug Ton läuft; bis dahin steht „Die Zugfrist startet, sobald der Song … läuft.“
+- [ ] **iPhone-Autoplay:** iPhone nach dem Laden einmal antippen (z. B. „Beitreten“) → danach starten neue Songs dort ohne weiteren Tipp. Ist das iPhone am Zug und hat es seit dem Laden noch nicht getippt, startet der Song nicht von selbst, sondern wartet auf sein Play.
+- [ ] **„Mithören“:** iPhone neu laden, während ein Song läuft → statt Ton der Knopf „Mithören“; Tippen → das iPhone steigt an der gemeinsamen Stelle ein (nicht von vorn). Steht der Song gerade, schaltet der Tipp nur frei; beim nächsten Play des Spielers am Zug läuft das iPhone von selbst mit.
+- [ ] **Play/Pause:** Nur der Spieler am Zug hat Play/Pause, auch der Spielleiter sonst nicht. Pause → alle anderen halten an („… hat pausiert.“); Play → alle laufen an derselben Stelle weiter.
+- [ ] Raum mit „Song startet von selbst“ aus → jeder Song wartet auf das Play des Spielers am Zug; die anderen steigen dann von selbst bzw. per „Mithören“ ein.
+- [ ] **Vorschau für alle:** Solange C (ein Spieler ohne Anmeldung) im Raum ist, spielen alle die 30-Sekunden-Vorschau, und jedes Gerät nennt den Grund. Raumeinstellung „Nur 30-Sekunden-Vorschau“ → ebenso, auch wenn alle angemeldet sind. Sind alle angemeldet und die Einstellung ist aus → ganze Songs (länger als 30 s).
+- [ ] Spielleiter „Karte verwerfen“ → der Song endet auf allen Geräten, derselbe Spieler bekommt eine neue Karte, kein Chip weg.
+
+## 14. Online-Spiel: Legen, Fristen, Auflösen
+
+- [ ] Der Spieler am Zug sieht seine Zeitleiste mit Lücken („Hier: zwischen 1975 und 1983“). Antippen einer Lücke → bei den anderen „… überlegt: zwischen 1975 und 1983.“ und die gestrichelte Markierung in seiner Zeitleiste.
+- [ ] „Karte legen: …“ → Schritt Anzweifeln (Abschnitt 15). Alle tippen „Kein Zweifel“ → Auflösung bei allen: Satz zum Ergebnis, Jahr, Titel, Interpret, Cover, bei Werken der Werkblock. Der Song läuft weiter.
+- [ ] Richtig gelegt → die Karte bleibt in der Zeitleiste (hervorgehoben), „… von 10 Karten“ zählt hoch. Falsch → die Karte ist weg. Karte mit demselben Jahr wie ein Nachbar → beide Seiten zählen als richtig.
+- [ ] „Nächster Zug“ sehen nur, wer gelegt hat, und der Spielleiter; die anderen einen Hinweis. Tippen → der Nächste in der Reihenfolge ist dran, neuer Song.
+- [ ] **Zugfrist:** großer Countdown bei allen mit derselben Restzeit (zwei Geräte nebeneinander halten), beim Scrollen oben angeheftet; letzte 10 s rot, letzte 5 s pulsierend. Ablaufen lassen → Auflösung mit abgelaufener Zeit, die Karte ist weg, der Song wird trotzdem gezeigt.
+- [ ] Spielleiter „Zug überspringen“ → Karte weg ohne Auflösung, der Nächste zieht.
+- [ ] Gerät des Spielers am Zug während seines Zugs neu laden → wieder im Spiel, der Countdown läuft unverändert weiter.
+
+## 15. Online-Spiel: Anzweifeln, Chips und Bonus
+
+Raum mit 3 Chips zu Beginn, Frist zum Anzweifeln 15 s, „Karte kaufen“ und Bonus an.
+
+- [ ] Nach dem Legen sehen alle die Zeitleiste des Spielers am Zug mit „… hat hier gelegt“, der Countdown zeigt „zum Anzweifeln“. Wer nicht am Zug ist, wählt eine freie Lücke und tippt „Anzweifeln: … (1 Chip)“ oder „Kein Zweifel“. Darunter „Noch unentschieden: …“.
+- [ ] Zwei Spieler wollen dieselbe Lücke → nur der Erste bekommt sie, der Zweite liest „Diese Lücke ist schon vergeben …“; bei allen steht „… zweifelt hier an“. Der Chip ist sofort weg.
+- [ ] Wer keine Chips hat, kann nur „Kein Zweifel“.
+- [ ] Haben alle entschieden → sofort Auflösung. Spielleiter „Jetzt auflösen“ → ebenso, wer noch nicht entschieden hat, zweifelt nicht mehr. Frist ablaufen lassen → ebenso.
+- [ ] Falsch gelegt, der Anzweifler lag richtig → die Karte geht in **seine** Zeitleiste (dort hervorgehoben), die Auflösung nennt ihn. Richtig gelegt → die Anzweifler haben ihren Chip verloren.
+- [ ] „Song überspringen (1 Chip)“ → neue Karte, derselbe Spieler, die Zugfrist startet mit dem neuen Ton neu.
+- [ ] „Karte kaufen (3 Chips)“ → die Karte kommt sortiert in die eigene Zeitleiste, ohne Anzweifeln. Mit weniger als 3 Chips ist der Knopf gesperrt.
+- [ ] **Bonus mit Ansage:** Spieler am Zug tippt „Ich kenne Titel und Interpret“ (Rückfrage) → Hinweis „Du sagst Titel und Interpret vor dem Auflösen an.“; Legen und Countdown laufen ungestört weiter. Nach dem Anzweifeln großer Kasten „Sag jetzt Titel und Interpret laut an.“ bzw. bei den anderen „… sagt jetzt Titel und Interpret an.“, ohne Countdown. „Ansage fertig“ (oder Spielleiter „Ansage beenden“) → Auflösung.
+- [ ] Der Spielleiter sieht unter Titel und Interpret „Bonus bestätigen“ / „Ablehnen“ → bestätigt: +1 Chip in der Spielerliste. Beim Höchstmaß gibt es keinen Chip mehr. Ist der Spielleiter selbst am Zug, bestätigt er sich selbst.
+- [ ] Die Spielerliste zeigt die Chips je Spieler.
+
+## 16. Online-Spiel: Sieg, Spielende, Lobby
+
+- [ ] Zielzahl klein wählen (5). Wer sie zuerst erreicht (auch über eine angezweifelte Karte), gewinnt sofort: Siegertext über dem Ticket, Liste „Ergebnis“ mit dem Sieger oben, dort „gewonnen“.
+- [ ] Spielleiter „Spiel beenden“ mitten im Spiel → alle sehen „Der Spielleiter hat das Spiel beendet.“, kein Sieger.
+- [ ] Spielleiter „Zurück in die Lobby“ → alle sind wieder in der Lobby mit denselben Spielern; ein neuer Spieler kann beitreten, ein neues Spiel startet mit frischen Startkarten.
+- [ ] Der Spieler am Zug tippt „Raum verlassen“ → der Nächste ist dran und bekommt eine neue Karte. Der letzte Spieler verlässt den Raum → der Raum ist weg, sein Code gilt danach als unbekannt.
+- [ ] Nach dem Verlassen zeigt die App wieder das Einzelspiel; am PC funktionieren die Tastenkürzel dort wieder.
+
+## 17. Online-Spiel auf dem Server hinter dem Reverse Proxy
+
+Einmal auf dem echten Server (Ingress bzw. Reverse Proxy mit HTTPS, BETRIEB.md Abschnitte 3 und 9), mit mindestens einem Gerät außerhalb des Heimnetzes (iPhone im Mobilfunk).
+
+- [ ] Das neue Image läuft: Version im Kopf („Ohrenzeuge v.…“) ist die erwartete, `/healthz` antwortet.
+- [ ] **WebSockets:** am PC Entwicklertools › Netzwerk, Raum betreten → Anfrage `/hub/rooms?id=…` mit Status `101` (WebSocket), keine Serie von Long-Polling-Anfragen.
+- [ ] **Lange Verbindung:** Lobby 5 Minuten offen lassen, ohne etwas zu tun → kein „Verbindung unterbrochen. Verbinde neu …“, niemand steht als „getrennt“ da. Danach einen Zug spielen → sofort bei allen sichtbar.
+- [ ] **Besucher-IP kommt an:** Das iPhone im Mobilfunk eröffnet einen Raum, der PC im Heimnetz drei → alle vier gehen auf. Ein vierter Raum vom PC → „Von deinem Anschluss sind schon 3 Räume offen.“ Danach die Testräume verlassen. (Scheitert schon der vierte Raum insgesamt, kommt `X-Forwarded-For` nicht an.)
+- [ ] **Raumlink und QR-Code** zeigen auf die öffentliche Adresse (`App:PublicBaseUrl`), nicht auf `http://` oder eine interne Adresse; Scan mit dem iPhone im Mobilfunk tritt bei.
+- [ ] **Netzwechsel:** iPhone im Spiel von WLAN auf Mobilfunk wechseln bzw. kurz in den Flugmodus → kommt von selbst auf seinen Platz zurück.
+- [ ] **App im Hintergrund:** iPhone sperren, 1 Minute warten, entsperren → wieder im Raum, Stand aktuell.
+- [ ] **Ein ganzes Spiel** mit drei Geräten über den Server bis zum Sieg (Abschnitte 13–16 im Schnelldurchlauf), dabei mindestens einmal Anzweifeln, „Karte kaufen“ und Bonus.
+- [ ] **Neustart beendet Räume:** `kubectl rollout restart deployment/ohrenzeuge -n ohrenzeuge` (bzw. `docker compose restart ohrenzeuge`) während eines Raums → die Geräte melden „Den Raum … gibt es nicht mehr.“ und zeigen das Einzelspiel; ein neuer Raum lässt sich eröffnen. Zuordnungen sind erhalten (Abschnitt 10).
+- [ ] Log nach dem Lauf (`kubectl logs deployment/ohrenzeuge -n ohrenzeuge` bzw. `docker compose logs ohrenzeuge`): keine Ausnahmen aus `RoomHub` oder `RoomSweeper`.

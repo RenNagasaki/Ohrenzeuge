@@ -1406,7 +1406,7 @@ const SETTING_SELECTS = [
 const SETTING_SWITCHES = [
   ["buyCard", "Karte kaufen für 3 Chips"],
   ["bonus", "Bonus-Chip für Titel und Interpret"],
-  ["autoPlay", "Song startet von selbst (nur wenn kein Gerät das verhindert, etwa ein iPhone; sonst startet ihn der Spieler am Zug)"],
+  ["autoPlay", "Song startet von selbst (wenn das Gerät des Spielers am Zug das kann, ein iPhone erst nach einem Tipp; sonst startet er ihn per Play)"],
   ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer)"],
 ];
 

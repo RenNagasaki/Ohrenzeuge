@@ -65,7 +65,7 @@ test("settingsSummary: Standard und abgeschaltete Regeln", () => {
   const standard = Rooms.settingsSummary(Rooms.DEFAULT_SETTINGS);
   assert.ok(standard.includes("Zugfrist: 90 s"));
   assert.ok(standard.includes("Karte kaufen für 3 Chips"));
-  assert.ok(standard.includes("Song startet von selbst, wenn alle Geräte das können"));
+  assert.ok(standard.includes("Song startet von selbst, wenn das Gerät des Spielers am Zug das kann"));
 
   const off = Rooms.settingsSummary({ ...Rooms.DEFAULT_SETTINGS, turnSeconds: 0, buyCard: false, bonus: false, autoPlay: false });
   assert.ok(off.includes("Keine Zugfrist"));

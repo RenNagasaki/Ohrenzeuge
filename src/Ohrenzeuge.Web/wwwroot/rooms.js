@@ -110,7 +110,7 @@
     ];
     if (s.buyCard) lines.push("Karte kaufen für 3 Chips");
     if (s.bonus) lines.push("Bonus-Chip für Titel und Interpret");
-    lines.push(s.autoPlay ? "Song startet von selbst, wenn alle Geräte das können" : "Der Spieler am Zug startet jeden Song");
+    lines.push(s.autoPlay ? "Song startet von selbst, wenn das Gerät des Spielers am Zug das kann" : "Der Spieler am Zug startet jeden Song");
     if (s.alwaysPreview) lines.push("Nur 30-Sekunden-Vorschau");
     return lines;
   }
