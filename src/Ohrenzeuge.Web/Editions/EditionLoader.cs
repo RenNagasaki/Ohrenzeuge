@@ -191,11 +191,18 @@ public static partial class EditionLoader
         else
         {
             var seen = new HashSet<int>();
+            var audioFiles = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var cardErrors = new List<string>();
             for (var i = 0; i < raw.Cards.Count; i++)
             {
                 var card = ParseCard(raw.Cards[i], i, seen, cardErrors, yearFromWork);
-                if (card is not null) cards.Add(card);
+                if (card is null) continue;
+                if (card.Audio is not null && !audioFiles.TryAdd(card.Audio, card.Number))
+                {
+                    cardErrors.Add($"Karte {card.Number}: audio \"{card.Audio}\" nutzt schon Karte {audioFiles[card.Audio]}.");
+                    continue;
+                }
+                cards.Add(card);
             }
 
             errors.AddRange(cardErrors.Take(MaxErrorsPerFile));
@@ -252,11 +259,27 @@ public static partial class EditionLoader
             return null;
         }
 
+        var audio = NullIfBlank(raw.Audio);
+        if (audio is not null && !IsAudioPath(audio))
+        {
+            errors.Add($"{where}: audio \"{audio}\" ist ungültig (erwartet ein relativer Pfad zu einer .mp3, ohne \"..\" und ohne \"\\\").");
+            return null;
+        }
+
         return new Card(
             number, raw.Title!.Trim(), raw.Artist!.Trim(), raw.Year!.Value,
             NullIfBlank(raw.Work), NullIfBlank(raw.Type), raw.WorkYear, raw.Cast ?? false, NullIfBlank(raw.AppleId),
-            workImage, yearFromWork);
+            workImage, yearFromWork, audio);
     }
+
+    /// <summary>
+    /// Relativer Pfad unter dem Musikordner der Edition (SPEC 18.3): Schrägstrich als Trenner, kein Laufwerk, kein
+    /// führender Schrägstrich, kein „..“-Abschnitt, Endung .mp3. Der Dateiname geht nie an ein Gerät.
+    /// </summary>
+    public static bool IsAudioPath(string path) =>
+        path.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)
+        && !path.Contains('\\')&& !path.Contains(':') && !path.StartsWith('/')
+        && path.Split('/').All(part => part.Length > 0 && part != "." && part != "..");
 
     // Nur https: Die App läuft hinter einem Reverse Proxy per HTTPS, http-Bilder blockiert der Browser als Mixed Content.
     private static bool IsHttpsUrl(string value) =>
@@ -288,5 +311,6 @@ public static partial class EditionLoader
         public bool? Cast { get; set; }
         public string? AppleId { get; set; }
         public string? WorkImage { get; set; }
+        public string? Audio { get; set; }
     }
 }

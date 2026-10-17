@@ -11,3 +11,6 @@ appsettings.Local.json
 docker/.env
 docker/secrets/
 docker/editions-custom/
+docker/audio/
+# Eigene Musikdateien nie ins Repository (SPEC 18.1)
+*.mp3

@@ -173,6 +173,8 @@ Konfiguration über `appsettings.json`, überschreibbar per Umgebungsvariablen (
 | `App:CustomEditionsPath` | optional; Ordner mit eigenen Editionen des Servers (Abschnitt 4.5), leer = keiner | `/data/editions-custom` |
 | `App:DataPath` | Ordner für veränderliche Daten | `/data` |
 | `App:AdminPin` | optional; schützt Schreibzugriffe | `4711` |
+| `App:AudioPath` | optional; Ordner mit eigenen MP3-Dateien, je Edition `{slug}/` (Abschnitt 18), leer = keiner | `/data/audio` |
+| `App:MusicCode` | optional; Musik-Code für eigene Musikdateien (Abschnitt 18.1), leer = Dateien gesperrt | (geheim) |
 | `App:TrustedProxies` | Proxys, deren `X-Forwarded-*`-Header gelten (Adressen oder CIDR-Netze, Abschnitt 10); Loopback immer | `172.16.0.0/12;10.0.0.0/8` |
 | `App:Storefront` | Apple-Music-Land | `de` |
 | `App:WorkImageLookup` | Titelbilder beim Start auf Wikipedia suchen (Abschnitt 4.4) | `true` |
@@ -188,11 +190,15 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | Methode und Pfad | Zweck |
 |---|---|
 | `GET /api/musickit/token` | Liefert `{ token, expiresAt, storefront }`. Der Token wird im Speicher zwischengespeichert und erst neu signiert, wenn er weniger als 24 h gültig ist. Header `Cache-Control: no-store`. |
-| `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, Kartenanzahl (`cardCount`) und Anzahl der Karten mit gültiger Apple-ID (`playableCount`, Abschnitt 17.6). Ohne Karten. |
-| `GET /api/editions/{slug}/cards` | Alle Karten einer Edition, zusammengeführt mit `overrides.json`: Gibt es eine Zuordnung, steht sie in `appleId`, zusätzlich `appleIdSource: "auto" \| "manual"`. |
+| `GET /api/editions` | Liste aller Editionen: `slug`, `code`, `name`, `description`, `color`, Kartenanzahl (`cardCount`) und Anzahl der Karten mit gültiger Apple-ID (`playableCount`, Abschnitt 17.6). Ohne Karten. Seit Abschnitt 18 zählt `playableCount` auch Karten mit eigener Datei (nur mit Musik-Cookie), dazu `fileCount`. |
+| `GET /api/editions/{slug}/cards` | Alle Karten einer Edition, zusammengeführt mit `overrides.json`: Gibt es eine Zuordnung, steht sie in `appleId`, zusätzlich `appleIdSource: "auto" \| "manual"`. Seit Abschnitt 18 zusätzlich `hasAudio`, `durationMs` und `hasCover` (18.6, 18.7). |
 | `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. Nach 5 falschen PINs in 15 Minuten antwortet der Server dieser Besucher-IP bis zum Ende des Zeitfensters mit 429 und `Retry-After`. |
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
 | `GET /api/editions/{slug}/cards.pdf?from=&to=&rules=1` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11), `inline` ausgeliefert. |
+| `GET /api/music`, `POST /api/music/unlock` | Musik-Code: Stand `{ configured, unlocked }` bzw. Code prüfen und Cookie setzen (Abschnitt 18.1). |
+| `GET /api/editions/{slug}/cards/{card}/audio` | Eigene MP3 ohne Tags, mit Range (Abschnitt 18.5); nur mit Musik-Cookie. |
+| `GET /api/editions/{slug}/cards/{card}/cover`, `…/details` | Cover bzw. `{ album, releaseYear, cover }` zur eigenen Datei (Abschnitt 18.7); nur mit Musik-Cookie. |
+| `POST /api/editions/{slug}/covers/extract` | Cover aus den MP3-Tags übernehmen (Abschnitt 18.7), Admin-PIN wie beim Speichern von Zuordnungen. |
 | `GET /work-images/{datei}` | Abgelegte Titelbilder (Abschnitt 4.4). In `/cards` steht die Adresse samt Version (`?v=…`) in `workImage`, solange kein Bild da ist `null`. |
 | `GET /api/rooms/{code}` | Vorschau eines Raums vor dem Beitritt: `code`, `state`, `editions`, `players`, `maxPlayers` (Abschnitt 17). Unbekannter Code → 404 und zählt für die Beitritts-Bremse, danach 429 mit `Retry-After`. |
 | `GET /api/rooms/{code}/qr.svg` | QR-Code mit dem Beitrittslink `{PublicBaseUrl}/r/{code}`. |
@@ -571,7 +577,7 @@ Entschieden am 17.10.2026 (Grundsatzentscheidung, Idee vom 15.10.2026; überarbe
 ### 18.1 Rechte und Zugang
 
 - Die Dateien besorgt und verantwortet der Betreiber des Servers (Privatkopien eigener CDs, DRM-freie Käufe; Downloads aus Apple Music sind DRM-geschützt und taugen nicht). **Musikdateien und daraus gewonnene Cover kommen nie ins Repository und nie ins Image**, nur in Ordner auf dem Server (18.4). `.gitignore` und `.dockerignore` schließen `*.mp3` aus.
-- Weil jeder ohne PIN einen Raum eröffnen kann, wären die Dateien ohne Sperre für jeden im Internet hörbar (öffentliche Zugänglichmachung, über das private Spiel hinaus). Deshalb gibt es einen **Musik-Code** `App:MusicCode`, getrennt von der Admin-PIN (wer Musik hören darf, darf nicht automatisch Zuordnungen ändern). Leer heißt: Dateien sind gesperrt (nicht: offen), alle Karten laufen über Apple; gibt es dann Karten mit Datei, steht beim Start eine Warnung im Log.
+- Weil jeder ohne PIN einen Raum eröffnen kann, wären die Dateien ohne Sperre für jeden im Internet hörbar (öffentliche Zugänglichmachung, über das private Spiel hinaus). Deshalb gibt es einen **Musik-Code** `App:MusicCode`, getrennt von der Admin-PIN (wer Musik hören darf, darf nicht automatisch Zuordnungen ändern). Der Code ist frei wählbarer Text: Buchstaben, Ziffern und Sonderzeichen sind erlaubt (User-Wunsch 17.10.2026), Groß- und Kleinschreibung zählt, Leerzeichen am Rand werden ignoriert. Das Eingabefeld der App ist deshalb ein normales Textfeld ohne Ziffernblock. Leer heißt: Dateien sind gesperrt (nicht: offen), alle Karten laufen über Apple; gibt es dann Karten mit Datei, steht beim Start eine Warnung im Log.
 - Wer den Code einmal eingibt (`POST /api/music/unlock`), bekommt ein Cookie (HttpOnly, Secure hinter HTTPS, SameSite=Strict, signiert über ASP.NET Data Protection, 180 Tage). Ein Cookie statt Header, weil ein `<audio>`-Element keine eigenen Header schickt. Die Schlüssel der Data Protection liegen unter `{App:DataPath}/keys`, damit das Cookie einen Neustart des Containers übersteht. Falsche Codes bremst eine Sperre wie `PinAttemptLimiter` (5 in 15 min je IP).
 - **Ohne Cookie** gilt eine Karte mit Datei so, als hätte sie keine: Sie läuft über Apple, falls sie eine Apple-ID hat, sonst ist sie nicht spielbar. Das Gerät zeigt dann einen Hinweis mit Eingabe des Musik-Codes (`askDialog`, kein `prompt()`).
 - **Raum:** Ob ein Raum Dateien spielt, entscheidet das Musik-Cookie dessen, der ihn eröffnet (`room.files`, in der Lobby angezeigt: „Mit eigenen Musikdateien“ bzw. „Nur Apple Music – Musik-Code fehlt“). Mitspieler brauchen den Code nicht; sie sind vom Spielleiter eingeladen, und ihr Zugriff gilt nur für die jeweils aktuelle Ziehung (18.6). Wandert die Spielleitung, bleibt `room.files`, wie es beim Eröffnen war.
@@ -599,7 +605,7 @@ Entschieden am 17.10.2026 (Grundsatzentscheidung, Idee vom 15.10.2026; überarbe
 
 ### 18.5 Spoiler-Schutz
 
-- **Keine Tags an die Geräte:** Der Server überspringt beim Ausliefern ID3v2 am Dateianfang (samt Footer) sowie ID3v1 und APEv2 am Ende und liefert nur die MPEG-Daten dazwischen. Die Dateien auf dem Server bleiben unverändert. Titel, Interpret und Cover aus den Tags kommen damit weder in den Browser noch auf den Sperrbildschirm. Bereiche und Dauer (aus dem Xing/Info- bzw. VBRI-Kopf, sonst durch Zählen der MPEG-Frames) ermittelt der Server beim Start und hält sie im Speicher.
+- **Keine Tags an die Geräte:** Der Server überspringt beim Ausliefern ID3v2 am Dateianfang (samt Footer) sowie ID3v1 und APEv2 am Ende und liefert nur die MPEG-Daten dazwischen. Die Dateien auf dem Server bleiben unverändert. Titel, Interpret und Cover aus den Tags kommen damit weder in den Browser noch auf den Sperrbildschirm. Bereiche und Dauer (aus dem Xing/Info- bzw. VBRI-Kopf, sonst aus der Bitrate des ersten Frames; Frames zu zählen hieße, beim Start jede Datei ganz zu lesen) ermittelt der Server beim Start und hält sie im Speicher.
 - **Keine sprechenden Adressen:** Der Dateiname geht nie an ein Gerät. Im Einzelspiel lautet die Adresse `/api/editions/{slug}/cards/{card}/audio` (die Nummer steht ohnehin auf der gedruckten Karte), im Raum enthält sie nur einen Zufallswert je Ziehung (18.6). Cover analog unter `…/cover` (Einzelspiel) bzw. `/api/rooms/audio/{token}/cover`, im Raum erst ab dem Auflösen abrufbar (vorher 404).
 - **Antwort:** `Content-Type: audio/mpeg`, kein `Content-Disposition` mit Namen, `Cache-Control: no-store` (wie alle `/api`-Antworten), Range-Anfragen mit 206 (Safari spielt sonst nicht). Der Service Worker cacht `/api/*` ohnehin nie.
 - **Sperrbildschirm:** Ohne MusicKit gehört die Media Session der App allein; dort steht zuverlässig nur „Kino & Serie · 0042 / Ohrenzeuge“ (8.3, für Datei-Karten kein Best-effort mehr).

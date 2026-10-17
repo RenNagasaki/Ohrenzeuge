@@ -12,6 +12,10 @@
 docker/.env
 docker/secrets/
 
+# Eigene Musikdateien nie ins Image (SPEC 18.1)
+**/*.mp3
+docker/audio/
+
 # Lokale Daten und Build-Ausgaben
 **/.localdata/
 **/bin/

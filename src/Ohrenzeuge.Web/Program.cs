@@ -6,8 +6,13 @@ using Ohrenzeuge.Web.Overrides;
 using Ohrenzeuge.Web.Print;
 using Ohrenzeuge.Web.Rooms;
 using Ohrenzeuge.Web.WorkImages;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Options;
+using Ohrenzeuge.Web.Audio;
 
 // Docker-HEALTHCHECK: fragt nur /healthz der laufenden Instanz ab, startet keinen eigenen Server.
 if (HealthCheckCommand.IsRequested(args))
@@ -24,6 +29,21 @@ builder.Services.AddSingleton<IMusicKitTokenService, MusicKitTokenService>();
 builder.Services.AddSingleton<IOverrideStore, JsonFileOverrideStore>();
 builder.Services.AddSingleton<IPinAttemptLimiter, PinAttemptLimiter>();
 builder.Services.AddSingleton<ICardPdfRenderer, CardPdfRenderer>();
+
+// Eigene Musikdateien (SPEC 18): Abgleich beim Start, Musik-Code mit Cookie. Die Schlüssel für das Cookie liegen im
+// Daten-Volume, damit es einen Neustart des Containers übersteht.
+builder.Services.AddSingleton<IAudioLibrary, AudioLibrary>();
+builder.Services.AddSingleton<ICoverStore, CoverStore>();
+builder.Services.AddSingleton<IMusicAccess, MusicAccess>();
+builder.Services.AddKeyedSingleton<IPinAttemptLimiter, PinAttemptLimiter>(MusicEndpoints.LimiterKey);
+builder.Services.AddDataProtection().SetApplicationName("Ohrenzeuge");
+// "No XML encryptor configured": gewollt. Die Schlüssel schützen nur das Musik-Cookie und liegen im Daten-Volume,
+// das ohnehin nur dem Server gehört; ohne Filter warnt jeder neue Schlüssel (alle 90 Tage).
+builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection.KeyManagement.XmlKeyManager", LogLevel.Error);
+builder.Services.AddOptions<KeyManagementOptions>()
+    .Configure<IOptions<AppOptions>, IHostEnvironment, ILoggerFactory>((o, app, env, loggers) =>
+        o.XmlRepository = new FileSystemXmlRepository(
+            new DirectoryInfo(Path.Combine(ContentPaths.Resolve(env.ContentRootPath, app.Value.DataPath), "keys")), loggers));
 
 // Online-Multiplayer (SPEC 17): Räume nur im Speicher, Echtzeit über SignalR.
 builder.Services.Configure<RoomOptions>(builder.Configuration.GetSection(RoomOptions.Section));
@@ -44,7 +64,8 @@ builder.Services.AddHttpClient(WikipediaWorkImageFinder.ClientName, (sp, client)
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"Ohrenzeuge/1.0 (+{(string.IsNullOrWhiteSpace(baseUrl) ? "private" : baseUrl)}; private card game)");
         client.Timeout = TimeSpan.FromSeconds(30);
     })
-    .AddHttpMessageHandler<PoliteHttpHandler>();
+    .AddHttpMessageHandler<PoliteHttpHandler>()
+    .RemoveAllLoggers();   // sonst vier Zeilen je Wikipedia-Anfrage; was zählt, loggen Suche und PoliteHttpHandler selbst
 builder.Services.AddSingleton<IWorkImageFinder, WikipediaWorkImageFinder>();
 builder.Services.AddHostedService<WorkImageSyncService>();
 
@@ -62,6 +83,10 @@ app.UseForwardedHeaders(forwarded);
 // und overrides.json angelegt wird, falls sie fehlt.
 var catalog = app.Services.GetRequiredService<IEditionCatalog>();
 app.Services.GetRequiredService<IOverrideStore>();
+var audio = app.Services.GetRequiredService<IAudioLibrary>();
+app.Services.GetRequiredService<ICoverStore>();
+if (!app.Services.GetRequiredService<IMusicAccess>().Configured && catalog.Editions.Any(e => audio.CountFiles(e) > 0))
+    app.Logger.LogWarning("App:MusicCode ist leer: Eigene Musikdateien sind gesperrt, alle Karten laufen über Apple Music");
 
 // Alles unter /api/ und der Healthcheck sind nie cachebar (Proxys, Browser, Service Worker).
 app.Use(async (context, next) =>
@@ -89,6 +114,7 @@ app.MapEditionEndpoints();
 app.MapOverrideEndpoints();
 app.MapPrintEndpoints();
 app.MapMusicKitEndpoints();
+app.MapMusicEndpoints();
 app.MapRoomEndpoints();
 app.MapHub<RoomHub>(RoomHub.Path);
 

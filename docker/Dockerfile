@@ -41,6 +41,7 @@ COPY data/editions ./data/editions
 ENV ASPNETCORE_ENVIRONMENT=Production \
     App__EditionsPath=/app/data/editions     App__CustomEditionsPath=/data/editions-custom \
     App__DataPath=/data \
+    App__AudioPath=/data/audio \
     MusicKit__PrivateKeyPath=/run/secrets/musickit.p8
 
 # Standardbenutzer der .NET-Images (UID 1654), kein root.

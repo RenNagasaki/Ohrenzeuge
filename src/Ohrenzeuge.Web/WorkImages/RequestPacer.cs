@@ -64,7 +64,7 @@ public sealed class RequestPacer(TimeProvider time) : IRequestPacer
 /// HTTP-Handler für alle Zugriffe der Werkbild-Suche: Abstand je Host, bei 429 die Wartezeit aus Retry-After
 /// einhalten und bis zu dreimal neu versuchen.
 /// </summary>
-public sealed class PoliteHttpHandler(IRequestPacer pacer) : DelegatingHandler
+public sealed class PoliteHttpHandler(IRequestPacer pacer, ILogger<PoliteHttpHandler>? logger = null) : DelegatingHandler
 {
     public const int MaxRetries = 3;
     private static readonly TimeSpan DefaultBackOff = TimeSpan.FromSeconds(30);
@@ -81,6 +81,7 @@ public sealed class PoliteHttpHandler(IRequestPacer pacer) : DelegatingHandler
 
             var delay = response.Headers.RetryAfter?.Delta ?? DefaultBackOff;
             response.Dispose();
+            logger?.LogWarning("Werkbilder: {Host} bremst (429), neuer Versuch in {Seconds} s.", host, (int)delay.TotalSeconds + 1);
             pacer.BackOff(host, delay + TimeSpan.FromSeconds(1));
         }
     }

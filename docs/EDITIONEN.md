@@ -63,6 +63,7 @@ Die Feldnamen sind unabhängig von Groß- und Kleinschreibung. Kommentare (`//`,
 | `cast` | nein | `true`/`false`, Standard `false` | `true`, wenn der Interpret ein Ensemble oder eine Synchronfassung ist („Deutscher Film-Cast“). Die Suche nutzt dann Titel + Werk statt Titel + Interpret und vergleicht den Werktitel mit dem Albumnamen. |
 | `appleId` | nein | Apple-Music-Song-ID als Text | fester Treffer, die App sucht dann nicht selbst |
 | `workImage` | nein | nur `https://…` | eigenes Titelbild für das Werk (Abschnitt 4) |
+| `audio` | nein | relativer Pfad zu einer `.mp3`, mit `/` getrennt, ohne `..` | eigene Musikdatei auf dem Server; hat Vorrang vor Apple Music (Abschnitt 9) |
 
 **`appleId` meist weglassen.** Ohne sie sucht die App beim ersten Laden einer Karte selbst im Katalog und speichert den Treffer auf dem Server; alle Geräte nutzen ihn danach. Falsche Treffer korrigiert man in der App mit „Falscher Song? Anderen Treffer wählen“. Eine `appleId` der Datei schlägt einen automatischen Treffer; eine in der App von Hand gewählte Zuordnung schlägt beides. Die ID steht in der Adresse eines Songs bei music.apple.com (`…?i=1440833098`).
 
@@ -98,7 +99,8 @@ Der Server prüft beim Start jede Datei und schreibt verständliche Fehler ins L
 - Format von `slug`, `code` und `color`,
 - `slug` und `code` über alle Editionen eindeutig (innerhalb eines Ordners wird die alphabetisch spätere Datei übersprungen; zwischen Standard und eigenen Editionen gilt Abschnitt 8),
 - Pflichtfelder jeder Karte (`card`, `title`, `artist`, `year`), Kartennummer größer 0 und nicht doppelt,
-- `workImage` nur mit `https://`.
+- `workImage` nur mit `https://`,
+- `audio` als relativer Pfad zu einer `.mp3` (kein `..`, kein `\`, kein Laufwerk), keine Datei zweimal in derselben Edition. Fehlt die Datei auf dem Server, ist das kein Fehler, nur eine Warnung; die Karte läuft dann über Apple Music.
 
 Lokal testen, bevor die Datei auf den Server geht:
 
@@ -130,3 +132,19 @@ docker compose logs ohrenzeuge | grep -i edition
 - Fehler in eigenen Dateien stehen mit `eigene/` vor dem Dateinamen im Log, geladene eigene Editionen mit „(eigene)“.
 
 Mehr zum Betrieb, auch zur Umstellung von älteren Ständen mit `OZ_EDITIONS_DIR`: [`BETRIEB.md`](BETRIEB.md), Abschnitt 7.
+
+## 9. Eigene Musikdateien (`audio`)
+
+Statt über Apple Music kann eine Karte eine eigene MP3 vom Server spielen (SPEC 18). **Ist die Datei da, spielt immer sie**; eine `appleId` (oder ein gespeicherter Apple-Treffer) ist dann nur der Rückfall, etwa auf Servern ohne die Datei. Eine Edition darf Karten mit und ohne Datei mischen.
+
+```json
+{ "card": 7, "title": "Time", "artist": "Hans Zimmer", "year": 2010, "audio": "Hans Zimmer - Time.mp3", "appleId": "1440833098" }
+```
+
+- Der Pfad gilt relativ zum Ordner `{Musikordner}/{slug}/` auf dem Server, Unterordner sind erlaubt (`"cd1/07.mp3"`). Der Dateiname darf den Song nennen: Er geht nie an ein Gerät, und die Tags (Titel, Interpret, Cover) entfernt der Server beim Ausliefern.
+- Nur MP3. Andere Formate vorher umwandeln.
+- Cover: ein Bild mit gleichem Namen neben der MP3 (`Hans Zimmer - Time.jpg` oder `.png`), sonst das eingebettete Bild aus den Tags (in der App „Karten vorbereiten“ › „Cover aus den MP3-Dateien übernehmen“), sonst das Apple-Cover über die `appleId`.
+- Album und Veröffentlichungsjahr beim Auflösen kommen aus den Tags (`TALB`, `TDRC`/`TYER`); fehlt eines, über die `appleId` von Apple. Jahr, Titel, Interpret und Werk kommen wie immer aus der Edition.
+- Ohne Musik-Code auf dem Server bzw. auf dem Gerät laufen alle Karten über Apple Music.
+
+Wo die Dateien auf dem Server liegen und wie der Musik-Code gesetzt wird: [`BETRIEB.md`](BETRIEB.md), Abschnitt 11.

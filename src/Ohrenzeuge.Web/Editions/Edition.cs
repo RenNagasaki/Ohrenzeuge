@@ -18,6 +18,7 @@ public sealed record Edition(
 /// Eine Karte. Nummern sind nur innerhalb ihrer Edition eindeutig.
 /// WorkImage: optionales Titelbild des Werks (https-URL), beim Auflösen statt des Apple-Covers.
 /// YearFromWork: Die Edition setzt <c>"yearFrom": "work"</c>, gespielt wird dann mit dem Werkjahr (Film, Serie).
+/// Audio: optionale eigene MP3, relativ zu <c>{App:AudioPath}/{slug}/</c> (SPEC 18.3); hat Vorrang vor Apple.
 /// </summary>
 public sealed record Card(
     int Number,
@@ -30,7 +31,8 @@ public sealed record Card(
     bool Cast,
     string? AppleId,
     string? WorkImage = null,
-    bool YearFromWork = false)
+    bool YearFromWork = false,
+    string? Audio = null)
 {
     /// <summary>Das Jahr, das im Spiel zählt: groß auf der Rückseite, in der Zeitleiste, beim Auflösen.</summary>
     public int PlayYear => YearFromWork && WorkYear is { } work ? work : Year;

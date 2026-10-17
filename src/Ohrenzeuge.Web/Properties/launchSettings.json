@@ -10,7 +10,8 @@
         "ASPNETCORE_ENVIRONMENT": "Development",
         "App__EditionsPath": "../../data/editions",
         "App__CustomEditionsPath": "./.localdata/editions-custom",
-        "App__DataPath": "./.localdata"
+        "App__DataPath": "./.localdata",
+        "App__AudioPath": "./.localdata/audio"
       }
     }
   }

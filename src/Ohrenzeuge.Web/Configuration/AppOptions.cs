@@ -26,6 +26,15 @@ public sealed class AppOptions
     /// <summary>Optional; schützt Schreibzugriffe.</summary>
     public string? AdminPin { get; set; }
 
+    /// <summary>
+    /// Ordner mit eigenen MP3-Dateien, je Edition ein Unterordner <c>{slug}/</c> (SPEC 18.4); leer = keine.
+    /// Im Image <c>/data/audio</c>; relativ zum Content-Root.
+    /// </summary>
+    public string AudioPath { get; set; } = "";
+
+    /// <summary>Musik-Code für eigene Musikdateien (SPEC 18.1); leer = Dateien gesperrt, alles über Apple.</summary>
+    public string? MusicCode { get; set; }
+
     /// <summary>Titelbilder der Werke beim Start auf Wikipedia suchen und unter DataPath/work-images ablegen.</summary>
     public bool WorkImageLookup { get; set; } = true;
 

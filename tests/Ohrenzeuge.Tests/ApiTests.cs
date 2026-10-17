@@ -21,6 +21,12 @@ public class OhrenzeugeFactory : WebApplicationFactory<Program>
     /// <summary>Ordner für eigene Editionen; leer = keiner.</summary>
     protected virtual string CustomEditionsPath => "";
 
+    /// <summary>Ordner für eigene Musikdateien; leer = keiner.</summary>
+    protected virtual string AudioPath => "";
+
+    /// <summary>Musik-Code; leer = Dateien gesperrt.</summary>
+    protected virtual string MusicCode => "";
+
     public OhrenzeugeFactory()
     {
         File.Copy(TestPaths.KinoSerieFile, Path.Combine(_editions, "kino-serie.json"));
@@ -43,6 +49,8 @@ public class OhrenzeugeFactory : WebApplicationFactory<Program>
             ["App:CustomEditionsPath"] = CustomEditionsPath,
             ["App:DataPath"] = DataPath,
             ["App:AdminPin"] = AdminPin,
+            ["App:AudioPath"] = AudioPath,
+            ["App:MusicCode"] = MusicCode,
             ["App:WorkImageLookup"] = "false",   // Tests gehen nie ins Netz
             ["App:Storefront"] = "de",
             ["MusicKit:TeamId"] = "",

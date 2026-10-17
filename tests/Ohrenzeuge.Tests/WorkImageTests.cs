@@ -35,6 +35,12 @@ public class WorkRefTests
         Assert.Equal("https://example.org/p.jpg", shawshank.ManualUrl);
         Assert.Null(works.Single(w => w.Work == "Grease").ManualUrl);
     }
+
+    [Theory]
+    [InlineData("Titanic", "Film", 1997, "Film „Titanic“ (1997)")]
+    [InlineData("Die große Liebe", null, null, "„Die große Liebe“")]
+    public void Describe_IsReadableForTheLog(string work, string? type, int? year, string expected) =>
+        Assert.Equal(expected, WorkImageSyncService.Describe(new WorkRef("k", work, type, year)));
 }
 
 public sealed class FileWorkImageStoreTests : IDisposable

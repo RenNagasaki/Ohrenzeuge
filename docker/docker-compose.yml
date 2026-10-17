@@ -30,6 +30,9 @@ services:
       App__CustomEditionsPath: /data/editions-custom
       App__DataPath: /data
       App__AdminPin: ${OZ_ADMIN_PIN:-}
+      # Eigene MP3-Dateien (SPEC 18, docs/BETRIEB.md Abschnitt 11). Ohne Musik-Code sind sie gesperrt.
+      App__AudioPath: /data/audio
+      App__MusicCode: ${OZ_MUSIC_CODE:-}
       App__Storefront: ${OZ_STOREFRONT:-de}
       App__WorkImageLookup: ${OZ_WORK_IMAGE_LOOKUP:-true}
       App__CardSizeMm: ${OZ_CARD_SIZE_MM:-60}
@@ -41,6 +44,8 @@ services:
       # Eigene Editionen dieses Servers, schreibgeschützt; die Standard-Editionen kommen aus dem Image.
       # Gleicher slug wie eine Standard-Edition ersetzt diese (docs/EDITIONEN.md, Abschnitt 8).
       - ${OZ_CUSTOM_EDITIONS_DIR:-./editions-custom}:/data/editions-custom:ro
+      # Eigene MP3-Dateien, je Edition ein Unterordner {slug}/, schreibgeschützt (nie ins Repository oder Image).
+      - ${OZ_AUDIO_DIR:-./audio}:/data/audio:ro
     secrets:
       - source: musickit
         target: musickit.p8   # landet unter /run/secrets/musickit.p8

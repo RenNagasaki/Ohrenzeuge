@@ -125,6 +125,8 @@ Die App glaubt diesen Headern nur von Absendern aus `App:TrustedProxies` und von
 
 HTTPS-Weiterleitung und HSTS macht der Proxy, nicht der Container.
 
+**Eigene Musikdateien** (Abschnitt 11): Die App liefert MP3s unter `/api/…/audio` mit Range-Anfragen (`206`) aus. Der Proxy soll diese Antworten nicht puffern und nicht in der Größe begrenzen (nginx z. B. `proxy_buffering off;` und kein knappes `proxy_max_temp_file_size`), sonst beginnt die Wiedergabe erst, wenn der Proxy die ganze Datei hat.
+
 ## 4. Cache-Header der App
 
 Die App setzt passende `Cache-Control`-Header selbst; der Proxy soll sie nur durchreichen und nichts darüber hinaus zwischenspeichern.
@@ -143,7 +145,11 @@ Nach einem Update muss also kein Cache geleert werden.
 Das Volume `ohrenzeuge_ohrenzeuge-data` (im Container `/data`) enthält alles Veränderliche:
 
 - `overrides.json`: Song-Zuordnungen (gespeicherte Treffer und Korrekturen),
-- `work-images/`: Titelbilder der Werke samt `sources.json`.
+- `work-images/`: Titelbilder der Werke samt `sources.json`,
+- `covers/`: aus MP3-Tags übernommene Cover (Abschnitt 11),
+- `keys/`: Schlüssel für das Musik-Code-Cookie (geht er verloren, geben die Geräte den Musik-Code einfach neu ein).
+
+Die MP3-Dateien selbst liegen nicht im Volume, sondern im eigenen Ordner `OZ_AUDIO_DIR` (Abschnitt 11); ihre Sicherung liegt beim Betreiber.
 
 Es bleibt bei `docker compose down`, Updates und Neubau erhalten. Nur `docker compose down -v` löscht es.
 
@@ -249,3 +255,23 @@ Auch hier gilt: Ohne `X-Forwarded-For` (Abschnitt 3) sehen alle Besucher wie der
 | Pipeline-Job `build:image`: „UNAUTHORIZED“ beim Hochladen | Container-Registry im Projekt nicht aktiv (Abschnitt 0). |
 | Pipeline-Job `smoke:image`: `curl` scheitert nach 60 s | Die App startet im Image nicht. Das Service-Log steht im Job-Protokoll (bei Kubernetes: `CI_DEBUG_SERVICES: "true"` als Variable setzen). |
 | `docker compose pull`: „unauthorized“ / „denied“ | `docker login <registry>` mit Deploy-Token (`read_registry`) fehlt oder ist abgelaufen. |
+
+## 11. Eigene Musikdateien
+
+Neben Apple Music kann der Server eigene MP3-Dateien abspielen (SPEC 18). **Hat eine Karte eine Datei, spielt immer die Datei**; Apple Music ist dann nur der Rückfall. Die Dateien und ihre Rechte verantwortet der Betreiber (Privatkopien eigener CDs, DRM-freie Käufe). Sie gehören nie ins Repository und nie ins Image.
+
+**Einrichten (Compose):**
+
+1. In `.env` einen Musik-Code setzen: `OZ_MUSIC_CODE=…`. Ohne Code sind die Dateien gesperrt, und alles läuft über Apple Music (Warnung im Log). Der Code ist getrennt von der Admin-PIN.
+2. MP3s nach `docker/audio/{slug}/` legen (bzw. in `OZ_AUDIO_DIR`), je Edition ein Unterordner mit dem `slug` der Edition, Unterordner darin erlaubt. Für UID 1654 lesbar lassen (`chmod -R a+rX docker/audio`).
+3. In der Editionsdatei bekommt jede Karte mit Datei das Feld `"audio": "Dateiname.mp3"` (relativ zu `{slug}/`, Format in `docs/EDITIONEN.md`, Abschnitt 9).
+4. Optional ein Cover je Song: Bild mit demselben Namen neben der MP3 (`Dateiname.jpg` oder `.png`). Sonst übernimmt „Karten vorbereiten“ › „Cover aus den MP3-Dateien übernehmen“ das eingebettete Bild aus den Tags (nach `/data/covers/`).
+5. `docker compose up -d` (nicht nur `restart`, wenn sich `.env` geändert hat). Im Log steht je Edition „Musikdateien {slug}: n von m Karten mit audio gefunden“, fehlende oder unlesbare Dateien als Warnung mit Kartennummern. Neue Dateien gelten nach einem Neustart.
+
+**In Kubernetes** setzt das Image `App__AudioPath=/data/audio`; der Ordner ist ein Unterordner des Daten-Volumes (beim hostPath `<datenordner>/audio/{slug}/`). Den Musik-Code als Umgebungsvariable `App__MusicCode` aus einem Secret setzen.
+
+**Format:** nur MP3; 128 kbit/s reichen fürs Raten. Andere Formate vorher selbst umwandeln (z. B. `ffmpeg -i song.flac -b:a 128k song.mp3`). Titel, Interpret und Cover in den Tags stören nicht: Der Server liefert die Datei ohne Tags aus. Album und Jahr aus den Tags zeigt die App beim Auflösen; fehlen sie, kommen sie über die Apple-ID der Karte von Apple.
+
+**Musik-Code auf den Geräten:** Wer eine Karte mit Datei öffnet, gibt den Code einmal ein und bekommt ein Cookie für 180 Tage. Ein neuer `OZ_MUSIC_CODE` macht alle alten Cookies ungültig. Nach 5 falschen Codes in 15 Minuten antwortet der Server dieser Besucher-IP mit `429` (wie bei der Admin-PIN, Abschnitt 8).
+
+**Speicher und Bandbreite** bei 128 kbit/s: etwa 1 MB je Minute, ein Song rund 3,5 MB, 1.000 Songs rund 3,5 GB. Im Online-Spiel lädt jedes Gerät den Song selbst: 8 Spieler rund 28 MB je Zug, ein Spiel mit 40 Zügen bis rund 1,1 GB Upload vom Server; Mitspieler über Mobilfunk laden rund 140 MB je Spiel.

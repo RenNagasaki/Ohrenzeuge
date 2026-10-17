@@ -24,6 +24,47 @@ public class EditionLoaderTests
         Assert.Equal((1939, 1994, playYear), (card.Year, card.WorkYear, card.PlayYear));
     }
 
+    [Theory]
+    [InlineData("Band - Song.mp3")]
+    [InlineData("cd1/07.MP3")]
+    public void Audio_ValidPath_IsKeptWithAppleIdAsFallback(string path)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(
+            cards: $$"""[{ "card": 1, "title": "T", "artist": "A", "year": 2000, "audio": "{{path}}", "appleId": "123" }]"""));
+
+        Assert.Empty(errors);
+        Assert.Equal((path, "123"), (edition!.FindCard(1)!.Audio, edition.FindCard(1)!.AppleId));
+    }
+
+    [Theory]
+    [InlineData("../anderes/song.mp3")]
+    [InlineData("cd1/../../song.mp3")]
+    [InlineData("/etc/song.mp3")]
+    [InlineData("C:/musik/song.mp3")]
+    [InlineData("cd1\\\\song.mp3")]
+    [InlineData("song.flac")]
+    [InlineData("cd1//song.mp3")]
+    public void Audio_InvalidPath_IsReported(string path)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(
+            cards: $$"""[{ "card": 3, "title": "T", "artist": "A", "year": 2000, "audio": "{{path}}" }]"""));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.StartsWith("Karte 3: audio"));
+    }
+
+    [Fact]
+    public void Audio_SameFileTwice_IsReported()
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(cards: """
+            [{ "card": 1, "title": "T", "artist": "A", "year": 2000, "audio": "a.mp3" },
+             { "card": 2, "title": "T", "artist": "A", "year": 2000, "audio": "A.mp3" }]
+            """));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.Contains("Karte 2") && e.Contains("Karte 1"));
+    }
+
     [Fact]
     public void YearFromWork_NeedsWorkYearOnEveryCard()
     {
