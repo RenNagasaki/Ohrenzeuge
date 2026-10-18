@@ -55,6 +55,7 @@ const el = {
   printBtn: $("#printBtn"), printDialog: $("#printDialog"), printForm: $("#printForm"), printEditionField: $("#printEditionField"),
   printEdition: $("#printEdition"), printFrom: $("#printFrom"), printTo: $("#printTo"), printRules: $("#printRules"),
   printInfo: $("#printInfo"), printLink: $("#printLink"),
+  imagesFront: $("#imagesFront"), imagesBack: $("#imagesBack"), imagesBtn: $("#imagesBtn"), imagesInfo: $("#imagesInfo"),
   prepareBtn: $("#prepareBtn"), prepareDialog: $("#prepareDialog"), prepareEditionField: $("#prepareEditionField"),
   prepareEdition: $("#prepareEdition"), prepareCount: $("#prepareCount"), prepareProgress: $("#prepareProgress"),
   prepareInfo: $("#prepareInfo"), prepareStart: $("#prepareStart"), prepareMissing: $("#prepareMissing"),
@@ -385,14 +386,24 @@ async function getJson(url) {
 
 // Schreibzugriff auf die API. Schickt die gemerkte Admin-PIN mit; bei 401 und askPin einmal nachfragen.
 async function sendJson(method, url, body, { askPin = false } = {}) {
+  const res = await fetchAdmin(url, {
+    method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
+  }, { askPin });
+  let data = null;
+  try { data = await res.json(); } catch { /* kein JSON */ }
+  return { ok: res.ok, status: res.status, data };
+}
+
+// fetch mit der gemerkten Admin-PIN; bei 401 und askPin einmal nachfragen und wiederholen. Liefert die Response.
+async function fetchAdmin(url, init, { askPin = false } = {}) {
   for (let attempt = 0; ; attempt++) {
-    const headers = { "Content-Type": "application/json" };
+    const headers = { ...(init.headers || {}) };
     const pin = store.get("oz-admin-pin", "");
     if (pin) headers["X-Admin-Pin"] = pin;
-    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
-    let data = null;
-    try { data = await res.json(); } catch { /* kein JSON */ }
+    const res = await fetch(url, { ...init, headers, cache: "no-store" });
     if (res.status === 401) {
+      let data = null;
+      try { data = await res.clone().json(); } catch { /* kein JSON */ }
       store.remove("oz-admin-pin");
       if (askPin && attempt === 0) {
         const entered = await askDialog({
@@ -405,7 +416,7 @@ async function sendJson(method, url, body, { askPin = false } = {}) {
         }
       }
     }
-    return { ok: res.ok, status: res.status, data };
+    return res;
   }
 }
 
@@ -610,6 +621,7 @@ function bindEvents() {
     updatePrint();
   });
   el.printForm.addEventListener("submit", (e) => e.preventDefault());
+  el.imagesBtn.addEventListener("click", downloadCardImages);
   el.prepareBtn.addEventListener("click", openPrepare);
   el.prepareEdition.addEventListener("change", updatePrepare);
   el.prepareStart.addEventListener("click", togglePrepare);
@@ -777,6 +789,88 @@ function updatePrint() {
   el.printInfo.textContent = selection.count === 1 ? "1 Karte" : `${fmtCount(selection.count)} Karten`;
   el.printLink.href = Ed.printUrl(edition.slug, selection, el.printRules.checked);
   el.printLink.removeAttribute("aria-disabled");
+}
+
+/* ---------- Kartenbilder für Druckdienste (SPEC 11.1) ---------- */
+
+// Der Server rendert je Karte zwei PNGs und schickt sie als ZIP, während er rendert. Hier nur Bereich und optionale
+// Hintergründe schicken, den Fortschritt in MB zeigen und die Datei speichern.
+async function downloadCardImages() {
+  const edition = state.editions.get(el.printEdition.value);
+  if (!edition || state.downloadingImages) return;
+  const selection = Ed.printSelection(edition.cards, el.printFrom.value, el.printTo.value);
+  if (selection.error) {
+    setImagesInfo(selection.error, true);
+    return;
+  }
+  const form = new FormData();
+  for (const [field, input] of [["front", el.imagesFront], ["back", el.imagesBack]]) {
+    const file = input.files && input.files[0];
+    if (file) form.append(field, await fitBackground(file), file.name);
+  }
+
+  state.downloadingImages = true;
+  el.imagesBtn.disabled = true;
+  setImagesInfo(`${fmtCount(selection.count)} ${selection.count === 1 ? "Karte wird" : "Karten werden"} gezeichnet …`);
+  try {
+    const res = await fetchAdmin(Ed.imagesUrl(edition.slug, selection), { method: "POST", body: form }, { askPin: true });
+    if (!res.ok) {
+      let data = null;
+      try { data = await res.json(); } catch { /* kein JSON */ }
+      setImagesInfo(Ed.imagesErrorText(res.status, data), true);
+      return;
+    }
+    const parts = [];
+    let received = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      received += value.length;
+      setImagesInfo(`${fmtCount(selection.count)} Karten · ${Ed.formatMegabytes(received)} empfangen …`);
+    }
+    const name = Ed.attachmentName(res.headers.get("Content-Disposition")) || `ohrenzeuge-${edition.slug}-bilder.zip`;
+    const url = URL.createObjectURL(new Blob(parts, { type: "application/zip" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    setImagesInfo(`Fertig: ${name} (${Ed.formatMegabytes(received)}).`);
+  } catch (err) {
+    setImagesInfo(`Download abgebrochen: ${errText(err)}`, true);
+  } finally {
+    state.downloadingImages = false;
+    el.imagesBtn.disabled = false;
+  }
+}
+
+// Hintergrund vor dem Hochladen randlos auf 896 × 896 Pixel zuschneiden (wie der Server, CSS „cover“): Das hält die
+// Anfrage klein (Reverse Proxys begrenzen die Größe oft auf 1 MB) und nimmt auch iPhone-Fotos (HEIC), die der Browser
+// lesen kann. Klappt das nicht, geht die Originaldatei an den Server.
+async function fitBackground(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const size = Ed.CARD_IMAGE_PIXELS;
+    const scale = Math.max(size / bitmap.width, size / bitmap.height);
+    const [w, h] = [bitmap.width * scale, bitmap.height * scale];
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    canvas.getContext("2d").drawImage(bitmap, (size - w) / 2, (size - h) / 2, w, h);
+    bitmap.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    return blob || file;
+  } catch {
+    return file;
+  }
+}
+
+function setImagesInfo(text, warn = false) {
+  el.imagesInfo.textContent = text;
+  el.imagesInfo.classList.toggle("is-warn", warn);
 }
 
 /* ---------- Karten vorbereiten (SPEC 17.6) ---------- */

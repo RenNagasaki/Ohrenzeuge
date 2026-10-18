@@ -29,6 +29,7 @@ builder.Services.AddSingleton<IMusicKitTokenService, MusicKitTokenService>();
 builder.Services.AddSingleton<IOverrideStore, JsonFileOverrideStore>();
 builder.Services.AddSingleton<IPinAttemptLimiter, PinAttemptLimiter>();
 builder.Services.AddSingleton<ICardPdfRenderer, CardPdfRenderer>();
+builder.Services.AddSingleton<ICardImageRenderer, CardImageRenderer>();
 
 // Eigene Musikdateien (SPEC 18): Abgleich beim Start, Musik-Code mit Cookie. Die Schlüssel für das Cookie liegen im
 // Daten-Volume, damit es einen Neustart des Containers übersteht.

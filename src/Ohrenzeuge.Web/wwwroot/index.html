@@ -317,6 +317,20 @@
       <p id="printInfo" class="picker-info" aria-live="polite"></p>
       <a id="printLink" class="btn btn-primary print-open" target="_blank" rel="noopener">PDF öffnen</a>
       <p class="picker-info">Beidseitig drucken mit Wenden an der langen Kante, in Originalgröße (100 %). Danach an den Schnittmarken schneiden.</p>
+      <div class="prepare-covers">
+        <h4 class="editions-head">Bilder für den Druckdienst</h4>
+        <p class="picker-info">Je Karte Vorder- und Rückseite als PNG im Format 2,75″ quadratisch mit Anschnitt (896 × 896 Pixel, 300 dpi), als ZIP mit den Ordnern Front und Back. Nummernbereich wie oben.</p>
+        <label class="print-field">
+          <span>Hintergrund Vorderseite (optional)</span>
+          <input id="imagesFront" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <label class="print-field">
+          <span>Hintergrund Rückseite (optional)</span>
+          <input id="imagesBack" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <button id="imagesBtn" class="btn btn-quiet" type="button">Bilder herunterladen (ZIP)</button>
+        <p id="imagesInfo" class="picker-info" aria-live="polite"></p>
+      </div>
     </form>
   </dialog>
 

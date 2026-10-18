@@ -197,6 +197,7 @@ Alle Antworten als JSON. Fehler als `{ "error": "deutscher Klartext" }` mit pass
 | `PUT /api/editions/{slug}/cards/{card}/apple-id` | Body `{ appleId, source }`. Speichert eine Zuordnung. `source: "manual"` überschreibt alles, `source: "auto"` überschreibt nie eine manuelle Zuordnung. Ist `App:AdminPin` gesetzt, ist Header `X-Admin-Pin` Pflicht, sonst 401. Nach 5 falschen PINs in 15 Minuten antwortet der Server dieser Besucher-IP bis zum Ende des Zeitfensters mit 429 und `Retry-After`. |
 | `DELETE /api/editions/{slug}/cards/{card}/apple-id` | Entfernt eine Zuordnung (gleicher PIN-Schutz). |
 | `GET /api/editions/{slug}/cards.pdf?from=&to=&rules=1` | Druckfertiges Karten-PDF einer Edition (Abschnitt 11), `inline` ausgeliefert. |
+| `POST /api/editions/{slug}/cards.zip?from=&to=` | Kartenbilder für Druckdienste als ZIP (Abschnitt 11.1), optional multipart mit `front`/`back` als Hintergrundbild; Admin-PIN, falls gesetzt. |
 | `GET /api/music`, `POST /api/music/unlock` | Musik-Code: Stand `{ configured, unlocked }` bzw. Code prüfen und Cookie setzen (Abschnitt 18.1). |
 | `GET /api/editions/{slug}/cards/{card}/audio` | Eigene MP3 ohne Tags, mit Range (Abschnitt 18.5); nur mit Musik-Cookie. |
 | `GET /api/editions/{slug}/cards/{card}/cover`, `…/details` | Cover bzw. `{ album, releaseYear, cover }` zur eigenen Datei (Abschnitt 18.7); nur mit Musik-Cookie. |
@@ -345,6 +346,17 @@ Entschieden am 15.10.2026: Das Image baut eine GitLab-Pipeline (`.gitlab-ci.yml`
 - Optional eine Seite mit Spielregeln am Anfang, gefolgt von einer leeren Rückseite.
 - Ist `App:PublicBaseUrl` leer, gilt die Adresse, unter der das PDF abgerufen wird.
 - In der App einen Bereich „Karten drucken" (unter der Editionsliste) mit Editionsauswahl, Nummernbereich und Spielregeln, der das PDF in einem neuen Tab öffnet.
+
+### 11.1 Kartenbilder für Druckdienste (2026-10-18)
+
+Für Druckdienste, die je Karte ein Bild pro Seite wollen (Vorlage „2.75" Square“ von Printerstudio): `POST /api/editions/{slug}/cards.zip?from=&to=` liefert ein ZIP mit den Ordnern `Front/` und `Back/`, darin je Karte `KS001-Front.png` und `KS001-Back.png` (Kürzel + Nummer, mindestens drei Stellen, bei Editionen mit Nummern ab 1000 entsprechend mehr).
+
+- **Format:** PNG, 896 × 896 Pixel bei 300 dpi = 2,99″ mit Anschnitt. Geschnitten wird bei 825 Pixeln (2,75″ = 69,85 mm), Wichtiges bleibt in den inneren 765 Pixeln (2,55″). Die Größe ist fest und hängt nicht an `App:CardSizeMm`.
+- **Design wie im PDF** (gemeinsamer Code `CardFaces`), auf 69,85 mm skaliert. Hintergrund bzw. Jahrzehnt-Tönung und Rahmen laufen durch den Anschnitt; der Rahmen der Vorderseite ist nach dem Schnitt 2,2 × Maßstab mm breit (im PDF 1,1), damit er bei Schnitttoleranz nicht verschwindet.
+- **Hintergrundbild (optional), je Seite eins:** multipart-Felder `front` und `back` (PNG, JPEG, WebP, höchstens 20 MB). Das Bild füllt die ganze Fläche samt Anschnitt (zugeschnitten wie CSS „cover“), darüber liegen Rahmen, QR-Code und Texte. Damit Code und Text lesbar und scanbar bleiben, stehen sie dann auf einer abgerundeten Fläche: vorn weiß, hinten in der Jahrzehnt-Tönung, leicht durchscheinend. Die App schneidet das Bild vor dem Hochladen auf 896 × 896 Pixel zu (JPEG), damit die Anfrage auch hinter einem Reverse Proxy mit kleiner Grenze für die Anfragegröße durchgeht. Die Bilder werden nicht gespeichert.
+- **Auslieferung:** Der Server zeichnet in Häppchen zu 10 Karten und schreibt das ZIP währenddessen in die Antwort (PNG ungepackt im ZIP). Ganze Edition mit 602 Karten: rund 30 s, 45 MB ohne Hintergrund; mit Fotos als Hintergrund deutlich größer (bis etwa 1 MB je Bild).
+- **Zugriff:** Admin-PIN (`X-Admin-Pin`), falls `App:AdminPin` gesetzt ist, weil das Zeichnen den Server eine Weile beschäftigt.
+- **In der App:** im Dialog „Karten drucken“ der Abschnitt „Bilder für den Druckdienst“ mit zwei Dateifeldern und dem Knopf „Bilder herunterladen (ZIP)“; Edition und Nummernbereich gelten wie fürs PDF. Fortschritt in MB, danach speichert der Browser die Datei.
 
 ## 12. Nicht Teil von Version 1
 

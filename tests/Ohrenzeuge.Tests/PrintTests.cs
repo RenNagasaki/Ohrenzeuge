@@ -80,7 +80,7 @@ public class WorkKickerYearTests
     {
         var card = new Ohrenzeuge.Web.Editions.Card(1, "T", "A", year, "W", "Film", workYear, false, null, YearFromWork: fromWork);
 
-        Assert.Equal(expected, CardPdfRenderer.WorkKickerYear(card));
+        Assert.Equal(expected, CardFaces.WorkKickerYear(card));
     }
 }
 
@@ -199,4 +199,114 @@ public class PrintApiTests(OhrenzeugeFactory factory) : IClassFixture<Ohrenzeuge
     // Seitenzahl aus dem Seitenbaum: der größte /Count-Wert ist der des Wurzelknotens.
     private static int PageCount(byte[] pdf) =>
         Regex.Matches(Encoding.Latin1.GetString(pdf), @"/Count (\d+)").Max(m => int.Parse(m.Groups[1].Value));
+}
+
+public class CardImageApiTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFactory>
+{
+    // 1 × 1 Pixel, rot.
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    private readonly HttpClient _client = factory.CreateClient();
+
+    [Fact]
+    public async Task Zip_HasFrontAndBackFolderWithOneSquarePngPerSide()
+    {
+        var response = await _client.PostAsync("/api/editions/test-edition/cards.zip", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("\"ohrenzeuge-test-edition-bilder.zip\"", response.Content.Headers.ContentDisposition?.FileName);
+
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
+        Assert.Equal(
+            ["Back/TE001-Back.png", "Back/TE002-Back.png", "Back/TE042-Back.png",
+             "Front/TE001-Front.png", "Front/TE002-Front.png", "Front/TE042-Front.png"],
+            zip.Entries.Select(e => e.FullName).Order());
+        foreach (var entry in zip.Entries)
+            Assert.Equal((896, 896), PngSize(entry));
+    }
+
+    [Fact]
+    public async Task Zip_HonoursRangeAndBackgrounds()
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(TinyPng), "front", "hintergrund.png");
+        form.Add(new ByteArrayContent(TinyPng), "back", "hintergrund.png");
+
+        var response = await _client.PostAsync("/api/editions/test-edition/cards.zip?from=2&to=2", form);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
+        Assert.Equal(["Back/TE002-Back.png", "Front/TE002-Front.png"], zip.Entries.Select(e => e.FullName).Order());
+    }
+
+    [Fact]
+    public async Task Zip_RejectsBackgroundThatIsNoImage()
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes("kein Bild")), "back", "notiz.txt");
+
+        var response = await _client.PostAsync("/api/editions/test-edition/cards.zip", form);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Rückseite", json.GetProperty("error").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/editions/gibt-es-nicht/cards.zip", HttpStatusCode.NotFound, "gibt es nicht")]
+    [InlineData("/api/editions/test-edition/cards.zip?from=50&to=10", HttpStatusCode.BadRequest, "größer")]
+    [InlineData("/api/editions/test-edition/cards.zip?from=100", HttpStatusCode.BadRequest, "keine Karten")]
+    public async Task Zip_ErrorsAsGermanJson(string url, HttpStatusCode status, string message)
+    {
+        var response = await _client.PostAsync(url, null);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Contains(message, json.GetProperty("error").GetString());
+    }
+
+    // Breite und Höhe aus dem IHDR-Block (Bytes 16–23, big-endian).
+    private static (int, int) PngSize(System.IO.Compression.ZipArchiveEntry entry)
+    {
+        using var stream = entry.Open();
+        var head = new byte[24];
+        stream.ReadExactly(head);
+        Assert.Equal("PNG", Encoding.ASCII.GetString(head, 1, 3));
+        return (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(16)),
+            System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(20)));
+    }
+}
+
+public class CardImagePinTests(PinProtectedFactory factory) : IClassFixture<PinProtectedFactory>
+{
+    private readonly HttpClient _client = factory.CreateClient();
+
+    [Fact]
+    public async Task Zip_NeedsAdminPinWhenSet()
+    {
+        var without = await _client.PostAsync("/api/editions/test-edition/cards.zip?from=1&to=1", null);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/editions/test-edition/cards.zip?from=1&to=1");
+        request.Headers.Add("X-Admin-Pin", PinProtectedFactory.Pin);
+        var with = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, without.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, with.StatusCode);
+    }
+}
+
+public class CardImageNamesTests
+{
+    private static Ohrenzeuge.Web.Editions.Edition Edition(params int[] numbers) =>
+        new("ks", "KS", "Kino", null, "#E8B04A",
+            numbers.Select(n => new Ohrenzeuge.Web.Editions.Card(n, "T", "A", 2000, null, null, null, false, null)).ToArray());
+
+    [Fact]
+    public void ThreeDigitsAtLeast_MoreWhenTheEditionNeedsThem()
+    {
+        Assert.Equal("Front/KS001-Front.png", CardImageNames.For(Edition(1, 602), 1, CardImageNames.Digits(Edition(1, 602)), CardImageNames.Front));
+        Assert.Equal("Back/KS0042-Back.png", CardImageNames.For(Edition(1, 1028), 42, CardImageNames.Digits(Edition(1, 1028)), CardImageNames.Back));
+    }
 }

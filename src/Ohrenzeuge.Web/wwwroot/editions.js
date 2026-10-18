@@ -162,8 +162,35 @@
     return `api/editions/${encodeURIComponent(slug)}/cards.pdf${qs ? "?" + qs : ""}`;
   }
 
+  // Kartenbilder für Druckdienste (SPEC 11.1): Kantenlänge mit Anschnitt wie CardImageFormat.FacePixels.
+  const CARD_IMAGE_PIXELS = 896;
+
+  function imagesUrl(slug, selection) {
+    const query = new URLSearchParams();
+    if (selection.from != null) query.set("from", selection.from);
+    if (selection.to != null) query.set("to", selection.to);
+    const qs = query.toString();
+    return `api/editions/${encodeURIComponent(slug)}/cards.zip${qs ? "?" + qs : ""}`;
+  }
+
+  function imagesErrorText(status, data) {
+    if (data && data.error) return data.error;
+    if (status === 413) return "Das Hintergrundbild ist zu groß für den Server (oder den Reverse Proxy davor). Ein kleineres Bild wählen.";
+    return `Server antwortet mit ${status}.`;
+  }
+
+  function formatMegabytes(bytes) {
+    return `${(bytes / 1048576).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+  }
+
+  // Dateiname aus „attachment; filename="…"“; null, wenn keiner drinsteht.
+  function attachmentName(header) {
+    const match = /filename="?([^";]+)"?/i.exec(header || "");
+    return match ? match[1] : null;
+  }
+
   // Jahre beim Auflösen: groß das Spieljahr (playYear, bei Editionen mit "yearFrom": "work" das Werkjahr), klein über
-  // dem Werk das andere Jahr, nur wenn es abweicht. Gleiche Regel wie CardPdfRenderer.WorkKickerYear.
+  // dem Werk das andere Jahr, nur wenn es abweicht. Gleiche Regel wie CardFaces.WorkKickerYear.
   function revealYears(song) {
     const year = song.playYear != null ? song.playYear : song.year;
     let kicker = null;
@@ -172,7 +199,8 @@
     return { year, kicker };
   }
 
-  const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast, printSelection, printUrl, revealYears };
+  const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast, printSelection, printUrl, revealYears,
+    CARD_IMAGE_PIXELS, imagesUrl, imagesErrorText, formatMegabytes, attachmentName };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzEditions = api;
 })(this);

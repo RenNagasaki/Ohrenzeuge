@@ -157,3 +157,20 @@ test("revealYears: groß das Spieljahr, klein das andere nur bei Abweichung", ()
   assert.deepEqual(Ed.revealYears({ year: 1985 }), { year: 1985, kicker: null });   // ohne Werk, ohne playYear
   assert.deepEqual(Ed.revealYears({ playYear: 2001 }), { year: 2001, kicker: null });   // Raum, Karte unbekannt
 });
+
+test("imagesUrl: Kartenbilder als ZIP, Bereich wie beim PDF", () => {
+  assert.equal(Ed.imagesUrl("kino-serie", { from: null, to: null }), "api/editions/kino-serie/cards.zip");
+  assert.equal(Ed.imagesUrl("kino serie", { from: 2, to: 99 }), "api/editions/kino%20serie/cards.zip?from=2&to=99");
+});
+
+test("imagesErrorText: Meldung des Servers, sonst 413 erklärt", () => {
+  assert.equal(Ed.imagesErrorText(400, { error: "Kein Bild." }), "Kein Bild.");
+  assert.match(Ed.imagesErrorText(413, null), /zu groß/);
+  assert.equal(Ed.imagesErrorText(500, null), "Server antwortet mit 500.");
+});
+
+test("formatMegabytes und attachmentName", () => {
+  assert.equal(Ed.formatMegabytes(47185920), "45,0 MB");
+  assert.equal(Ed.attachmentName('attachment; filename="ohrenzeuge-ks-bilder.zip"'), "ohrenzeuge-ks-bilder.zip");
+  assert.equal(Ed.attachmentName(null), null);
+});

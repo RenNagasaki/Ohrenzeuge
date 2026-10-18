@@ -70,6 +70,9 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 - [ ] Erste Seite Spielregeln, danach abwechselnd Vorder- und Rückseiten; 3 × 4 Karten je Seite mit Schnittmarken.
 - [ ] Beidseitig über die **lange Kante** drucken → Vorder- und Rückseite liegen übereinander (Schnittmarken gegen das Licht prüfen), die QR-Codes gehören zur Rückseite derselben Karte.
 - [ ] Gedruckten QR-Code mit der App scannen → richtige Karte; Rückseite zeigt dasselbe Jahr wie „Auflösen“.
+- [ ] Im selben Dialog „Bilder herunterladen (ZIP)“ ohne Hintergrund (ggf. Admin-PIN eingeben) → ZIP mit `Front/` und `Back/`, je Karte `KS001-Front.png`/`KS001-Back.png`, 896 × 896 Pixel; Rahmen und Tönung reichen bis an den Bildrand.
+- [ ] Mit einem Foto als Hintergrund für die Vorderseite (und eins für die Rückseite) → Foto füllt das Bild, QR-Code und Nummer stehen auf einer weißen Fläche; QR-Code vom Bildschirm mit der App scannen → richtige Karte.
+- [ ] Ganze Edition auf dem Server hinter dem Reverse Proxy → Download läuft ohne Abbruch durch (MB-Anzeige zählt hoch).
 
 ## 9. PC mit Tastatur
 

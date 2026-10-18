@@ -11,11 +11,11 @@ namespace Ohrenzeuge.Web.Print;
 
 /// <summary>
 /// Druckfertiges Karten-PDF (SPEC 11): abwechselnd ein Bogen Vorderseiten und ein Bogen Rückseiten für den
-/// beidseitigen Druck über die lange Kante. Alle Maße sind für 60-mm-Karten entworfen und skalieren mit der Größe.
+/// beidseitigen Druck über die lange Kante. Die Kartenseiten selbst zeichnet <see cref="CardFaces"/>.
 /// </summary>
 public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRenderer
 {
-    private const string Muted = "#7D6A60";
+    private const string Muted = CardFaces.Muted;
     private const string CropMarkColor = "#8C8C8C";
 
     public byte[] Render(CardPrintRequest request)
@@ -23,12 +23,7 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
         PdfFonts.EnsureRegistered();
         var layout = CardSheetLayout.For(options.Value.CardSizeMm);
         var edition = request.Edition;
-        var style = new CardStyle(
-            Scale: (float)(layout.CardSize / 60),
-            Border: edition.Color,
-            // Auf weißem Papier: kleine Schrift braucht 4,5:1, die große Nummer 3:1 (wie auf dem Ticket in der App).
-            Name: PrintColors.EnsureContrast(edition.Color, PrintColors.Paper, 4.5, PrintColors.Ink),
-            Number: PrintColors.EnsureContrast(edition.Color, PrintColors.Paper, 3, PrintColors.Ink));
+        var style = CardStyle.For(edition, layout.CardSize);
         var cropMarks = CropMarksSvg(layout);
 
         return Document.Create(doc =>
@@ -43,16 +38,14 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
             foreach (var sheet in request.Cards.Chunk(layout.CardsPerSheet))
             {
                 doc.Page(page => Sheet(page, layout, cropMarks, sheet, back: false,
-                    (x, card) => Front(x, edition, card, CardLink.For(request.BaseUrl, edition.Slug, card.Number), style)));
+                    (x, card) => CardFaces.Front(x, edition, card, CardLink.For(request.BaseUrl, edition.Slug, card.Number), style, CardFaceOptions.None)));
                 doc.Page(page => Sheet(page, layout, cropMarks, sheet, back: true,
-                    (x, card) => Back(x, edition, card, style)));
+                    (x, card) => CardFaces.Back(x, edition, card, style, CardFaceOptions.None)));
             }
         })
         .WithMetadata(new DocumentMetadata { Title = $"Ohrenzeuge – {edition.Name}", Author = "Ohrenzeuge", Creator = "Ohrenzeuge" })
         .GeneratePdf();
     }
-
-    private sealed record CardStyle(float Scale, string Border, string Name, string Number);
 
     private static void Sheet(PageDescriptor page, CardSheetLayout layout, string cropMarks, Card[] cards, bool back,
         Action<IContainer, Card> drawCard)
@@ -85,89 +78,6 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
                 }
             });
     }
-
-    /// <summary>Vorderseite: QR-Code, darunter wie auf dem Ticket klein der Editionsname und groß die Nummer.</summary>
-    private static void Front(IContainer cell, Edition edition, Card card, string url, CardStyle s)
-    {
-        var k = s.Scale;
-        cell.Background(Colors.White)
-            .Border(2.2f * k, Unit.Millimetre).BorderColor(Color.FromHex(s.Border))
-            .Padding(3.4f * k, Unit.Millimetre)
-            .AlignMiddle()
-            .Column(column =>
-            {
-                column.Item().AlignCenter().Width(32 * k, Unit.Millimetre).Height(32 * k, Unit.Millimetre).Svg(QrSvg.Render(url));
-                column.Item().PaddingTop(2 * k, Unit.Millimetre).Text(t =>
-                {
-                    t.AlignCenter();
-                    t.Span(edition.Name).Bold().FontSize(7 * k).LetterSpacing(0.04f).FontColor(Color.FromHex(s.Name));
-                });
-                column.Item().Text(t =>
-                {
-                    t.AlignCenter();
-                    t.Span(Pad(card.Number)).FontFamily(PdfFonts.Display).Black().FontSize(24 * k).LineHeight(0.95f)
-                        .FontColor(Color.FromHex(s.Number));
-                });
-                column.Item().Text(t =>
-                {
-                    t.AlignCenter();
-                    t.Span("Ohrenzeuge").FontFamily(PdfFonts.Display).Black().FontSize(6.5f * k).LetterSpacing(0.06f)
-                        .FontColor(Color.FromHex(Muted));
-                });
-            });
-    }
-
-    /// <summary>Rückseite: Jahr groß, Titel, Interpret, Werk mit Typ; getönt nach Jahrzehnt; Kürzel und Nummer klein in der Ecke.</summary>
-    private static void Back(IContainer cell, Edition edition, Card card, CardStyle s)
-    {
-        var k = s.Scale;
-        cell.Background(Color.FromHex(PrintColors.DecadeTint(card.PlayYear)))
-            .Padding(3.5f * k, Unit.Millimetre)
-            .Layers(layers =>
-            {
-                layers.PrimaryLayer().PaddingBottom(2.5f * k, Unit.Millimetre).ScaleToFit().AlignMiddle().Column(column =>
-                {
-                    column.Item().Text(t =>
-                    {
-                        t.AlignCenter();
-                        t.Span(card.PlayYear.ToString(CultureInfo.InvariantCulture))
-                            .FontFamily(PdfFonts.Display).Black().FontSize(46 * k).LineHeight(0.9f);
-                    });
-                    column.Item().PaddingTop(1.2f * k, Unit.Millimetre).Text(t =>
-                    {
-                        t.AlignCenter();
-                        t.Span(card.Title).Bold().FontSize(10 * k).LineHeight(1.1f);
-                    });
-                    column.Item().PaddingTop(0.6f * k, Unit.Millimetre).Text(t =>
-                    {
-                        t.AlignCenter();
-                        t.Span(card.Artist).FontSize(8.5f * k).LineHeight(1.1f);
-                    });
-                    if (card.Work is { } work)
-                    {
-                        column.Item().PaddingTop(2.2f * k, Unit.Millimetre).Text(t =>
-                        {
-                            t.AlignCenter();
-                            var kicker = string.Join(" · ", new[] { card.Type, WorkKickerYear(card) }
-                                .Where(p => !string.IsNullOrWhiteSpace(p)));
-                            if (kicker.Length > 0)
-                                t.Line(kicker).FontSize(6.5f * k).LetterSpacing(0.04f).FontColor(Color.FromHex(Muted));
-                            t.Span(work).Bold().FontSize(8.5f * k).LineHeight(1.1f);
-                        });
-                    }
-                });
-                layers.Layer().AlignBottom().AlignRight().Text(t =>
-                    t.Span($"{edition.Code} {Pad(card.Number)}").FontFamily(PdfFonts.Display).Black().FontSize(7 * k).LetterSpacing(0.04f)
-                        .FontColor(Color.FromHex(Muted)));
-            });
-    }
-
-    // Kleines Jahr über dem Werk, nur wenn es vom großen Spieljahr abweicht: das Songjahr, wenn die Edition mit dem
-    // Werkjahr spielt, sonst das Werkjahr. Gleiche Regel wie OzEditions.revealYears im Frontend.
-    internal static string? WorkKickerYear(Card card) =>
-        card.PlayYear != card.Year ? $"Song {card.Year.ToString(CultureInfo.InvariantCulture)}"
-        : card.WorkYear is { } work && work != card.PlayYear ? work.ToString(CultureInfo.InvariantCulture)
-        : null;
 
     private static void RulesPage(PageDescriptor page, Edition edition, string baseUrl)
     {
@@ -253,5 +163,4 @@ public sealed class CardPdfRenderer(IOptions<AppOptions> options) : ICardPdfRend
     private static void Line(StringBuilder path, double x1, double y1, double x2, double y2) =>
         path.Append(CultureInfo.InvariantCulture, $"M{x1:0.###} {y1:0.###}L{x2:0.###} {y2:0.###}");
 
-    private static string Pad(int number) => number.ToString("0000", CultureInfo.InvariantCulture);
 }
