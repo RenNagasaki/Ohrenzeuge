@@ -62,7 +62,7 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 - [ ] „Gespeicherte Zuordnung entfernen“ → die Karte nutzt wieder die automatische Suche.
 - [ ] Sechs falsche PINs hintereinander (auf einem Testgerät, `oz-admin-pin` vorher aus dem Speicher löschen oder in einem privaten Fenster) → ab dem sechsten Versuch „Zu viele falsche PINs“, nach 15 Minuten geht es wieder.
 
-- [ ] „Karten vorbereiten“ (unter der Editionsliste): Zähler „… von 1.028 Karten haben einen Treffer“, „Vorbereiten“ fragt einmal nach der PIN, Fortschritt läuft, kein Titel erscheint. Schließen bricht ab; ein neuer Lauf macht bei den noch fehlenden Karten weiter. Am Ende stehen Karten ohne Treffer als `KS-0042` da; eine davon laden und über „Anderen Treffer wählen“ zuordnen → Zähler steigt um eins.
+- [ ] „Karten vorbereiten“ (unter der Editionsliste): Zähler „… von 602 Karten haben einen Treffer“, „Vorbereiten“ fragt einmal nach der PIN, Fortschritt läuft, kein Titel erscheint. Schließen bricht ab; ein neuer Lauf macht bei den noch fehlenden Karten weiter. Am Ende stehen Karten ohne Treffer als `KS-0042` da; eine davon laden und über „Anderen Treffer wählen“ zuordnen → Zähler steigt um eins.
 
 ## 8. Karten drucken
 
@@ -100,7 +100,7 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 
 Spieler im Folgenden: **A** = PC-Profil 1 (Spielleiter), **B** = PC-Profil 2, **C** = iPhone.
 
-- [ ] A: „Online mit anderen spielen“ → Dialog mit Name, „Raum beitreten“ und „Neuen Raum eröffnen“. Je Edition steht „… von 1.028 Karten spielbar“.
+- [ ] A: „Online mit anderen spielen“ → Dialog mit Name, „Raum beitreten“ und „Neuen Raum eröffnen“. Je Edition steht „… von 602 Karten spielbar“.
 - [ ] A: „Regeln anpassen“ zeigt Zielzahl, Zugfrist (Häkchen und Sekunden), Frist zum Anzweifeln, Chips, „Karte kaufen“, Bonus, „Song startet von selbst“ und „Nur 30-Sekunden-Vorschau“. Zugfrist `5` → verständliche Meldung, kein Raum.
 - [ ] A: Name eingeben, „Raum eröffnen“ → Lobby mit dem Code groß auf dem Ticket, QR-Code, Link, Spielerliste mit A und „Spielleitung“, Editionen und Regeln wie gewählt.
 - [ ] B: Code von Hand eingeben (klein geschrieben geht auch) → B steht bei allen in der Liste. Derselbe Name wie A (auch in anderer Groß-/Kleinschreibung) → Meldung, kein Beitritt.

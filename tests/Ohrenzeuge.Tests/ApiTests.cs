@@ -91,7 +91,7 @@ public class ApiTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFacto
         Assert.Equal("KS", ks.GetProperty("code").GetString());
         Assert.Equal("Kino & Serie", ks.GetProperty("name").GetString());
         Assert.Equal("#E8B04A", ks.GetProperty("color").GetString());
-        Assert.Equal(1028, ks.GetProperty("cardCount").GetInt32());
+        Assert.Equal(602, ks.GetProperty("cardCount").GetInt32());
         Assert.Equal("Interpret und Film/Serie", ks.GetProperty("bonusText").GetString());
         Assert.False(ks.TryGetProperty("cards", out _));
         var test = json.EnumerateArray().Single(e => e.GetProperty("slug").GetString() == "test-edition");
@@ -103,14 +103,14 @@ public class ApiTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFacto
     {
         var json = await _client.GetFromJsonAsync<JsonElement>("/api/editions/kino-serie/cards");
 
-        Assert.Equal(1028, json.GetArrayLength());
+        Assert.Equal(602, json.GetArrayLength());
         var first = json[0];
         Assert.Equal(1, first.GetProperty("card").GetInt32());
         Assert.Equal("End Title", first.GetProperty("title").GetString());
         Assert.Equal("Thomas Newman", first.GetProperty("artist").GetString());
         Assert.Equal(1994, first.GetProperty("year").GetInt32());
-        Assert.Equal(1939, json[1].GetProperty("year").GetInt32());       // Songjahr, für die Apple-Suche
-        Assert.Equal(1994, json[1].GetProperty("playYear").GetInt32());   // Werkjahr, weil "yearFrom": "work"
+        Assert.Equal(1988, json[3].GetProperty("year").GetInt32());       // Songjahr, für die Apple-Suche
+        Assert.Equal(1999, json[3].GetProperty("playYear").GetInt32());   // Werkjahr, weil "yearFrom": "work"
         Assert.Equal("Die Verurteilten", first.GetProperty("work").GetString());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("appleId").ValueKind);
         Assert.Matches(@"^work-images/film-die-verurteilten-1994\.jpg\?v=\d+$", first.GetProperty("workImage").GetString());

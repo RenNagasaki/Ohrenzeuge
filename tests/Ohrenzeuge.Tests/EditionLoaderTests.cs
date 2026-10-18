@@ -117,16 +117,16 @@ public class EditionLoaderTests
         Assert.Equal("kino-serie", edition.Slug);
         Assert.Equal("KS", edition.Code);
         Assert.Equal("#E8B04A", edition.Color);
-        Assert.Equal(1028, edition.Cards.Count);
+        Assert.Equal(602, edition.Cards.Count);
         Assert.Equal("Interpret und Film/Serie", edition.BonusText);
 
-        var card2 = edition.FindCard(2);
-        Assert.NotNull(card2);
-        Assert.Equal("If I Didn't Care", card2.Title);
-        Assert.Equal(1939, card2.Year);       // Songjahr
-        Assert.Equal(1994, card2.WorkYear);
-        Assert.Equal(1994, card2.PlayYear);   // "yearFrom": "work": gespielt wird mit dem Film
-        Assert.Equal("Die Verurteilten", card2.Work);
+        var card4 = edition.FindCard(4);
+        Assert.NotNull(card4);
+        Assert.Equal("Where Is My Mind?", card4.Title);
+        Assert.Equal(1988, card4.Year);       // Songjahr
+        Assert.Equal(1999, card4.WorkYear);
+        Assert.Equal(1999, card4.PlayYear);   // "yearFrom": "work": gespielt wird mit dem Film
+        Assert.Equal("Fight Club", card4.Work);
     }
 
     [Fact]
