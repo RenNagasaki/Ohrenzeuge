@@ -168,6 +168,10 @@ body[data-state="playing"] .icon-pause { display: block; }
 }
 .reveal-body.no-art { grid-template-columns: 1fr; }
 .reveal-meta { margin: 4px 0 0; font-size: 14px; color: var(--rose); }
+/* YouTube-Player zur Karte, erst nach Tipp auf „Video ansehen“ */
+#revVideoBtn { display: block; margin-top: 6px; }
+.reveal-video { margin-top: 14px; }
+.reveal-video iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; background: #000; }
 
 /* Eingabe */
 .entry { display: flex; flex-direction: column; gap: 12px; }

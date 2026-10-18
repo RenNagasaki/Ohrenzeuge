@@ -199,8 +199,15 @@
     return { year, kicker };
   }
 
+  // Eingebetteter YouTube-Player zur Karte (Feld youtube, SPEC 4.1), nur beim Auflösen. Ohne Cookies (youtube-nocookie),
+  // startet sofort (der Tipp auf „Video ansehen“ erlaubt das), ohne fremde Vorschläge am Ende. Ungültige ID → null.
+  function youtubeEmbedUrl(id) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`;
+  }
+
   const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast, printSelection, printUrl, revealYears,
-    CARD_IMAGE_PIXELS, imagesUrl, imagesErrorText, formatMegabytes, attachmentName };
+    CARD_IMAGE_PIXELS, imagesUrl, imagesErrorText, formatMegabytes, attachmentName, youtubeEmbedUrl };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzEditions = api;
 })(this);

@@ -17,10 +17,12 @@ public sealed record EditionSummaryDto(
 /// <c>Year</c>: Erscheinungsjahr des Songs (für die Apple-Suche); <c>PlayYear</c>: das Jahr, das im Spiel zählt.
 /// <c>HasAudio</c>: eigene Datei vorhanden und Musik-Code gültig, dann spielt die Datei statt Apple (SPEC 18.2);
 /// <c>DurationMs</c> nur dann. <c>HasCover</c>: Cover zur Datei (SPEC 18.7), sonst ggf. das Apple-Cover.
+/// <c>YouTubeId</c>: Video für den Player beim Auflösen (SPEC 4.1); die App zeigt es nie vorher.
 /// </summary>
 public sealed record CardDto(
     int Card, string Title, string Artist, int Year, int PlayYear, string? Work, string? Type, int? WorkYear, bool Cast,
-    string? AppleId, string? AppleIdSource, string? WorkImage, bool HasAudio, int? DurationMs, bool HasCover);
+    string? AppleId, string? AppleIdSource, string? WorkImage, bool HasAudio, int? DurationMs, bool HasCover,
+    string? YouTubeId);
 
 public static class EditionEndpoints
 {
@@ -58,7 +60,8 @@ public static class EditionEndpoints
                 var track = files ? library.Find(edition.Slug, c.Number) : null;
                 return new CardDto(c.Number, c.Title, c.Artist, c.Year, c.PlayYear, c.Work, c.Type, c.WorkYear, c.Cast,
                     apple.AppleId, apple.Source, c.Work is null ? null : images.GetUrl(WorkRef.KeyFor(c)),
-                    track is not null, track?.DurationMs, track is not null && covers.Find(edition.Slug, c.Number) is not null);
+                    track is not null, track?.DurationMs, track is not null && covers.Find(edition.Slug, c.Number) is not null,
+                    c.YouTubeId);
             }));
         });
 

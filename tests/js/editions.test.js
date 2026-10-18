@@ -174,3 +174,8 @@ test("formatMegabytes und attachmentName", () => {
   assert.equal(Ed.attachmentName('attachment; filename="ohrenzeuge-ks-bilder.zip"'), "ohrenzeuge-ks-bilder.zip");
   assert.equal(Ed.attachmentName(null), null);
 });
+
+test("youtubeEmbedUrl: nur gültige Video-IDs, Player ohne Cookies", () => {
+  assert.equal(Ed.youtubeEmbedUrl("dQw4w9WgXcQ"), "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&playsinline=1");
+  for (const bad of [null, undefined, "", "kurz", "dQw4w9WgXcQ\"><script>", 12345678901]) assert.equal(Ed.youtubeEmbedUrl(bad), null);
+});

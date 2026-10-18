@@ -53,6 +53,8 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 - [ ] Die Musik läuft beim Auflösen weiter.
 - [ ] Eine Karte, deren Apple-Veröffentlichungsjahr abweicht (Soundtrack-Compilation) → angezeigt wird trotzdem das Jahr der Karte.
 - [ ] „Nächste Karte“ stoppt die Wiedergabe und setzt die Ansicht zurück.
+- [ ] Karte mit `youtube` (eigene kino-serie): vor dem Auflösen kein Hinweis auf ein Video; nach dem Auflösen Link „Video ansehen“ unter Titel und Interpret. Tipp → Song pausiert, Player im 16:9-Format startet, Vollbild geht (iPhone: läuft im Player, nicht im Sperrbildschirm). Nächste Karte → Player ist weg. Karte ohne `youtube` → kein Link.
+- [ ] Im Online-Spiel dasselbe nach dem Auflösen; „Video ansehen“ pausiert nur das eigene Gerät, die anderen hören weiter.
 
 ## 7. Falschen Treffer korrigieren
 

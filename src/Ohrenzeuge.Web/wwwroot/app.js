@@ -42,7 +42,7 @@ const el = {
   revTitle: $("#revTitle"), revArtist: $("#revArtist"), revAlbum: $("#revAlbum"),
   revWorkBox: $("#revWorkBox"), revWork: $("#revWork"), revWorkKicker: $("#revWorkKicker"), revPoster: $("#revPoster"),
   revealEmpty: $(".reveal-empty"),
-  wrong: $("#wrongBtn"),
+  wrong: $("#wrongBtn"), revVideoBtn: $("#revVideoBtn"), revVideo: $("#revVideo"),
   scanBtn: $("#scanBtn"), manualForm: $("#manualForm"), manualInput: $("#manualInput"), random: $("#randomBtn"),
   scanner: $("#scanner"), video: $("#scanVideo"), canvas: $("#scanCanvas"), scanClose: $("#scanClose"), scanHint: $("#scanHint"),
   picker: $("#picker"), pickerSearch: $("#pickerSearch"), pickerInput: $("#pickerInput"), pickerList: $("#pickerList"),
@@ -606,6 +606,7 @@ function bindEvents() {
   el.restart.addEventListener("click", restart);
   el.reveal.addEventListener("click", reveal);
   el.wrong.addEventListener("click", openPicker);
+  el.revVideoBtn.addEventListener("click", openRevealVideo);
   el.revPoster.addEventListener("error", onPosterError);
   el.revPoster.addEventListener("load", onPosterLoad);
   el.revArt.addEventListener("error", onArtError);
@@ -1413,6 +1414,33 @@ function clearReveal() {
   for (const node of [el.revYear, el.revTitle, el.revArtist, el.revWork, el.revWorkKicker, el.revAlbum]) node.textContent = "";
   for (const img of [el.revArt, el.revPoster]) setImage(img, null);
   el.revWorkBox.classList.remove("is-wide");
+  closeRevealVideo();
+}
+
+// Video zur Karte (SPEC 4.1): erst nach dem Auflösen und erst auf Tipp, dann lädt der Player von YouTube. Der Song
+// pausiert hier (im Raum nur auf diesem Gerät), sonst liefen zwei Tonspuren.
+function openRevealVideo() {
+  const src = Ed.youtubeEmbedUrl(el.revVideoBtn.dataset.id);
+  if (!src) return;
+  const p = player();
+  if (p && p.isPlaying) p.pause().catch(() => {});
+  const frame = document.createElement("iframe");
+  frame.src = src;
+  frame.title = "Video auf YouTube";
+  frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  el.revVideo.replaceChildren(frame);
+  el.revVideo.hidden = false;
+  el.revVideoBtn.hidden = true;
+}
+
+// Player entfernen (stoppt das Video) und den Knopf verstecken; showReveal blendet ihn je Karte wieder ein.
+function closeRevealVideo() {
+  el.revVideo.replaceChildren();
+  el.revVideo.hidden = true;
+  el.revVideoBtn.hidden = true;
+  delete el.revVideoBtn.dataset.id;
 }
 
 // Bild setzen oder leeren. Leer heißt: keine src, kein alt, nichts im DOM, was den Song verrät.
@@ -1469,6 +1497,10 @@ async function showReveal(song, appleId, stillCurrent, fileDetails = null) {
   el.revTitle.textContent = song.title;
   el.revArtist.textContent = song.artist;
   el.wrong.hidden = !!fileDetails;   // eine Datei hat keinen Apple-Treffer, den man korrigieren müsste
+  if (Ed.youtubeEmbedUrl(song.youTubeId)) {
+    el.revVideoBtn.dataset.id = song.youTubeId;
+    el.revVideoBtn.hidden = false;
+  }
   const fromApple = !!(appleId && state.music);
   showArt(fromApple || !!(fileDetails && song.hasCover));   // dunkler Platzhalter, bis das Cover da ist
   el.revealBox.hidden = false;

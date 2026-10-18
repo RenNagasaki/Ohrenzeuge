@@ -65,6 +65,7 @@ Die Feldnamen sind unabhängig von Groß- und Kleinschreibung. Kommentare (`//`,
 | `appleId` | nein | Apple-Music-Song-ID als Text | fester Treffer, die App sucht dann nicht selbst |
 | `workImage` | nein | nur `https://…` | eigenes Titelbild für das Werk (Abschnitt 4) |
 | `audio` | nein | relativer Pfad zu einer `.mp3`, mit `/` getrennt, ohne `..` | eigene Musikdatei auf dem Server; hat Vorrang vor Apple Music (Abschnitt 9) |
+| `youtube` | nein | YouTube-Adresse (`https://www.youtube.com/watch?v=…`, `youtu.be/…`, `/embed/…`, `/shorts/…`) oder die 11-stellige Video-ID | Video zur Karte; die App zeigt es erst nach dem Auflösen auf Tipp auf „Video ansehen“ (nie als Tonquelle beim Raten) |
 
 **`appleId` meist weglassen.** Ohne sie sucht die App beim ersten Laden einer Karte selbst im Katalog und speichert den Treffer auf dem Server; alle Geräte nutzen ihn danach. Falsche Treffer korrigiert man in der App mit „Falscher Song? Anderen Treffer wählen“. Eine `appleId` der Datei schlägt einen automatischen Treffer; eine in der App von Hand gewählte Zuordnung schlägt beides. Die ID steht in der Adresse eines Songs bei music.apple.com (`…?i=1440833098`).
 
@@ -149,3 +150,10 @@ Statt über Apple Music kann eine Karte eine eigene MP3 vom Server spielen (SPEC
 - Ohne Musik-Code auf dem Server bzw. auf dem Gerät laufen alle Karten über Apple Music.
 
 Wo die Dateien auf dem Server liegen und wie der Musik-Code gesetzt wird: [`BETRIEB.md`](BETRIEB.md), Abschnitt 11.
+
+**Dateien für eine bestehende Edition besorgen:** `node tools/youtube-media.js all` (aus der Repo-Wurzel; braucht yt-dlp und ffmpeg, `winget install yt-dlp.yt-dlp` bringt beides) sucht je Karte von `kino-serie` einen YouTube-Treffer, lädt dessen Tonspur als MP3 ohne Tags und trägt den Link als `youtube` in die eigene Edition ein (Videos lädt es nicht, die App bettet sie beim Auflösen ein). Andere Edition mit `--edition data/editions/<datei>.json`, Ausgabe standardmäßig `../Ohrenzeuge-Medien/` neben dem Repository (`--out`), Teilmengen mit `--cards 1-50,77`. Die Schritte `find`, `download`, `edition` gehen auch einzeln, jeder lässt sich abbrechen und setzt beim nächsten Aufruf fort.
+
+- Dateinamen: `Titel - Interpret (Werk).mp3`; Zeichen, die Windows oder die Edition verbieten (`: ? " / \ | * < >`), werden ersetzt; doppelte Namen bekommen `[KS-0042]` angehängt.
+- `links.json` hält je Karte den gewählten Treffer, seine Punkte, die Herkunft (`topic` = automatisch erzeugte Originalaufnahme, `artist` = Kanal des Interpreten, `official`, `other`) und drei Alternativen. `review.md` listet die Karten ohne sicheren Treffer. Korrigieren: `"url"` ersetzen und `"manual": true` setzen, dann `download` und `edition` erneut; `"skip": true` lässt eine Karte aus.
+- Ergebnis: Jede Karte mit Treffer bekommt `youtube`, jede mit MP3 `audio`. `audio/<slug>/` gehört auf den Server nach `{Musikordner}/<slug>/`, `editions-custom/<slug>.json` in den Ordner der eigenen Editionen. Sie hat denselben `slug` wie die Standard-Edition und **ersetzt** sie (Abschnitt 8): Zuordnungen und gedruckte Karten bleiben gültig. Nach Änderungen an der Standard-Edition `edition` erneut laufen lassen.
+- Bei Topic-Treffern (Originalaufnahme ohne Musikvideo) zeigt der Player nur ein Standbild. Für ein richtiges Musikvideo dort `"youtube"` von Hand in der Edition setzen oder in `links.json` die `"url"` ersetzen (dann gilt dieselbe Adresse aber auch für die MP3).

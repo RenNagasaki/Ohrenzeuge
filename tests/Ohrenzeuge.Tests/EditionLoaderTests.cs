@@ -53,6 +53,37 @@ public class EditionLoaderTests
         Assert.Contains(errors, e => e.StartsWith("Karte 3: audio"));
     }
 
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("https://www.youtube.com/watch?list=PL1&v=dQw4w9WgXcQ&t=42")]
+    [InlineData("https://youtu.be/dQw4w9WgXcQ?si=abc")]
+    [InlineData("https://m.youtube.com/shorts/dQw4w9WgXcQ")]
+    [InlineData("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ")]
+    [InlineData("  dQw4w9WgXcQ ")]
+    public void YouTube_KnownForms_GiveVideoId(string value)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(
+            cards: $$"""[{ "card": 1, "title": "T", "artist": "A", "year": 2000, "youtube": "{{value}}" }]"""));
+
+        Assert.Empty(errors);
+        Assert.Equal("dQw4w9WgXcQ", edition!.FindCard(1)!.YouTubeId);
+    }
+
+    [Theory]
+    [InlineData("https://vimeo.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("https://www.youtube.com/watch?v=kurz")]
+    [InlineData("https://www.youtube.com/channel/UC1234567890")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("dQw4w9WgXc!")]
+    public void YouTube_Invalid_IsReported(string value)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(
+            cards: $$"""[{ "card": 4, "title": "T", "artist": "A", "year": 2000, "youtube": "{{value}}" }]"""));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.StartsWith("Karte 4: youtube"));
+    }
+
     [Fact]
     public void Audio_SameFileTwice_IsReported()
     {

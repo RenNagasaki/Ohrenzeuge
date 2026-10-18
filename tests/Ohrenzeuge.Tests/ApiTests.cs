@@ -139,6 +139,8 @@ public class ApiTests(OhrenzeugeFactory factory) : IClassFixture<OhrenzeugeFacto
         Assert.Equal([1, 2, 42], json.EnumerateArray().Select(c => c.GetProperty("card").GetInt32()));
         Assert.All(json.EnumerateArray(), c => Assert.Equal(JsonValueKind.Null, c.GetProperty("work").ValueKind));
         Assert.Equal("1440833098", json[2].GetProperty("appleId").GetString());
+        Assert.Equal("dQw4w9WgXcQ", json[0].GetProperty("youTubeId").GetString());
+        Assert.Equal(JsonValueKind.Null, json[1].GetProperty("youTubeId").ValueKind);
     }
 
     [Fact]

@@ -279,10 +279,18 @@ public static partial class EditionLoader
             return null;
         }
 
+        var youtube = NullIfBlank(raw.YouTube);
+        string? youtubeId = null;
+        if (youtube is not null && (youtubeId = YouTubeVideo.ParseId(youtube)) is null)
+        {
+            errors.Add($"{where}: youtube \"{youtube}\" ist kein YouTube-Video (erwartet https://www.youtube.com/watch?v=… oder die Video-ID).");
+            return null;
+        }
+
         return new Card(
             number, raw.Title!.Trim(), raw.Artist!.Trim(), raw.Year!.Value,
             NullIfBlank(raw.Work), NullIfBlank(raw.Type), raw.WorkYear, raw.Cast ?? false, NullIfBlank(raw.AppleId),
-            workImage, yearFromWork, audio);
+            workImage, yearFromWork, audio, youtubeId);
     }
 
     /// <summary>
@@ -326,5 +334,6 @@ public static partial class EditionLoader
         public string? AppleId { get; set; }
         public string? WorkImage { get; set; }
         public string? Audio { get; set; }
+        public string? YouTube { get; set; }
     }
 }
