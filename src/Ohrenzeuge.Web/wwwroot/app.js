@@ -42,7 +42,7 @@ const el = {
   revTitle: $("#revTitle"), revArtist: $("#revArtist"), revAlbum: $("#revAlbum"),
   revWorkBox: $("#revWorkBox"), revWork: $("#revWork"), revWorkKicker: $("#revWorkKicker"), revPoster: $("#revPoster"),
   revealEmpty: $(".reveal-empty"),
-  wrong: $("#wrongBtn"), revVideoBtn: $("#revVideoBtn"), revVideo: $("#revVideo"),
+  wrong: $("#wrongBtn"), revVideo: $("#revVideo"), revSource: $("#revSource"),
   scanBtn: $("#scanBtn"), manualForm: $("#manualForm"), manualInput: $("#manualInput"), random: $("#randomBtn"),
   scanner: $("#scanner"), video: $("#scanVideo"), canvas: $("#scanCanvas"), scanClose: $("#scanClose"), scanHint: $("#scanHint"),
   picker: $("#picker"), pickerSearch: $("#pickerSearch"), pickerInput: $("#pickerInput"), pickerList: $("#pickerList"),
@@ -98,6 +98,7 @@ const state = {
   source: null,         // Abspieler der geladenen Karte: "file" (eigene Datei, SPEC 18) oder "apple"; null = noch keiner
   files: null,          // Musik-Code laut /api/music: { configured, unlocked }; null = unbekannt
   loadToken: 0,         // verhindert, dass alte Ladevorgänge neue überschreiben
+  autoTimer: 0,         // Einzelspiel: prüft nach dem Start ohne Tipp, ob Ton kam (autoStartSolo)
   stopping: false,      // eigenes stop() läuft (kein "Song zu Ende")
   playRequestedAt: 0,   // Zeitpunkt des Tipps auf Abspielen (Messung in der Konsole)
   playFrom: 0,          // Abspielzeit beim Tipp; erst wenn sie darüber hinausläuft, ist Ton zu hören
@@ -606,7 +607,7 @@ function bindEvents() {
   el.restart.addEventListener("click", restart);
   el.reveal.addEventListener("click", reveal);
   el.wrong.addEventListener("click", openPicker);
-  el.revVideoBtn.addEventListener("click", openRevealVideo);
+  window.addEventListener("message", onVideoMessage);
   el.revPoster.addEventListener("error", onPosterError);
   el.revPoster.addEventListener("load", onPosterLoad);
   el.revArt.addEventListener("error", onArtError);
@@ -998,12 +999,19 @@ async function refreshMusicAccess() {
   } catch {
     state.files = null;
   }
-  el.musicCode.hidden = !Aud.codeOffer(state.files, state.editions.values());
+  const chip = Aud.codeChip(state.files, state.editions.values());
+  el.musicCode.hidden = !chip;
+  el.musicCode.classList.toggle("is-ok", !!(chip && chip.unlocked));
+  el.musicCode.textContent = chip && chip.unlocked ? "Eigene Musik ✓" : "Musik-Code";
 }
 
 // Code abfragen und per Cookie freischalten. Danach gelten die Karten neu (hasAudio), und eine geladene Karte
 // spielt gleich die Datei.
 async function enterMusicCode() {
+  if (state.files && state.files.unlocked) {
+    notice("Eigene Musikdateien sind auf diesem Gerät freigeschaltet. Karten mit Datei spielen ohne Apple Music.");
+    return;
+  }
   let text = "Auf diesem Server gibt es eigene Musikdateien. Mit dem Musik-Code laufen sie auf diesem Gerät ohne Apple Music.";
   for (;;) {
     const code = await askDialog({ text, ok: "Freischalten", input: { label: "Musik-Code", type: "text" } });
@@ -1170,6 +1178,7 @@ async function loadCard(slug, number) {
     setState("ready");
     setStatus(readyText());
     enableControls(true);
+    autoStartSolo(myLoad);
     return;
   }
 
@@ -1198,11 +1207,38 @@ async function loadCard(slug, number) {
     setState("ready");
     setStatus(readyText());
     enableControls(true);
+    autoStartSolo(myLoad);
   } catch (err) {
     if (myLoad !== state.loadToken) return;
     setState("idle");
     setStatus("Fehler beim Laden: " + errText(err));
   }
+}
+
+// Einzelspiel: Der Song startet nach dem Laden von selbst (User-Wunsch 2026-10-19), sobald dieses Gerät seit dem
+// Laden der Seite einmal getippt hat (unlockAudio, wie im Raum). Verweigert der Browser den Start, bleibt es bei
+// „Bereit … abspielen“, und bis zum Neuladen wird es nicht mehr versucht.
+function autoStartSolo(myLoad) {
+  const p = player();
+  if (inGame() || !p || !autoplayHere() || myLoad !== state.loadToken) return;
+  console.info("Ohrenzeuge: Start ohne Tipp (Karte geladen).");
+  const refused = (err) => {
+    if (err) console.warn("Ohrenzeuge: Start ohne Tipp verweigert.", err);
+    clearTimeout(state.autoTimer);
+    if (myLoad !== state.loadToken) return;
+    online.autoplayRefused = true;
+    if (p.isPlaying) p.pause().catch(() => {});
+    setStatus(readyText());
+  };
+  // Wie im Raum (autoStart): MusicKits eigenen Fehlerdialog für diesen einen Versuch abschalten (undokumentiert).
+  const music = p === filePlayer ? null : state.music;
+  if (music) music._playbackErrorDialog = false;
+  requestPlay(0);
+  p.play().catch(refused).finally(() => { if (music) music._playbackErrorDialog = true; });
+  clearTimeout(state.autoTimer);
+  state.autoTimer = setTimeout(() => {
+    if (myLoad === state.loadToken && !state.audible && p.isPlaying) refused();
+  }, Rooms.AUTOPLAY_TIMEOUT_MS);
 }
 
 // Zieht aus allen aktivierten Editionen und bevorzugt noch nicht gespielte Karten. Sind dort alle gespielt,
@@ -1411,36 +1447,42 @@ function maskNowPlaying() {
 function clearReveal() {
   el.revealBox.hidden = true;
   el.revWorkBox.hidden = true;
-  for (const node of [el.revYear, el.revTitle, el.revArtist, el.revWork, el.revWorkKicker, el.revAlbum]) node.textContent = "";
+  for (const node of [el.revYear, el.revTitle, el.revArtist, el.revWork, el.revWorkKicker, el.revAlbum, el.revSource]) node.textContent = "";
   for (const img of [el.revArt, el.revPoster]) setImage(img, null);
   el.revWorkBox.classList.remove("is-wide");
   closeRevealVideo();
 }
 
-// Video zur Karte (SPEC 4.1): erst nach dem Auflösen und erst auf Tipp, dann lädt der Player von YouTube. Der Song
-// pausiert hier (im Raum nur auf diesem Gerät), sonst liefen zwei Tonspuren.
-function openRevealVideo() {
-  const src = Ed.youtubeEmbedUrl(el.revVideoBtn.dataset.id);
+// Video zur Karte (SPEC 4.1): ab dem Auflösen direkt unter Cover und Songangaben, startet nicht von selbst. Startet
+// man es, pausiert der Song (im Raum nur auf diesem Gerät), sonst liefen zwei Tonspuren (onVideoMessage).
+function showRevealVideo(id) {
+  const src = Ed.youtubeEmbedUrl(id, location.origin);
   if (!src) return;
-  const p = player();
-  if (p && p.isPlaying) p.pause().catch(() => {});
   const frame = document.createElement("iframe");
   frame.src = src;
   frame.title = "Video auf YouTube";
   frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
   frame.allowFullscreen = true;
   frame.referrerPolicy = "strict-origin-when-cross-origin";
+  // Ohne „listening“ schickt der Player keine Zustände (Protokoll der IFrame-API, ohne deren Skript).
+  frame.addEventListener("load", () => {
+    try { frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "*"); } catch { /* best effort */ }
+  });
   el.revVideo.replaceChildren(frame);
   el.revVideo.hidden = false;
-  el.revVideoBtn.hidden = true;
 }
 
-// Player entfernen (stoppt das Video) und den Knopf verstecken; showReveal blendet ihn je Karte wieder ein.
+function onVideoMessage(event) {
+  const frame = el.revVideo.querySelector("iframe");
+  if (!frame || event.source !== frame.contentWindow || !Ed.youtubeStarted(event.data)) return;
+  const p = player();
+  if (p && p.isPlaying) p.pause().catch(() => {});
+}
+
+// Player entfernen (stoppt das Video); showReveal setzt ihn je Karte neu.
 function closeRevealVideo() {
   el.revVideo.replaceChildren();
   el.revVideo.hidden = true;
-  el.revVideoBtn.hidden = true;
-  delete el.revVideoBtn.dataset.id;
 }
 
 // Bild setzen oder leeren. Leer heißt: keine src, kein alt, nichts im DOM, was den Song verrät.
@@ -1497,10 +1539,8 @@ async function showReveal(song, appleId, stillCurrent, fileDetails = null) {
   el.revTitle.textContent = song.title;
   el.revArtist.textContent = song.artist;
   el.wrong.hidden = !!fileDetails;   // eine Datei hat keinen Apple-Treffer, den man korrigieren müsste
-  if (Ed.youtubeEmbedUrl(song.youTubeId)) {
-    el.revVideoBtn.dataset.id = song.youTubeId;
-    el.revVideoBtn.hidden = false;
-  }
+  el.revSource.textContent = Aud.sourceLine(state.source, previewLabel());
+  showRevealVideo(song.youTubeId);
   const fromApple = !!(appleId && state.music);
   showArt(fromApple || !!(fileDetails && song.hasCover));   // dunkler Platzhalter, bis das Cover da ist
   el.revealBox.hidden = false;

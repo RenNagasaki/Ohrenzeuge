@@ -238,3 +238,20 @@ test("coverResultText: nur Zahlen, nie Titel", () => {
   assert.equal(A.coverResultText({ extracted: 0, existing: 0, noPicture: 3, failed: 1 }),
     "Cover: 0 übernommen, 3 ohne Bild in der Datei, 1 nicht lesbar.");
 });
+
+test("codeChip: freigeschaltet bleibt der Knopf als Hinweis, ohne Code oder Dateien keiner", () => {
+  const editions = [{ fileCount: 2 }];
+  assert.deepEqual(A.codeChip({ configured: true, unlocked: false }, editions), { unlocked: false });
+  assert.deepEqual(A.codeChip({ configured: true, unlocked: true }, editions), { unlocked: true });
+  assert.equal(A.codeChip({ configured: true, unlocked: false }, [{ fileCount: 0 }]), null);
+  assert.equal(A.codeChip({ configured: false, unlocked: false }, editions), null);
+  assert.equal(A.codeChip(null, editions), null);
+});
+
+test("sourceLine: Quelle beim Auflösen mit Einschränkung", () => {
+  assert.equal(A.sourceLine("file", ""), "Quelle: eigene Musikdatei");
+  assert.equal(A.sourceLine("file", "30-Sekunden-Stück"), "Quelle: eigene Musikdatei · 30-Sekunden-Stück");
+  assert.equal(A.sourceLine("apple", "30-Sekunden-Vorschau"), "Quelle: Apple Music · 30-Sekunden-Vorschau");
+  assert.equal(A.sourceLine("apple", ""), "Quelle: Apple Music");
+  assert.equal(A.sourceLine(null, ""), "");
+});

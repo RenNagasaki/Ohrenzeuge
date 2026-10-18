@@ -173,6 +173,22 @@
     return files > 0 ? { files } : null;
   }
 
+  // Zeile „Quelle“ beim Auflösen: woher der Ton kam (source = state.source: "file" | "apple" | null), dazu die
+  // Einschränkung aus previewLabel (30-Sekunden-Vorschau bzw. -Stück).
+  function sourceLine(source, label) {
+    const name = source === "file" ? "eigene Musikdatei" : source === "apple" ? "Apple Music" : null;
+    if (!name) return "";
+    return label ? `Quelle: ${name} · ${label}` : `Quelle: ${name}`;
+  }
+
+  // Knopf im Kopf: null = keiner (Server ohne Code oder ohne Dateien), sonst { unlocked } – freigeschaltet zeigt er
+  // „Eigene Musik ✓“, damit man sieht, dass die Dateien laufen (vorher verschwand er still).
+  function codeChip(music, editions) {
+    if (!music || !music.configured) return null;
+    if (music.unlocked) return { unlocked: true };
+    return codeOffer(music, editions) ? { unlocked: false } : null;
+  }
+
   // „Karten vorbereiten“ › Cover: Ergebnis von covers/extract in Worten.
   function coverResultText(r) {
     const parts = [`${r.extracted} übernommen`];
@@ -182,7 +198,7 @@
     return `Cover: ${parts.join(", ")}.`;
   }
 
-  const api = { SILENCE, FilePlayer, audioUrl, detailsUrl, coversUrl, revealExtras, needsApple, metaLine, codeOffer, coverResultText };
+  const api = { SILENCE, FilePlayer, audioUrl, detailsUrl, coversUrl, revealExtras, needsApple, metaLine, codeOffer, codeChip, sourceLine, coverResultText };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzAudio = api;
 })(this);

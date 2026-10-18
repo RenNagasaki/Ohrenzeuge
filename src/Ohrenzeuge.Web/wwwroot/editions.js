@@ -199,15 +199,30 @@
     return { year, kicker };
   }
 
-  // Eingebetteter YouTube-Player zur Karte (Feld youtube, SPEC 4.1), nur beim Auflösen. Ohne Cookies (youtube-nocookie),
-  // startet sofort (der Tipp auf „Video ansehen“ erlaubt das), ohne fremde Vorschläge am Ende. Ungültige ID → null.
-  function youtubeEmbedUrl(id) {
+  // Eingebetteter YouTube-Player zur Karte (Feld youtube, SPEC 4.1), sichtbar ab dem Auflösen. Ohne Cookies
+  // (youtube-nocookie), startet nicht von selbst, ohne fremde Vorschläge am Ende; enablejsapi + origin, damit die App
+  // per postMessage erfährt, wann das Video läuft (youtubeStarted). Ungültige ID → null.
+  function youtubeEmbedUrl(id, origin) {
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
-    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`;
+    const o = origin ? `&origin=${encodeURIComponent(origin)}` : "";
+    return `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1&enablejsapi=1${o}`;
+  }
+
+  // Nachricht des eingebetteten Players (postMessage, JSON-Text): true, sobald das Video spielt (Zustand 1).
+  // YouTube meldet das als onStateChange (info = 1) oder als infoDelivery mit info.playerState.
+  function youtubeStarted(data) {
+    let d = data;
+    if (typeof d === "string") {
+      try { d = JSON.parse(d); } catch { return false; }
+    }
+    if (!d || typeof d !== "object") return false;
+    if (d.event === "onStateChange") return d.info === 1;
+    if (d.event === "infoDelivery") return !!(d.info && d.info.playerState === 1);
+    return false;
   }
 
   const api = { parseCardInput, parseCardLink, resolveEdition, normalizeActive, pickRandomCard, playedCount, contrastRatio, ensureContrast, printSelection, printUrl, revealYears,
-    CARD_IMAGE_PIXELS, imagesUrl, imagesErrorText, formatMegabytes, attachmentName, youtubeEmbedUrl };
+    CARD_IMAGE_PIXELS, imagesUrl, imagesErrorText, formatMegabytes, attachmentName, youtubeEmbedUrl, youtubeStarted };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OzEditions = api;
 })(this);

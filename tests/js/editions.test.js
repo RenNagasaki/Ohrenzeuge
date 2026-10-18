@@ -175,7 +175,17 @@ test("formatMegabytes und attachmentName", () => {
   assert.equal(Ed.attachmentName(null), null);
 });
 
-test("youtubeEmbedUrl: nur gültige Video-IDs, Player ohne Cookies", () => {
-  assert.equal(Ed.youtubeEmbedUrl("dQw4w9WgXcQ"), "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&playsinline=1");
+test("youtubeEmbedUrl: nur gültige Video-IDs, Player ohne Cookies, ohne Autoplay, mit JS-API", () => {
+  assert.equal(Ed.youtubeEmbedUrl("dQw4w9WgXcQ", "https://oz.example"),
+    "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&enablejsapi=1&origin=https%3A%2F%2Foz.example");
+  assert.doesNotMatch(Ed.youtubeEmbedUrl("dQw4w9WgXcQ"), /autoplay|origin/);
   for (const bad of [null, undefined, "", "kurz", "dQw4w9WgXcQ\"><script>", 12345678901]) assert.equal(Ed.youtubeEmbedUrl(bad), null);
+});
+
+test("youtubeStarted: nur Zustand 1 (spielt) zählt", () => {
+  assert.equal(Ed.youtubeStarted(JSON.stringify({ event: "onStateChange", info: 1 })), true);
+  assert.equal(Ed.youtubeStarted(JSON.stringify({ event: "infoDelivery", info: { playerState: 1, currentTime: 3 } })), true);
+  assert.equal(Ed.youtubeStarted({ event: "onStateChange", info: 1 }), true);
+  for (const no of [JSON.stringify({ event: "onStateChange", info: 2 }), JSON.stringify({ event: "infoDelivery", info: { currentTime: 3 } }),
+    JSON.stringify({ event: "onReady" }), "kein json", null, 42]) assert.equal(Ed.youtubeStarted(no), false);
 });

@@ -44,6 +44,7 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 
 - [ ] Vor dem Auflösen steht nirgends Titel, Interpret oder Werk: nicht auf dem Ticket, nicht im Tab-Titel. (Am PC zusätzlich in den Entwicklertools im DOM nach dem Songtitel suchen → kein Fund.)
 - [ ] Auf „Abspielen“ tippen → Ton nach wenigen Sekunden, Equalizer-Balken im Ticket-Abriss bewegen sich.
+- [ ] Autoplay: Nach dem ersten Tipp seit dem Öffnen (z. B. „Zufällige Karte ziehen“, „Laden“, Scan) startet jede neu geladene Karte von selbst, ohne Play. Seite über einen Kartenlink frisch öffnen → die Karte wartet auf Play.
 - [ ] Pause und „Von vorn“ funktionieren.
 - [ ] **Sperrbildschirm und Kontrollzentrum** während der Wiedergabe ansehen → möglichst nur „Kino & Serie · 0042 / Ohrenzeuge“ bzw. „KS-…“, kein Songtitel und kein Cover. Best-effort (SPEC 8.3): Abweichungen notieren, sie sind kein Abbruchgrund.
 
@@ -53,8 +54,9 @@ Jeder Schritt nennt, was passieren soll. Weicht etwas ab: Gerät, Browser, Schri
 - [ ] Die Musik läuft beim Auflösen weiter.
 - [ ] Eine Karte, deren Apple-Veröffentlichungsjahr abweicht (Soundtrack-Compilation) → angezeigt wird trotzdem das Jahr der Karte.
 - [ ] „Nächste Karte“ stoppt die Wiedergabe und setzt die Ansicht zurück.
-- [ ] Karte mit `youtube` (eigene kino-serie): vor dem Auflösen kein Hinweis auf ein Video; nach dem Auflösen Link „Video ansehen“ unter Titel und Interpret. Tipp → Song pausiert, Player im 16:9-Format startet, Vollbild geht (iPhone: läuft im Player, nicht im Sperrbildschirm). Nächste Karte → Player ist weg. Karte ohne `youtube` → kein Link.
-- [ ] Im Online-Spiel dasselbe nach dem Auflösen; „Video ansehen“ pausiert nur das eigene Gerät, die anderen hören weiter.
+- [ ] Karte mit `youtube` (eigene kino-serie): vor dem Auflösen kein Hinweis auf ein Video; nach dem Auflösen steht das Video (16:9) direkt unter Cover und Songangaben und startet nicht von selbst. Video starten → der Song pausiert. Vollbild geht. Nächste Karte → Player ist weg. Karte ohne `youtube` → kein Video.
+- [ ] Beim Auflösen steht „Quelle: eigene Musikdatei“ (mit Musik-Code) bzw. „Quelle: Apple Music“, ohne Anmeldung mit „· 30-Sekunden-Vorschau“.
+- [ ] Im Online-Spiel dasselbe nach dem Auflösen; das Video zu starten pausiert nur das eigene Gerät, die anderen hören weiter. Die Quelle zeigt „· 30-Sekunden-Stück“, wenn der Raum Zufallsstücke spielt.
 
 ## 7. Falschen Treffer korrigieren
 
@@ -185,7 +187,7 @@ Einmal auf dem echten Server (Ingress bzw. Reverse Proxy mit HTTPS, BETRIEB.md A
 Vorbereitung: Musik-Code gesetzt (`App:MusicCode`, BETRIEB.md §11), eine Edition mit `audio`-Feldern und den MP3s auf dem Server, darunter eine Karte mit Bilddatei neben der MP3, eine mit Cover nur in den Tags und eine, deren Datei fehlt, die aber eine Apple-ID hat.
 
 - [ ] Ohne Code: Oben erscheint der Knopf „Musik-Code“. Karten mit Datei laufen über Apple (falls Apple-ID) oder gar nicht.
-- [ ] „Musik-Code“ antippen, falschen Code eingeben → „Der Musik-Code ist falsch.“, das Fenster bleibt offen. Richtigen Code eingeben → Knopf verschwindet, Hinweis „Musik-Code gespeichert …“.
+- [ ] „Musik-Code“ antippen, falschen Code eingeben → „Der Musik-Code ist falsch.“, das Fenster bleibt offen. Richtigen Code eingeben → Knopf heißt jetzt „Eigene Musik ✓“ (golden), Hinweis „Musik-Code gespeichert …“. Tipp darauf → Hinweis „Eigene Musikdateien sind auf diesem Gerät freigeschaltet …“.
 - [ ] iPhone **ohne** Apple-Music-Anmeldung: Karte mit Datei scannen → „Bereit.“ (ohne „Vorschau“), Play startet sofort den ganzen Song; Pause, „Von vorn“ und das Ende („Zu Ende. …“, danach Play von vorn) verhalten sich wie bei Apple.
 - [ ] Sperrbildschirm und Kontrollzentrum zeigen nur „Edition · 0042“ und „Ohrenzeuge“, keinen Titel und kein Cover.
 - [ ] Vor dem Auflösen stehen nirgends Titel oder Cover. Auflösen → Titel und Interpret aus der Edition, darunter Album und Jahr aus den Tags; kein „Falscher Song?“.
