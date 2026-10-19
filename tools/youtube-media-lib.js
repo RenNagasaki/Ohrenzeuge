@@ -182,6 +182,26 @@ function buildEdition(edition, hasAudio, youtubeFor = () => null) {
   return { ...edition, cards };
 }
 
+// Tags der MP3 aus der Karte (nie von YouTube: dort stünde das Upload-Datum als Jahr). Album = Werk (Film, Serie,
+// Spiel), Jahr = Songjahr, sonst Werkjahr. Der Server zeigt Album und Jahr beim Auflösen (SPEC 18) und entfernt die
+// Tags beim Ausliefern, sie verraten also nichts vorab.
+function mp3Tags(edition, card) {
+  const tags = { title: card.title, artist: card.artist };
+  if (card.work) tags.album = card.work;
+  const year = card.year || card.workYear;
+  if (year) tags.date = String(year);
+  if (card.work) tags.genre = "Soundtrack";
+  tags.comment = `${edition.name} ${cardLabel(edition, card.card)}`;
+  return tags;
+}
+
+// Tags → ffmpeg-Argumente (ID3v2.3: TYER statt TDRC, liest jeder Player und Mp3Inspector).
+function ffmpegTagArgs(tags) {
+  const args = ["-map_metadata", "-1", "-id3v2_version", "3"];
+  for (const [k, v] of Object.entries(tags)) if (v) args.push("-metadata", `${k}=${v}`);
+  return args;
+}
+
 // „1-50,77,100-“ → Prüffunktion für Kartennummern; leer = alle.
 function parseCardRange(text) {
   if (!text) return () => true;
@@ -197,5 +217,5 @@ function parseCardRange(text) {
 module.exports = {
   MIN_SCORE, REVIEW_SCORE, MIN_SECONDS, MAX_SECONDS,
   channelArtist, isTopic, sourceKind, isConfident, titleParts, scoreEntry, rankEntries, searchQueries,
-  safeName, baseName, fileNames, cardLabel, buildEdition, parseCardRange,
+  safeName, baseName, fileNames, cardLabel, buildEdition, parseCardRange, mp3Tags, ffmpegTagArgs,
 };

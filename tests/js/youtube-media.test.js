@@ -89,6 +89,18 @@ test("Edition: nur Karten mit Datei bekommen audio, sonst bleibt alles gleich", 
   assert.match(out.cards[0].audio, /^[^\\:/]+\.mp3$/);
 });
 
+test("MP3-Tags kommen aus der Karte: Album = Werk, Jahr = Song, sonst Werk", () => {
+  const ed = { name: "Videospiele", code: "VS" };
+  assert.deepEqual(L.mp3Tags(ed, { card: 7, title: "Overworld", artist: "Koji Kondo", work: "Super Mario Bros.", workYear: 1985, year: null }), {
+    title: "Overworld", artist: "Koji Kondo", album: "Super Mario Bros.", date: "1985", genre: "Soundtrack", comment: "Videospiele VS-0007",
+  });
+  const plain = L.mp3Tags(ed, { card: 1, title: "Song", artist: "Band", year: 1999 });
+  assert.equal(plain.date, "1999");
+  assert.equal(plain.album, undefined);
+  assert.equal(plain.genre, undefined);
+  assert.deepEqual(L.ffmpegTagArgs({ title: "A=B", album: undefined }), ["-map_metadata", "-1", "-id3v2_version", "3", "-metadata", "title=A=B"]);
+});
+
 test("Kartenauswahl", () => {
   const f = L.parseCardRange("1-3, 7,100-");
   assert.deepEqual([1, 3, 4, 7, 99, 100, 600].map(f), [true, true, false, true, false, true, true]);

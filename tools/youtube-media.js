@@ -10,7 +10,8 @@
                                           [--cards 1-50,77] [--redo]
    Schritte:
      find      YouTube-Treffer je Karte suchen → <out>/links.json, Prüfliste <out>/review.md
-     download  Ton laden, als MP3 ohne Tags → <out>/audio/<slug>/
+     download  Ton laden, als MP3 mit Tags aus der Karte → <out>/audio/<slug>/
+     tags      Tags vorhandener MP3s aus der Karte neu schreiben (ohne Download; ganz oder per --cards)
      edition   <out>/editions-custom/<slug>.json schreiben (Karten mit MP3 bekommen `audio`, mit Treffer `youtube`)
      all       alles nacheinander
    Falscher Treffer: in links.json bei der Karte "url" ersetzen und "manual": true setzen (find lässt sie dann in
@@ -42,7 +43,7 @@ function parseArgs(argv) {
     else if (a === "--redo") opts.redo = true;
     else throw new Error(`Unbekannte Option: ${a}`);
   }
-  if (!["find", "download", "edition", "all"].includes(opts.step)) {
+  if (!["find", "download", "tags", "edition", "all"].includes(opts.step)) {
     throw new Error("Schritt fehlt: find | download | edition | all (Beschreibung oben in tools/youtube-media.js)");
   }
   return opts;
@@ -207,7 +208,7 @@ async function download(ctx) {
     const l = links.cards[card.card];
     const name = ctx.names.get(card.card);
     try {
-      await fetchCard(ctx, l.url, name);
+      await fetchCard(ctx, l.url, name, card);
       l.downloaded = l.url;
       delete l.error;
       failures = 0;
@@ -223,9 +224,9 @@ async function download(ctx) {
   }
 }
 
-// Ein Download je Karte: beste Tonspur, daraus die MP3 ohne Tags (die Tags von YouTube
+// Ein Download je Karte: beste Tonspur, daraus die MP3 mit Tags aus der Karte (die Tags von YouTube
 // enthielten das Upload-Datum als Jahr; der Server läse es als Veröffentlichungsjahr).
-async function fetchCard(ctx, url, name) {
+async function fetchCard(ctx, url, name, card) {
   const tmp = path.join(ctx.out, "tmp");
   fs.mkdirSync(tmp, { recursive: true });
   for (const f of fs.readdirSync(tmp)) fs.rmSync(path.join(tmp, f), { force: true });
@@ -238,10 +239,29 @@ async function fetchCard(ctx, url, name) {
   const src = path.join(tmp, source);
 
   const mp3Tmp = path.join(tmp, "audio.mp3");
-  const a = await run(ctx.ffmpeg, ["-y", "-v", "error", "-i", src, "-vn", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "2", mp3Tmp]);
+  const a = await run(ctx.ffmpeg, ["-y", "-v", "error", "-i", src, "-vn", ...L.ffmpegTagArgs(L.mp3Tags(ctx.edition, card)),
+    "-c:a", "libmp3lame", "-q:a", "2", mp3Tmp]);
   if (a.code !== 0) throw new Error(`ffmpeg: ${lastLine(a.err)}`);
   fs.renameSync(mp3Tmp, path.join(ctx.audioDir, `${name}.mp3`));
   fs.rmSync(src, { force: true });
+}
+
+// Tags vorhandener MP3s neu schreiben, Ton unverändert (-c copy). Ein eingebettetes Cover fiele dabei weg; die
+// Dateien dieses Werkzeugs haben keins.
+async function retag(ctx) {
+  const todo = ctx.edition.cards.filter((c) => ctx.wanted(c.card))
+    .map((c) => ({ card: c, file: path.join(ctx.audioDir, `${ctx.names.get(c.card)}.mp3`) }))
+    .filter((t) => fs.existsSync(t.file));
+  console.log(`Tags: ${todo.length} Dateien.`);
+  let failed = 0;
+  for (const { card, file } of todo) {
+    const tmp = `${file}.tags.mp3`;
+    const r = await run(ctx.ffmpeg, ["-y", "-v", "error", "-i", file, "-map", "0:a", ...L.ffmpegTagArgs(L.mp3Tags(ctx.edition, card)),
+      "-c", "copy", tmp]);
+    if (r.code !== 0) { failed++; fs.rmSync(tmp, { force: true }); console.log(`${L.cardLabel(ctx.edition, card.card)}  Fehler: ${lastLine(r.err)}`); continue; }
+    fs.renameSync(tmp, file);
+  }
+  console.log(`Tags geschrieben: ${todo.length - failed}, Fehler: ${failed}.`);
 }
 
 function edition(ctx) {
@@ -259,11 +279,12 @@ function edition(ctx) {
 async function main() {
   const ctx = context(parseArgs(process.argv.slice(2)));
   const v = await run(ctx.ytdlp, ["--version"]);
-  if (v.code !== 0 && ctx.opts.step !== "edition") throw new Error(`yt-dlp nicht gefunden (${ctx.ytdlp}). winget install yt-dlp.yt-dlp oder YTDLP setzen.`);
+  if (v.code !== 0 && !["edition", "tags"].includes(ctx.opts.step)) throw new Error(`yt-dlp nicht gefunden (${ctx.ytdlp}). winget install yt-dlp.yt-dlp oder YTDLP setzen.`);
   fs.mkdirSync(ctx.out, { recursive: true });
   console.log(`Edition ${ctx.edition.slug}, Ausgabe ${ctx.out}`);
   if (ctx.opts.step === "find" || ctx.opts.step === "all") await find(ctx);
   if (ctx.opts.step === "download" || ctx.opts.step === "all") await download(ctx);
+  if (ctx.opts.step === "tags") await retag(ctx);
   if (ctx.opts.step === "edition" || ctx.opts.step === "all") edition(ctx);
 }
 
