@@ -674,7 +674,7 @@ Idee und Entscheidungen des Users vom 19.10.2026: Wer einen Song mag, setzt nach
 - **Bremse:** 5 falsche PINs in 15 Minuten je Besucher-IP **und** je Name → 429 mit `Retry-After` (eigene `PinAttemptLimiter`-Instanzen als Keyed Services; die Sperre je Name schützt gegen Raten von vielen Adressen aus, eine 15-Minuten-Sperre fremder Namen ist hinnehmbar). Eine richtige PIN setzt nur den Zähler des Namens zurück, nicht den der Adresse (sonst könnte man mit der eigenen Liste die Sperre fürs Raten fremder PINs aufheben). Neue Listen höchstens 5 je IP und Tag.
 - **Angemeldet bleiben:** Nach der Anmeldung bekommt das Gerät ein Cookie `oz-favorites` (HttpOnly, Secure hinter HTTPS, SameSite=Strict, Pfad `/api/favorites`, 365 Tage, signiert über die vorhandene Data Protection wie `oz-music-access`). Inhalt: Ausstellzeit und Listen-ID; wird die Liste gelöscht, ist das Cookie ungültig (die ID wird nie wieder vergeben). Mehrere Geräte dürfen gleichzeitig angemeldet sein. „Abmelden“ löscht nur das Cookie dieses Geräts.
 - **PIN vergessen:** Kein Zurücksetzen in der App. Der Betreiber kann die Liste in der Datei löschen (19.3); das steht in `docs/BETRIEB.md`. PIN ändern gibt es in diesem Meilenstein nicht.
-- **Liste löschen:** in der Favoritenansicht, nur mit erneuter PIN-Eingabe, danach Rückfrage (`askConfirm`).
+- **Liste löschen:** in der Favoritenansicht; eine Rückfrage (`askDialog`) nennt Name und Anzahl und verlangt zur Bestätigung die PIN.
 
 ### 19.2 Herz setzen
 
@@ -685,6 +685,7 @@ Idee und Entscheidungen des Users vom 19.10.2026: Wer einen Song mag, setzt nach
 - **Darstellung:** leeres Herz ♡ = nicht gemerkt, volles Herz ♥ in der Akzentfarbe = gemerkt; Tipp schaltet um. Beschriftung für Screenreader „Zu Favoriten“ bzw. „Aus Favoriten entfernen“. Ohne Anmeldung öffnet der erste Tipp den Anmeldedialog und setzt das Herz danach.
 - Das Gerät hält die gemerkten Karten (`slug` + Nummer) nach der Anmeldung im Speicher (aus `GET /api/favorites`), damit die Herzen sofort richtig stehen. Keine Speicherung in `localStorage`.
 - **Tastatur** (8.6): `F` schaltet das Herz der aufgelösten Karte im Einzelspiel; Legende ergänzt.
+- Das volle Herz ist `U+2665 U+FE0E` (Textdarstellung), sonst zeigt iOS ein rotes Emoji statt der Akzentfarbe.
 
 ### 19.3 Speicher auf dem Server
 

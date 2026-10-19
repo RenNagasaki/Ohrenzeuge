@@ -209,3 +209,19 @@ Vorbereitung wie Abschnitt 18. Spieler A hat den Musik-Code, B und C nicht; wenn
 - [ ] Eine Karte ohne Datei (nur Apple-ID) läuft in derselben Runde über Apple wie bisher.
 - [ ] iPhone mitten im Song neu laden → steigt an der gemeinsamen Stelle wieder ein (nach einem Tipp bzw. „Mithören“).
 - [ ] Neuer Raum mit „Nur 30-Sekunden-Vorschau“: Bei Datei-Karten hören alle dasselbe Stück, nie den Song-Anfang; der Status zeigt „(30-Sekunden-Stück)“. Nach dem Stück „Stück zu Ende“; Play des Spielers am Zug spielt es noch einmal von vorn.
+
+## 20. Favoriten
+
+Zwei Geräte (z. B. PC und iPhone). Eine Edition mit Apple-IDs; für Spotify- und YouTube-Links eine Karte mit `spotify` bzw. `youtube`.
+
+- [ ] Oben im Kopf steht „♥ Favoriten“ (auf dem iPhone nur das Herz). Antippen ohne Anmeldung → Dialog mit Name und PIN.
+- [ ] Neuer Name, PIN mit 3 Zeichen → Hinweis „4 bis 12 Zeichen“. Gültige PIN → Rückfrage „… gibt es noch nicht. Neu anlegen?“ → Anlegen → leere Liste „Noch keine Favoriten …“.
+- [ ] Einzelspiel: Karte laden. Vor dem Auflösen ist kein Herz zu sehen; nach dem Auflösen rechts neben Titel und Interpret ein leeres Herz ♡. Antippen → volles Herz in der Editionsfarbe (kein rotes Emoji auf dem iPhone).
+- [ ] PC: Taste `F` schaltet das Herz der aufgelösten Karte um; die Legende „Tastenkürzel“ nennt `F`.
+- [ ] „Favoriten“ → neueste zuerst, je Eintrag Jahr, Titel, Interpret, Werk, Kürzel und Edition. Knöpfe „Apple Music“, „YouTube“, „Spotify“ nur, wo bekannt; jeder öffnet den richtigen Song in einem neuen Tab bzw. in der App.
+- [ ] Suche „zimmer“ filtert; Herz in der Liste → Eintrag ausgegraut mit „Rückgängig“; „Rückgängig“ holt ihn zurück. Ohne Rückgängig ist er nach dem Schließen weg.
+- [ ] Zweites Gerät: „Favoriten“ → derselbe Name in anderer Groß-/Kleinschreibung mit falscher PIN → „PIN falsch.“; mit richtiger PIN → dieselbe Liste. Herzen beim Auflösen stehen dort schon richtig.
+- [ ] Online-Spiel: Während des Spiels ist „Favoriten“ im Kopf weg. Nach dem Auflösen hat die Karte ein Herz, und jede aufgedeckte Karte in allen Zeitleisten hat ein kleines Herz. Ein Herz dort setzen → nach dem Spiel in der Liste.
+- [ ] Nach dem Spiel (Lobby bzw. Raum verlassen) ist „Favoriten“ wieder da.
+- [ ] „Abmelden“ → nur dieses Gerät ist abgemeldet; das andere sieht die Liste weiter.
+- [ ] „Liste löschen“ → Rückfrage mit PIN; falsche PIN → Meldung, richtige → Liste weg, das andere Gerät ist beim nächsten Herz wieder abgemeldet.

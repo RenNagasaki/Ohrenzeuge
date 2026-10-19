@@ -12,6 +12,7 @@ const Prep = window.OzPrepare;     // „Karten vorbereiten“ aus prepare.js
 const Rooms = window.OzRooms;      // Online-Raum aus rooms.js
 const Volume = window.OzVolume;    // Lautstärke aus volume.js
 const Aud = window.OzAudio;        // eigene Musikdateien aus audio.js
+const Fav = window.OzFavorites;    // Favoriten aus favorites.js
 // MusicKit-Fehler tragen nur einen Code (z. B. CONTENT_EQUIVALENT); die häufigsten in Klartext übersetzen.
 const ORIGIN_HINT = `Apple lehnt den Zugang ab. Meist fehlt diese Adresse (${location.origin}) auf dem Server in App:AllowedOrigins.`;
 const MK_ERRORS = {
@@ -85,6 +86,11 @@ const el = {
   gameResolve: $("#gameResolve"), gameChallengeInfo: $("#gameChallengeInfo"),
   gameAnnounce: $("#gameAnnounce"), gameAnnounceText: $("#gameAnnounceText"), gameAnnounceHint: $("#gameAnnounceHint"),
   gameAnnounceDone: $("#gameAnnounceDone"),
+  favBtn: $("#favBtn"), revFav: $("#revFav"),
+  favLoginDialog: $("#favLoginDialog"), favLoginForm: $("#favLoginForm"), favName: $("#favName"), favPin: $("#favPin"),
+  favLoginInfo: $("#favLoginInfo"), favLoginBtn: $("#favLoginBtn"),
+  favDialog: $("#favDialog"), favTitle: $("#favTitle"), favCount: $("#favCount"), favSearch: $("#favSearch"),
+  favEmpty: $("#favEmpty"), favList: $("#favList"), favLogout: $("#favLogout"), favDelete: $("#favDelete"),
 };
 
 const state = {
@@ -116,6 +122,21 @@ const filePlayer = new Aud.FilePlayer(document.createElement("audio"), {
 });
 
 function player() { return state.source === "file" ? filePlayer : state.music; }
+
+// Favoriten (SPEC 19): Die Liste liegt auf dem Server; das Gerät kennt nur Name, Einträge und die gemerkten Karten
+// (für die Herzen). Angemeldet bleibt es über das Cookie oz-favorites, nichts davon steht in localStorage.
+// Herzen: U+FE0E zeigt das volle Herz als Schriftzeichen in der Akzentfarbe, sonst macht iOS ein rotes Emoji daraus.
+const HEART_ON = "\u2665\uFE0E";
+const HEART_OFF = "\u2661";
+const fav = {
+  name: null,           // Name der angemeldeten Liste, null = nicht angemeldet
+  items: [],            // Einträge aus GET /api/favorites, neueste zuerst
+  keys: new Set(),      // Fav.key(slug, card) der gemerkten Karten
+  removed: new Set(),   // in der offenen Liste entfernt, bis zum Schließen ausgegraut („Rückgängig“)
+  reveal: null,         // { slug, card } der aufgelösten Karte (Herz im Auflösen-Block)
+  login: null,          // resolve des offenen Anmeldedialogs
+  loginOk: false,
+};
 
 /* ---------- Lokaler Speicher (aktive Editionen, gespielte Karten, Admin-PIN) ---------- */
 
@@ -310,6 +331,7 @@ async function init() {
   }
 
   await refreshMusicAccess();
+  loadFavorites();
   // Raum nicht abwarten: Lobby und Wiederbeitritt brauchen MusicKit nicht.
   startOnline(isRoomPath, roomCode);
   await setupMusic();
@@ -607,6 +629,18 @@ function bindEvents() {
   el.restart.addEventListener("click", restart);
   el.reveal.addEventListener("click", reveal);
   el.wrong.addEventListener("click", openPicker);
+  el.favBtn.addEventListener("click", openFavorites);
+  el.revFav.addEventListener("click", () => { if (fav.reveal) toggleFavorite(fav.reveal.slug, fav.reveal.card); });
+  el.favLoginForm.addEventListener("submit", submitFavLogin);
+  el.favLoginDialog.addEventListener("close", () => {
+    const resolve = fav.login;
+    fav.login = null;
+    if (resolve) resolve(fav.loginOk);
+  });
+  el.favSearch.addEventListener("input", renderFavorites);
+  el.favLogout.addEventListener("click", logoutFavorites);
+  el.favDelete.addEventListener("click", deleteFavorites);
+  el.favDialog.addEventListener("close", () => { if (fav.removed.size) loadFavorites(); });
   window.addEventListener("message", onVideoMessage);
   el.revPoster.addEventListener("error", onPosterError);
   el.revPoster.addEventListener("load", onPosterLoad);
@@ -746,6 +780,7 @@ function onShortcut(e) {
     case "restart": if (!el.restart.disabled) restart(); break;
     case "reveal": if (!el.reveal.disabled) reveal(); break;
     case "next": randomCard(); break;
+    case "favorite": if (!el.revFav.hidden && !el.revealBox.hidden) el.revFav.click(); break;
     case "legend": toggleKeysHelp(); break;
     case "type":
       el.manualInput.focus();
@@ -1451,6 +1486,8 @@ function clearReveal() {
   for (const img of [el.revArt, el.revPoster]) setImage(img, null);
   el.revWorkBox.classList.remove("is-wide");
   closeRevealVideo();
+  fav.reveal = null;
+  el.revFav.hidden = true;
 }
 
 // Video zur Karte (SPEC 4.1): ab dem Auflösen direkt unter Cover und Songangaben, startet nicht von selbst. Startet
@@ -1517,7 +1554,9 @@ async function reveal() {
   // Datei-Karte: Zusatzangaben vom Server, die Apple-ID der Karte (falls vorhanden) nur für Fehlendes (SPEC 18.7).
   const details = song.hasAudio && state.edition ? Aud.detailsUrl(state.edition.slug, song.card) : null;
   const appleId = details ? song.appleId : state.appleId;
-  await showReveal(song, state.music ? appleId : null, () => state.current === song, details);
+  const shown = showReveal(song, state.music ? appleId : null, () => state.current === song, details);
+  if (state.edition) setRevealFavorite(state.edition.slug, song.card);   // nach clearReveal in showReveal
+  await shown;
 }
 
 // Auflösung anzeigen, im Einzelspiel und im Raum (dort mit Jahr, Titel und Interpret vom Server). appleId: Cover und
@@ -1798,6 +1837,7 @@ function inGame() { return inRoom() && !!online.room && online.room.state === "p
 // (CSS: .reveal:not([hidden]) + .reveal-empty).
 function showRoomStage(on) {
   if (on && !inRoom()) stopPlayback();
+  if (!on) el.favBtn.hidden = false;
   el.stage.hidden = on;
   el.roomStage.hidden = !on;
   if (on) el.gameRevealSlot.appendChild(el.revealBox);
@@ -1999,6 +2039,9 @@ function renderRoom(room) {
   const playing = room.state === "playing";
   for (const part of el.roomLobbyParts) part.hidden = playing;
   for (const part of el.roomPlayParts) part.hidden = !playing;
+  // Favoritenliste nur außerhalb einer Runde (SPEC 19.5); Herzen gibt es im Spiel trotzdem.
+  el.favBtn.hidden = playing;
+  if (playing && el.favDialog.open) el.favDialog.close();
   const first = state.editions.get(room.editions[0]);
   if (first && !(playing && state.edition && online.drawSeq !== null)) applyAccent(first.color);
 
@@ -2296,6 +2339,11 @@ function timelineItem(slot) {
   const text = document.createElement("span");
   text.textContent = Rooms.cardText(slot.card);
   li.append(year, text);
+  // Aufgedeckte Karten bekommen ein Herz (SPEC 19.2), auch in fremden Zeitleisten.
+  if (slot.card.edition && slot.card.number) {
+    li.classList.add("has-heart");
+    li.appendChild(heartButton(slot.card.edition, slot.card.number));
+  }
   return li;
 }
 
@@ -2387,6 +2435,7 @@ function renderGameReveal(room, me) {
   // Datei-Karte (SPEC 18.7): Album, Jahr und Cover stehen schon in der Auflösung.
   const details = reveal.file ? { album: reveal.album, releaseYear: reveal.releaseYear, cover: reveal.cover } : null;
   showReveal(song, reveal.appleId, () => online.revealSeq === reveal.seq, details);
+  setRevealFavorite(reveal.edition, reveal.card);
 }
 
 // Restzeit (Zugfrist oder Anzweifeln) groß mit Balken, viermal je Sekunde nachgeführt (Uhr per syncClock
@@ -3007,4 +3056,298 @@ function scanFrame(now) {
   if (navigator.vibrate) navigator.vibrate(60);
   closeScanner();
   openCardLink(link);
+}
+
+/* ---------- Favoriten (SPEC 19) ---------- */
+
+// Zugriff auf /api/favorites. 401 heißt: nicht (mehr) angemeldet, das Gerät vergisst die Liste.
+async function favFetch(method, url, body) {
+  const res = await fetch(url, {
+    method, cache: "no-store",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* 204 oder kein JSON */ }
+  // Bei der Anmeldung heißt 401 nur „PIN falsch“.
+  if (res.status === 401 && url !== "api/favorites/login") forgetFavorites();
+  return { ok: res.ok, status: res.status, data, error: (data && data.error) || `Server antwortet mit ${res.status}` };
+}
+
+function favItemUrl(slug, card) {
+  return `api/favorites/${encodeURIComponent(slug)}/${card}`;
+}
+
+function forgetFavorites() {
+  fav.name = null;
+  fav.items = [];
+  fav.keys = new Set();
+  fav.removed.clear();
+  updateHearts();
+}
+
+// Stand vom Server holen (beim Start, nach der Anmeldung, beim Öffnen der Liste). Liefert true, wenn angemeldet.
+async function loadFavorites() {
+  try {
+    const res = await favFetch("GET", "api/favorites");
+    if (!res.ok) {
+      if (res.status === 401) forgetFavorites();
+      return false;
+    }
+    fav.name = res.data.name;
+    fav.items = res.data.items || [];
+    fav.keys = Fav.keysOf(fav.items);
+    fav.removed.clear();
+    updateHearts();
+    return true;
+  } catch {
+    return !!fav.name;   // offline: alter Stand bleibt
+  }
+}
+
+// Angemeldet? Sonst den Anmeldedialog zeigen; true, sobald eine Liste offen ist.
+async function ensureFavLogin() {
+  if (!fav.name) await loadFavorites();
+  if (fav.name) return true;
+  return openFavLogin();
+}
+
+function openFavLogin() {
+  if (fav.login) fav.login(false);
+  fav.loginOk = false;
+  el.favName.value = el.favName.value || store.get("oz-player-name", "");
+  el.favPin.value = "";
+  setFavLoginInfo("");
+  el.favLoginDialog.showModal();
+  (el.favName.value ? el.favPin : el.favName).focus();
+  return new Promise((resolve) => { fav.login = resolve; });
+}
+
+function setFavLoginInfo(text, warn = false) {
+  el.favLoginInfo.textContent = text;
+  el.favLoginInfo.classList.toggle("is-warn", warn);
+}
+
+// Anmelden; gibt es den Namen nicht, erst nachfragen und dann anlegen (ein Tippfehler soll keine zweite Liste anlegen).
+async function submitFavLogin(e) {
+  e.preventDefault();
+  const name = Rooms.normalizeName(el.favName.value);
+  const pin = el.favPin.value.trim();
+  const problem = Fav.loginProblem(name, pin);
+  if (problem) {
+    setFavLoginInfo(problem, true);
+    (name ? el.favPin : el.favName).focus();
+    return;
+  }
+  el.favLoginBtn.disabled = true;
+  setFavLoginInfo("Einen Moment …");
+  try {
+    let res = await favFetch("POST", "api/favorites/login", { name, pin, create: false });
+    if (res.status === 404 && res.data && res.data.unknown) {
+      setFavLoginInfo("");
+      if (!(await askConfirm(Fav.createQuestion(name), "Anlegen"))) return;
+      res = await favFetch("POST", "api/favorites/login", { name, pin, create: true });
+    }
+    if (!res.ok) {
+      setFavLoginInfo(res.error, true);
+      el.favPin.select();
+      return;
+    }
+    await loadFavorites();
+    el.favPin.value = "";
+    fav.loginOk = true;
+    el.favLoginDialog.close();
+  } catch (err) {
+    setFavLoginInfo("Keine Verbindung zum Server: " + errText(err), true);
+  } finally {
+    el.favLoginBtn.disabled = false;
+  }
+}
+
+// Herz für eine aufgedeckte Karte (Zeitleiste im Raum); den Zustand setzt updateHearts.
+function heartButton(slug, card) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "fav-heart";
+  button.dataset.fav = Fav.key(slug, card);
+  paintHeart(button);
+  button.addEventListener("click", () => toggleFavorite(slug, card));
+  return button;
+}
+
+function paintHeart(button) {
+  const on = fav.keys.has(button.dataset.fav);
+  button.textContent = on ? HEART_ON : HEART_OFF;
+  button.setAttribute("aria-pressed", String(on));
+  button.setAttribute("aria-label", Fav.heartLabel(on));
+  button.title = Fav.heartLabel(on) + (button === el.revFav && hasKeyboard() ? " (F)" : "");
+}
+
+function updateHearts() {
+  for (const button of document.querySelectorAll(".fav-heart[data-fav]")) paintHeart(button);
+}
+
+// Herz im Auflösen-Block (Einzelspiel und Raum), erst nach dem Auflösen.
+function setRevealFavorite(slug, card) {
+  if (!slug || !card) return;
+  fav.reveal = { slug, card };
+  el.revFav.dataset.fav = Fav.key(slug, card);
+  paintHeart(el.revFav);
+  el.revFav.hidden = false;
+}
+
+function favNotice(text) {
+  if (el.favDialog.open) el.favCount.textContent = text;
+  else if (inRoom()) setStatus(text);
+  else notice(text);
+}
+
+// Herz umschalten. Ohne Anmeldung erst der Dialog, danach wird das Herz gesetzt.
+async function toggleFavorite(slug, card) {
+  if (!(await ensureFavLogin())) return;
+  const k = Fav.key(slug, card);
+  const on = !fav.keys.has(k);
+  setFavoriteKey(k, on);   // sofort zeigen, bei Fehler zurück
+  try {
+    const res = await favFetch(on ? "PUT" : "DELETE", favItemUrl(slug, card));
+    if (res.ok) return;
+    setFavoriteKey(k, !on);
+    favNotice(res.status === 401 ? "Bitte bei den Favoriten neu anmelden." : res.error);
+  } catch (err) {
+    setFavoriteKey(k, !on);
+    favNotice("Favorit nicht gespeichert: " + errText(err));
+  }
+}
+
+function setFavoriteKey(k, on) {
+  if (on) fav.keys.add(k);
+  else fav.keys.delete(k);
+  updateHearts();
+}
+
+// Liste außerhalb einer Runde (SPEC 19.5).
+async function openFavorites() {
+  if (inGame()) return;
+  if (!(await ensureFavLogin())) return;
+  await loadFavorites();
+  if (!fav.name) return;
+  el.favSearch.value = "";
+  renderFavorites();
+  el.favDialog.showModal();
+}
+
+function renderFavorites() {
+  el.favTitle.textContent = Fav.title(fav.name);
+  const left = fav.items.filter((i) => !fav.removed.has(Fav.key(i.edition, i.card))).length;
+  el.favCount.textContent = Fav.countText(left);
+  const shown = Fav.filter(fav.items, el.favSearch.value);
+  const empty = shown.length ? "" : Fav.emptyText(fav.items.length, el.favSearch.value);
+  el.favEmpty.textContent = empty;
+  el.favEmpty.hidden = !empty;
+  el.favSearch.hidden = fav.items.length === 0;
+  el.favList.replaceChildren(...shown.map(favoriteItem));
+}
+
+function favoriteItem(item) {
+  const k = Fav.key(item.edition, item.card);
+  const removed = fav.removed.has(k);
+  const li = document.createElement("li");
+  li.className = "fav-item";
+  li.classList.toggle("is-removed", removed);
+  li.style.setProperty("--ed", Ed.ensureContrast(item.color, DARK_BACKGROUNDS, 4.5, "#E8B04A"));
+
+  const year = document.createElement("span");
+  year.className = "fav-year";
+  year.textContent = item.year;
+  const text = document.createElement("div");
+  text.className = "fav-text";
+  const title = document.createElement("strong");
+  title.textContent = item.title;
+  const sub = document.createElement("small");
+  sub.textContent = Fav.subline(item);
+  const code = document.createElement("small");
+  code.className = "fav-code";
+  code.textContent = [Fav.cardLabel(item), item.editionName, !item.current && Fav.STALE_TEXT].filter(Boolean).join(" · ");
+  text.append(title, sub, code);
+
+  const heart = document.createElement("button");
+  heart.type = "button";
+  heart.className = "fav-heart";
+  heart.textContent = removed ? HEART_OFF : HEART_ON;
+  heart.setAttribute("aria-pressed", String(!removed));
+  heart.setAttribute("aria-label", `${item.title}: ${Fav.heartLabel(!removed)}`);
+  heart.addEventListener("click", () => toggleListFavorite(item));
+
+  const links = document.createElement("div");
+  links.className = "fav-links";
+  for (const link of Fav.links(item)) {
+    const a = document.createElement("a");
+    a.href = link.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = link.label;
+    a.setAttribute("aria-label", `${item.title} bei ${link.label}`);
+    links.appendChild(a);
+  }
+  if (removed) {
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.textContent = "Rückgängig";
+    undo.addEventListener("click", () => toggleListFavorite(item));
+    links.appendChild(undo);
+  }
+  li.append(year, text, heart);
+  if (links.childElementCount) li.appendChild(links);
+  return li;
+}
+
+// In der Liste ohne Rückfrage entfernen; die Zeile bleibt bis zum Schließen ausgegraut und lässt sich zurückholen.
+async function toggleListFavorite(item) {
+  const k = Fav.key(item.edition, item.card);
+  const restore = fav.removed.has(k);
+  try {
+    const res = await favFetch(restore ? "PUT" : "DELETE", favItemUrl(item.edition, item.card));
+    if (!res.ok) {
+      el.favCount.textContent = res.status === 404 && restore
+        ? "Diese Karte gibt es nicht mehr, sie lässt sich nicht wieder merken."
+        : res.error;
+      return;
+    }
+    if (restore) fav.removed.delete(k);
+    else fav.removed.add(k);
+    setFavoriteKey(k, restore);
+    renderFavorites();
+  } catch (err) {
+    el.favCount.textContent = "Keine Verbindung zum Server: " + errText(err);
+  }
+}
+
+async function logoutFavorites() {
+  try { await favFetch("POST", "api/favorites/logout"); } catch { /* Cookie verfällt sonst von selbst */ }
+  forgetFavorites();
+  el.favDialog.close();
+}
+
+// Ganze Liste löschen: Rückfrage mit erneuter PIN (SPEC 19.1).
+async function deleteFavorites() {
+  const pin = await askDialog({
+    text: Fav.deleteQuestion(fav.name, fav.items.length), ok: "Löschen", input: { label: "PIN", type: "password" },
+  });
+  if (pin === null) return;
+  try {
+    const res = await fetch("api/favorites", {
+      method: "DELETE", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: pin.trim() }),
+    });
+    if (!res.ok) {
+      let data = null;
+      try { data = await res.json(); } catch { /* kein JSON */ }
+      el.favCount.textContent = (data && data.error) || `Server antwortet mit ${res.status}`;
+      return;
+    }
+    forgetFavorites();
+    el.favDialog.close();
+    notice("Die Favoritenliste ist gelöscht.");
+  } catch (err) {
+    el.favCount.textContent = "Keine Verbindung zum Server: " + errText(err);
+  }
 }

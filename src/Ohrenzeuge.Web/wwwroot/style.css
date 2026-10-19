@@ -269,7 +269,7 @@ label.edition-toggle { cursor: pointer; }
 .editions-tools { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .prepare-count { margin: 0; font-size: 18px; font-weight: 700; color: var(--ticket); }
 .prepare-progress { width: 100%; height: 10px; accent-color: var(--gold); }
-#prepareInfo.is-warn { color: var(--ticket); font-weight: 700; }
+#prepareInfo.is-warn, #favLoginInfo.is-warn { color: var(--ticket); font-weight: 700; }
 .prepare-missing { overflow-wrap: anywhere; }
 .prepare-covers { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid rgba(241,227,200,.15); }
 .prepare-covers[hidden] { display: none; }
@@ -486,3 +486,41 @@ kbd {
   .game-deadline, .deadline-time { animation: none !important; }
   body[data-state="playing"][data-audible] .eq i { animation: none; height: 30px; }
 }
+
+/* Favoriten (SPEC 19) */
+.chip-fav span:first-child { color: var(--accent); }
+@media (max-width: 520px) { .chip-fav-text { display: none; } }
+.fav-heart {
+  flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: none; border-radius: 999px; background: transparent; color: var(--rose); font-size: 20px; line-height: 1;
+}
+.fav-heart[aria-pressed="true"] { color: var(--accent); }
+.fav-heart:disabled { opacity: .5; }
+.fav-heart-big { width: 44px; height: 44px; font-size: 28px; background: rgba(241,227,200,.08); }
+.reveal-text { position: relative; }
+.reveal-text .fav-heart-big { position: absolute; top: -4px; right: 0; }
+.reveal-text .fav-heart-big:not([hidden]) ~ h2, .reveal-text .fav-heart-big:not([hidden]) ~ .reveal-artist { padding-right: 52px; }
+.tl-card.has-heart { grid-template-columns: 52px minmax(0, 1fr) 32px; }
+.fav-dialog { width: min(94vw, 560px); }
+.fav-search {
+  width: 100%; margin: 8px 0 4px; border-radius: 12px; border: 1.5px solid rgba(241,227,200,.3);
+  background: rgba(0,0,0,.25); color: var(--ticket); padding: 10px 14px; font: inherit;
+}
+.fav-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fav-item {
+  display: grid; grid-template-columns: 58px minmax(0, 1fr) 32px; gap: 4px 12px; align-items: start;
+  background: rgba(241,227,200,.08); border-left: 4px solid var(--ed, var(--gold)); border-radius: 10px; padding: 10px;
+}
+.fav-item.is-removed { opacity: .45; }
+.fav-year { font-family: var(--display); font-weight: 900; font-size: 24px; line-height: 1; color: var(--ed, var(--gold)); }
+.fav-text { min-width: 0; }
+.fav-text strong { display: block; overflow-wrap: anywhere; }
+.fav-text small { display: block; color: var(--rose); overflow-wrap: anywhere; }
+.fav-code { font-size: 12px; letter-spacing: .04em; color: var(--ed, var(--gold)); }
+.fav-links { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 6px; }
+.fav-links a, .fav-links button {
+  border: 1.5px solid rgba(241,227,200,.3); border-radius: 999px; padding: 4px 12px; font-size: 13px;
+  color: var(--ticket); text-decoration: none; background: transparent;
+}
+.fav-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.fav-actions .link { margin: 0; }

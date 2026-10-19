@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  const LETTERS = { r: "restart", a: "reveal", n: "next" };
+  const LETTERS = { r: "restart", a: "reveal", n: "next", f: "favorite" };
 
   // Felder, in denen getippt wird. Checkboxen, Knöpfe usw. zählen nicht: dort gelten die Kürzel weiter.
   const NON_TEXT_INPUTS = ["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"];
@@ -18,7 +18,7 @@
   // ctx.typing:    ein Eingabefeld hat den Fokus → keine Kürzel (nur Esc verlässt das Feld)
   // ctx.overlay:   "scanner" oder "dialog" ist offen → nur Esc für den Scanner; Dialoge schließt der Browser selbst
   // ctx.onControl: ein per Tastatur fokussierter Knopf bzw. eine Checkbox → die Leertaste bedient ihn wie gewohnt
-  // Liefert "play", "restart", "reveal", "next", "legend", "type" (Ziffer ins Eingabefeld), "close-scanner",
+  // Liefert "play", "restart", "reveal", "next", "favorite" (Herz der aufgelösten Karte, SPEC 19.2), "legend", "type" (Ziffer ins Eingabefeld), "close-scanner",
   // "leave-input" oder null.
   function shortcutFor(key, ctx) {
     const k = key && key.key;

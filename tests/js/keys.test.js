@@ -69,3 +69,10 @@ test("isTextField: Textfelder ja, Checkboxen und Knöpfe nein", () => {
   assert.equal(Keys.isTextField({ tagName: "BODY" }), false);
   assert.equal(Keys.isTextField(null), false);
 });
+
+test("shortcutFor: F schaltet das Herz (SPEC 19.2), nicht beim Tippen", () => {
+  assert.equal(Keys.shortcutFor(press("f"), idle), "favorite");
+  assert.equal(Keys.shortcutFor(press("F", { shiftKey: true }), idle), "favorite");
+  assert.equal(Keys.shortcutFor(press("f"), { typing: true }), null);
+  assert.equal(Keys.shortcutFor(press("f"), { overlay: "dialog" }), null);
+});

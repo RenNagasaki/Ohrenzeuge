@@ -27,6 +27,7 @@
   <script src="prepare.js" defer></script>
   <script src="audio.js" defer></script>
   <script src="rooms.js" defer></script>
+  <script src="favorites.js" defer></script>
   <script src="app.js" defer></script>
   <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
 </head>
@@ -40,6 +41,7 @@
         <span class="sr-only">Lautstärke</span>
         <input id="volume" type="range" min="0" max="100" step="5">
       </label>
+      <button id="favBtn" class="chip chip-fav" type="button" aria-label="Favoriten"><span aria-hidden="true">&#x2665;&#xFE0E;</span><span class="chip-fav-text"> Favoriten</span></button>
       <button id="keysBtn" class="chip chip-keys" type="button" aria-keyshortcuts="?">Tastenkürzel</button>
       <button id="musicCodeBtn" class="chip" type="button" hidden>Musik-Code</button>
       <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
@@ -85,6 +87,7 @@
       <div class="reveal-body" id="revBody">
         <img id="revArt" class="reveal-art" alt="" width="300" height="300">
         <div class="reveal-text">
+          <button id="revFav" class="fav-heart fav-heart-big" type="button" aria-pressed="false" aria-keyshortcuts="F" hidden></button>
           <h2 id="revTitle"></h2>
           <p id="revArtist" class="reveal-artist"></p>
           <p id="revAlbum" class="reveal-meta"></p>
@@ -285,6 +288,7 @@
       <dt><kbd>R</kbd></dt><dd>Von vorn</dd>
       <dt><kbd>A</kbd></dt><dd>Auflösen</dd>
       <dt><kbd>N</kbd></dt><dd>Nächste (zufällige) Karte</dd>
+      <dt><kbd>F</kbd></dt><dd>Aufgelöste Karte zu den Favoriten (Herz)</dd>
       <dt><kbd>0</kbd>–<kbd>9</kbd>, <kbd>Enter</kbd></dt><dd>Nummer eintippen und Karte laden</dd>
       <dt><kbd>Esc</kbd></dt><dd>Scanner, Dialog oder Eingabe schließen</dd>
       <dt><kbd>?</kbd></dt><dd>Diese Übersicht</dd>
@@ -390,6 +394,43 @@
         <button id="createBtn" class="btn btn-primary" type="submit">Raum eröffnen</button>
       </form>
       <p id="roomInfo" class="picker-info" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <!-- Favoriten (SPEC 19): Anmelden bzw. Anlegen mit Name und PIN, danach die Liste. -->
+  <dialog id="favLoginDialog" class="picker" aria-labelledby="favLoginTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="favLoginTitle">Favoriten</h3>
+      <button class="link" value="close">Abbrechen</button>
+    </form>
+    <form id="favLoginForm" class="print-form" autocomplete="off" novalidate>
+      <p class="picker-info">Deine Favoriten liegen auf dem Server, damit du sie auf jedem Gerät siehst. Melde dich mit Name und PIN an; gibt es den Namen noch nicht, legst du eine neue Liste an.</p>
+      <label class="print-field">
+        <span>Name</span>
+        <input id="favName" maxlength="40" autocomplete="username" spellcheck="false" enterkeyhint="next">
+      </label>
+      <label class="print-field">
+        <span>PIN (4 bis 12 Zeichen)</span>
+        <input id="favPin" type="password" maxlength="12" autocomplete="current-password" enterkeyhint="go">
+      </label>
+      <p id="favLoginInfo" class="picker-info" aria-live="polite"></p>
+      <button id="favLoginBtn" class="btn btn-primary" type="submit">Anmelden</button>
+    </form>
+  </dialog>
+
+  <dialog id="favDialog" class="picker fav-dialog" aria-labelledby="favTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="favTitle">Favoriten</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <p id="favCount" class="picker-info"></p>
+    <label for="favSearch" class="sr-only">Favoriten durchsuchen</label>
+    <input id="favSearch" class="fav-search" type="search" placeholder="Titel, Interpret oder Werk" autocomplete="off" spellcheck="false">
+    <p id="favEmpty" class="picker-info" aria-live="polite" hidden></p>
+    <ul id="favList" class="fav-list"></ul>
+    <div class="fav-actions">
+      <button id="favLogout" class="link" type="button">Abmelden</button>
+      <button id="favDelete" class="link fav-delete" type="button">Liste löschen</button>
     </div>
   </dialog>
 
