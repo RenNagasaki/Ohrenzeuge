@@ -10,6 +10,8 @@ internal static class TestPaths
 
     public static string KinoSerieFile => Path.Combine(RealEditions, "kino-serie.json");
 
+    public static string VideospieleFile => Path.Combine(RealEditions, "videospiele.json");
+
     /// <summary>Test-Edition (ohne work), ins Ausgabeverzeichnis kopiert.</summary>
     public static string TestEditions => Path.Combine(AppContext.BaseDirectory, "TestData", "editions");
 

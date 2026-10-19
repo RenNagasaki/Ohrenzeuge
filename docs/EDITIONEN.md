@@ -2,7 +2,7 @@
 
 Eine Edition ist eine einzelne JSON-Datei. Es gibt zwei Ordner (SPEC 4.5):
 
-- **Standard-Editionen** in `data/editions/` im Repository. Sie stecken fest im Image und gelten auf jedem Server (zurzeit „Kino & Serie“).
+- **Standard-Editionen** in `data/editions/` im Repository. Sie stecken fest im Image und gelten auf jedem Server (zurzeit „Kino & Serie“ und „Videospiele“). Im Image stehen sie ohne `audio` und `youtube`; die Fassung mit Musikdateien und Videos legt der Betreiber als eigene Edition gleichen slugs daneben (Abschnitt 8 und 9).
 - **Eigene Editionen** je Server in einem eigenen Ordner (Compose: `docker/editions-custom/`, im Container `/data/editions-custom`). Für eine eigene Edition braucht es weder eine Codeänderung noch einen Neubau des Images: Datei ablegen, Server neu starten, fertig.
 
 Das Format ist in beiden Ordnern dasselbe und in SPEC 4.1 festgelegt; diese Anleitung erklärt es für die Praxis.
@@ -81,8 +81,8 @@ Karten mit `work` zeigen beim Auflösen ein Titelbild des Werks. Normalerweise s
 ## 5. Farbe und Kürzel
 
 - **`color`** färbt in der App das Ticket (Rand, Editionsname, große Kartennummer), den Abspielknopf und das Jahr beim Auflösen, im PDF den Kartenrand sowie Name und Nummer auf der Vorderseite. Die App hellt die Farbe vor dem dunklen Samtrot auf bzw. dunkelt sie auf dem hellen Ticketpapier ab, bis der Kontrast reicht; im PDF wird sie für weißes Papier abgedunkelt. Jede Farbe funktioniert also, aber kräftige, mittelhelle Töne bleiben am nächsten am Original. Fast-Weiß oder Fast-Schwarz verlieren ihren Charakter.
-- Die Farbe sollte sich von den anderen Editionen deutlich unterscheiden, damit man gemischte Karten auf dem Tisch auseinanderhält. Bisher vergeben: „Kino & Serie“ `#E8B04A` (Gold).
-- **`code`** ist nur zum Tippen und zum Zuordnen loser Karten da (Ecke der Rückseite). Es soll kurz und eindeutig sein; in der App steht es nur in der Eingabe und in der Editionsliste. Bisher vergeben: `KS`.
+- Die Farbe sollte sich von den anderen Editionen deutlich unterscheiden, damit man gemischte Karten auf dem Tisch auseinanderhält. Bisher vergeben: „Kino & Serie“ `#E8B04A` (Gold), „Videospiele“ `#4ADE80` (Grün).
+- **`code`** ist nur zum Tippen und zum Zuordnen loser Karten da (Ecke der Rückseite). Es soll kurz und eindeutig sein; in der App steht es nur in der Eingabe und in der Editionsliste. Bisher vergeben: `KS`, `VS`.
 
 ## 6. Was man später nicht mehr ändern sollte
 

@@ -2,7 +2,7 @@
 
 Ein eigenes Musik-Ratespiel: Song hören, Jahr raten, Zeitleiste bauen. Auf jeder gedruckten Karte ist vorne nur ein QR-Code. Die App scannt ihn und spielt den Song über **Apple Music** ab, ohne zu verraten, welcher es ist. Alle raten das Jahr; „Auflösen“ zeigt Jahr, Titel, Interpret und Werk.
 
-Die Songs sind in Editionen organisiert (`data/editions/*.json`, zurzeit „Kino & Serie“). Eine neue Edition ist nur eine neue Datei, keine Codeänderung. Die App läuft als PWA auf dem iPhone und im Desktop-Browser. Der Server (ASP.NET Core) liefert Editionen, Song-Zuordnungen, MusicKit-Token und das Karten-PDF zum Drucken.
+Die Songs sind in Editionen organisiert (`data/editions/*.json`, zurzeit „Kino & Serie“ und „Videospiele“). Eine neue Edition ist nur eine neue Datei, keine Codeänderung. Die App läuft als PWA auf dem iPhone und im Desktop-Browser. Der Server (ASP.NET Core) liefert Editionen, Song-Zuordnungen, MusicKit-Token und das Karten-PDF zum Drucken.
 
 **Online-Spiel:** Über „Online mit anderen spielen“ eröffnet einer einen Raum, die anderen treten per Code, Link oder QR-Code bei (2 bis 8 Spieler, ohne Konto, ohne gedruckte Karten). Der Server zieht die Karten, hält den Spielstand und sorgt dafür, dass alle den Song gemeinsam hören; jedes Gerät spielt ihn selbst über Apple Music. Reihum legt jeder den Song in seine Zeitleiste, die anderen dürfen mit Chips anzweifeln; wer zuerst 10 Karten hat, gewinnt. Gespielt werden nur Karten, denen schon ein Song zugeordnet ist („Karten vorbereiten“). Räume leben nur im Speicher des Servers. Regeln und Ablauf: SPEC Abschnitt 17, Betrieb hinter einem Reverse Proxy: BETRIEB.md Abschnitte 3 und 9.
 

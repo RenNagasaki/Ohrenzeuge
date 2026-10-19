@@ -139,6 +139,22 @@ public class EditionLoaderTests
     }
 
     [Fact]
+    public void Videospiele_LoadsWithoutErrors()
+    {
+        var (edition, errors) = EditionLoader.Parse(File.ReadAllText(TestPaths.VideospieleFile));
+
+        Assert.Empty(errors);
+        Assert.NotNull(edition);
+        Assert.Equal("videospiele", edition.Slug);
+        Assert.Equal("VS", edition.Code);
+        Assert.Equal(478, edition.Cards.Count);
+        Assert.Equal("Spieltitel", edition.BonusText);
+        // Standard-Edition im Image: Musikdateien und Videos gibt es nur in der eigenen Edition des Servers.
+        Assert.All(edition.Cards, c => Assert.Null(c.Audio));
+        Assert.All(edition.Cards, c => Assert.Equal("Spiel", c.Type));
+    }
+
+    [Fact]
     public void KinoSerie_LoadsWithoutErrors()
     {
         var (edition, errors) = EditionLoader.Parse(File.ReadAllText(TestPaths.KinoSerieFile));

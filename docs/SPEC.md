@@ -30,6 +30,7 @@ Diese Punkte sind entschieden und sollen nicht neu diskutiert werden.
 ## 3. Ausgangsmaterial im Repository
 
 - `data/editions/kino-serie.json`: die erste Edition mit 1.028 Karten. Maßgebliche Datenquelle.
+- `data/editions/videospiele.json`: zweite Standard-Edition „Videospiele“ (Code `VS`, 478 Karten, 1985–2025, `"yearFrom": "work"`, `bonusText` „Spieltitel“; User-Entscheidung 19.10.2026). Werk = Spiel (`type` „Spiel“). Im Image ohne `audio`/`youtube`, die MP3-Fassung ist eine eigene Edition gleichen slugs auf dem Server.
 - `data/Film_Serien_Soundtracks.xlsx`: dieselben Daten als Excel, nur zur Information für den Menschen. Die App liest die Excel nicht.
 - `reference/prototype/`: ein funktionierender Frontend-Prototyp (HTML, CSS, JS, Service Worker, Manifest, Icons). Er enthält bereits Spiellogik, MusicKit-Anbindung, QR-Scanner, Trefferbewertung und das visuelle Design. **Als Grundlage übernehmen und weiterentwickeln, nicht von Null neu bauen.** Der Prototyp kennt noch keine Editionen, lädt eine flache `songs.json` und hat den Developer-Token statisch in `config.js`. Beides wird ersetzt (Abschnitte 4 und 7).
 - `reference/MusicKitToken.Program.cs`: funktionierende Logik zum Signieren des Developer-Tokens (ES256-JWT). Für den Token-Dienst im Backend wiederverwenden.

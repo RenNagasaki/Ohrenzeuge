@@ -166,7 +166,7 @@ Eine kaputte `overrides.json` legt die App beim Start als `overrides.kaputt-*.js
 
 ## 6. Titelbilder der Werke
 
-Beim Start sucht der Server im Hintergrund Titelbilder auf Wikipedia (SPEC 4.4). Der erste Abgleich von „Kino & Serie“ dauert etwa 30 bis 45 Minuten (Wikipedia erlaubt anonym nur etwa 20 Anfragen pro Minute); die App ist währenddessen voll nutzbar, Werke ohne Bild zeigen einfach keins. Gefundene Bilder liegen im Volume und werden nie neu gesucht, fehlende bei jedem Start erneut.
+Beim Start sucht der Server im Hintergrund Titelbilder auf Wikipedia (SPEC 4.4). Der erste Abgleich von „Kino & Serie“ dauert etwa 30 bis 45 Minuten, „Videospiele“ (rund 350 Spiele) noch einmal etwa so lange (Wikipedia erlaubt anonym nur etwa 20 Anfragen pro Minute); die App ist währenddessen voll nutzbar, Werke ohne Bild zeigen einfach keins. Gefundene Bilder liegen im Volume und werden nie neu gesucht, fehlende bei jedem Start erneut.
 
 Ohne ausgehenden Zugang zu Wikipedia stehen Warnungen im Log, sonst passiert nichts. Abschalten mit `OZ_WORK_IMAGE_LOOKUP=false`. Ein falsches Bild ersetzen: Datei im Volume unter `work-images/files/` gegen ein eigenes Bild mit demselben Namen tauschen, z. B. per `docker compose cp bild.jpg ohrenzeuge:/data/work-images/files/film-die-verurteilten-1994.jpg`.
 
