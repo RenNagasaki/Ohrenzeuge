@@ -84,6 +84,35 @@ public class EditionLoaderTests
         Assert.Contains(errors, e => e.StartsWith("Karte 4: youtube"));
     }
 
+    [Theory]
+    [InlineData("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC")]
+    [InlineData("https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC?si=abc123")]
+    [InlineData("spotify:track:4uLU6hMCjMI75M1A2tKUQC")]
+    [InlineData(" 4uLU6hMCjMI75M1A2tKUQC ")]
+    public void Spotify_KnownForms_GiveTrackId(string value)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(
+            cards: $$"""[{ "card": 1, "title": "T", "artist": "A", "year": 2000, "spotify": "{{value}}" }]"""));
+
+        Assert.Empty(errors);
+        Assert.Equal("4uLU6hMCjMI75M1A2tKUQC", edition!.FindCard(1)!.SpotifyId);
+    }
+
+    [Theory]
+    [InlineData("https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC")]
+    [InlineData("http://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC")]
+    [InlineData("https://evil.example/track/4uLU6hMCjMI75M1A2tKUQC")]
+    [InlineData("spotify:album:4uLU6hMCjMI75M1A2tKUQC")]
+    [InlineData("4uLU6hMCjMI75M1A2tKUQ")]
+    public void Spotify_Invalid_IsReported(string value)
+    {
+        var (edition, errors) = EditionLoader.Parse(EditionJson(
+            cards: $$"""[{ "card": 5, "title": "T", "artist": "A", "year": 2000, "spotify": "{{value}}" }]"""));
+
+        Assert.Null(edition);
+        Assert.Contains(errors, e => e.StartsWith("Karte 5: spotify"));
+    }
+
     [Fact]
     public void Audio_SameFileTwice_IsReported()
     {

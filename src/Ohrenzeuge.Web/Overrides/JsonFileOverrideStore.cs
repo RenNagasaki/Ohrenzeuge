@@ -123,9 +123,7 @@ public sealed class JsonFileOverrideStore : IOverrideStore, IDisposable
         catch (JsonException ex)
         {
             // Nicht einfach überschreiben: Die kaputte Datei bleibt zur Rettung von Hand erhalten.
-            var backup = Path.Combine(Path.GetDirectoryName(FilePath)!,
-                $"overrides.kaputt-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json");
-            File.Move(FilePath, backup);
+            var backup = AtomicJsonFile.SetAside(FilePath);
             _logger.LogError(ex, "{File} ist ungültig und wurde nach {Backup} verschoben. Starte ohne Zuordnungen.",
                 FileName, backup);
             return result;
@@ -153,20 +151,6 @@ public sealed class JsonFileOverrideStore : IOverrideStore, IDisposable
             .OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(e => e.Key, e => new SortedDictionary<int, AppleIdOverride>(e.Value));
 
-        var temp = FilePath + $".{Guid.NewGuid():N}.tmp";
-        try
-        {
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(stream, sorted, JsonOptions);
-                stream.Flush(flushToDisk: true);
-            }
-
-            File.Move(temp, FilePath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp)) File.Delete(temp);
-        }
+        AtomicJsonFile.Write(FilePath, sorted, JsonOptions);
     }
 }

@@ -1,5 +1,6 @@
 using Ohrenzeuge.Web.Configuration;
 using Ohrenzeuge.Web.Editions;
+using Ohrenzeuge.Web.Favorites;
 using Ohrenzeuge.Web.Hosting;
 using Ohrenzeuge.Web.MusicKit;
 using Ohrenzeuge.Web.Overrides;
@@ -46,6 +47,9 @@ builder.Services.AddOptions<KeyManagementOptions>()
         o.XmlRepository = new FileSystemXmlRepository(
             new DirectoryInfo(Path.Combine(ContentPaths.Resolve(env.ContentRootPath, app.Value.DataPath), "keys")), loggers));
 
+// Favoriten (SPEC 19): Listen mit Name und PIN in favorites.json, Cookie über dieselbe Data Protection.
+builder.Services.AddFavorites();
+
 // Online-Multiplayer (SPEC 17): Räume nur im Speicher, Echtzeit über SignalR.
 builder.Services.Configure<RoomOptions>(builder.Configuration.GetSection(RoomOptions.Section));
 builder.Services.AddSingleton<IRoomManager, RoomManager>();
@@ -84,6 +88,7 @@ app.UseForwardedHeaders(forwarded);
 // und overrides.json angelegt wird, falls sie fehlt.
 var catalog = app.Services.GetRequiredService<IEditionCatalog>();
 app.Services.GetRequiredService<IOverrideStore>();
+app.Services.GetRequiredService<IFavoriteStore>();
 var audio = app.Services.GetRequiredService<IAudioLibrary>();
 app.Services.GetRequiredService<ICoverStore>();
 if (!app.Services.GetRequiredService<IMusicAccess>().Configured && catalog.Editions.Any(e => audio.CountFiles(e) > 0))
@@ -116,6 +121,7 @@ app.MapOverrideEndpoints();
 app.MapPrintEndpoints();
 app.MapMusicKitEndpoints();
 app.MapMusicEndpoints();
+app.MapFavoriteEndpoints();
 app.MapRoomEndpoints();
 app.MapHub<RoomHub>(RoomHub.Path);
 

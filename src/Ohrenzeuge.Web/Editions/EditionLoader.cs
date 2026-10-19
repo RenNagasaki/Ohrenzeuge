@@ -287,10 +287,18 @@ public static partial class EditionLoader
             return null;
         }
 
+        var spotify = NullIfBlank(raw.Spotify);
+        string? spotifyId = null;
+        if (spotify is not null && (spotifyId = SpotifyTrack.ParseId(spotify)) is null)
+        {
+            errors.Add($"{where}: spotify \"{spotify}\" ist kein Spotify-Track (erwartet https://open.spotify.com/track/… oder die Track-ID).");
+            return null;
+        }
+
         return new Card(
             number, raw.Title!.Trim(), raw.Artist!.Trim(), raw.Year!.Value,
             NullIfBlank(raw.Work), NullIfBlank(raw.Type), raw.WorkYear, raw.Cast ?? false, NullIfBlank(raw.AppleId),
-            workImage, yearFromWork, audio, youtubeId);
+            workImage, yearFromWork, audio, youtubeId, spotifyId);
     }
 
     /// <summary>
@@ -335,5 +343,6 @@ public static partial class EditionLoader
         public string? WorkImage { get; set; }
         public string? Audio { get; set; }
         public string? YouTube { get; set; }
+        public string? Spotify { get; set; }
     }
 }

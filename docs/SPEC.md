@@ -18,7 +18,7 @@ Diese Punkte sind entschieden und sollen nicht neu diskutiert werden.
 
 - **Name:** Ohrenzeuge. Überall verwenden: App-Titel, Manifest, Karten-PDF, Projektnamen (`Ohrenzeuge.Web` usw.). Im Prototyp steht noch „HittingStar". Das ist überall zu ersetzen, auch bei `localStorage`-Schlüsseln (Präfix `oz-`).
 - **Wiedergabe über MusicKit JS v3** (`https://js-cdn.music.apple.com/musickit/v3/musickit.js`). Der Nutzer hat ein Apple-Music-Abo und ein Apple-Developer-Konto (bezahlte Mitgliedschaft) für den MusicKit-Schlüssel. **Einzige zweite Quelle:** eigene MP3-Dateien des Servers (entschieden am 17.10.2026, Abschnitt 18). Hat eine Karte eine Datei, wird immer die Datei gespielt; Apple Music ist dann der Rückfall.
-- **Kein Spotify, kein YouTube** (entschieden am 14.10.2026, auch für den Multiplayer). Spotify verbietet Spiele und Quizspiele in seiner Developer Policy, spielt im Browser nur mit Premium, liefert für neue Apps keine 30-Sekunden-Vorschauen mehr und verlangt im Entwicklungsmodus eine Freischaltliste je Nutzer. YouTube verbietet verstecktes Video bzw. reine Tonwiedergabe, der sichtbare Player würde den Song verraten. **Ausnahme (User-Entscheidung 18.10.2026):** Eine Karte darf einen YouTube-Link haben (Feld `youtube`, 4.1); die App zeigt das Video erst **nach dem Auflösen** als sichtbaren, eingebetteten Player (`youtube-nocookie.com`) unter den Songangaben; es startet nicht von selbst (User-Entscheidung 19.10.2026). Gespielt wird beim Raten weiter nur über Apple Music bzw. die eigene Datei, YouTube ist nie Wiedergabequelle. Apple Music ist der einzige Streamingdienst (neben eigenen Dateien, Abschnitt 18): Ohne Abo laufen die 30-Sekunden-Vorschauen für jeden, ohne Konto und ohne installierte App.
+- **Kein Spotify, kein YouTube** (entschieden am 14.10.2026, auch für den Multiplayer). Spotify verbietet Spiele und Quizspiele in seiner Developer Policy, spielt im Browser nur mit Premium, liefert für neue Apps keine 30-Sekunden-Vorschauen mehr und verlangt im Entwicklungsmodus eine Freischaltliste je Nutzer. YouTube verbietet verstecktes Video bzw. reine Tonwiedergabe, der sichtbare Player würde den Song verraten. **Ausnahme (User-Entscheidung 18.10.2026):** Eine Karte darf einen YouTube-Link haben (Feld `youtube`, 4.1); die App zeigt das Video erst **nach dem Auflösen** als sichtbaren, eingebetteten Player (`youtube-nocookie.com`) unter den Songangaben; es startet nicht von selbst (User-Entscheidung 19.10.2026). Gespielt wird beim Raten weiter nur über Apple Music bzw. die eigene Datei, YouTube ist nie Wiedergabequelle. **Favoriten (User-Entscheidung 19.10.2026, Abschnitt 19):** Die Favoritenliste verlinkt nach Apple Music, YouTube und Spotify. Das sind reine Links nach außen; die App spielt darüber nichts ab und nutzt keine Spotify-API. Apple Music ist der einzige Streamingdienst (neben eigenen Dateien, Abschnitt 18): Ohne Abo laufen die 30-Sekunden-Vorschauen für jeden, ohne Konto und ohne installierte App.
 - **Ohne Anmeldung bei Apple Music** spielt MusicKit nur 30-Sekunden-Vorschauen. Die App muss das erkennen, dem Nutzer anzeigen und trotzdem funktionieren.
 - **Windows-PC:** Die installierte Apple-Music-App für Windows lässt sich aus einer Web-App heraus **nicht** steuern. Auf dem PC läuft die Wiedergabe deshalb ebenfalls über MusicKit JS im Browser (Edge oder Chrome). Bitte keine Versuche, die Windows-App fernzusteuern.
 - **Backend: ASP.NET Core (C#)**, Minimal API. Der Nutzer programmiert hauptsächlich in C#. Ziel-Framework: aktuelle .NET-LTS-Version. Vorher mit `dotnet --list-sdks` prüfen, welche SDKs installiert sind, und den Nutzer informieren, falls ein SDK fehlt.
@@ -84,11 +84,12 @@ Karte:
 - `appleId`: optional fest hinterlegte Apple-Music-Song-ID. Ist sie leer, sucht die App selbst (Abschnitt 8.2).
 - `audio`: **optional**, Dateiname einer eigenen MP3 im Musikordner der Edition (Abschnitt 18). Ist die Datei da, hat sie Vorrang vor Apple Music.
 - `youtube`: **optional**, YouTube-Adresse (`watch?v=`, `youtu.be/`, `/embed/`, `/shorts/`) oder Video-ID. Der Server gibt nur die ID weiter (`/cards` → `youTubeId`); die App bettet beim Auflösen den Player direkt unter Cover und Songangaben ein (Einzelspiel und Raum, ohne Autoplay). Startet man das Video, pausiert der Song auf diesem Gerät (Zustand per postMessage, `enablejsapi`); bei der nächsten Karte ist der Player weg (Abschnitt 2).
+- `spotify`: **optional**, Spotify-Track-Adresse (`https://open.spotify.com/track/…`, auch mit Sprachpfad wie `/intl-de/track/…`), `spotify:track:…` oder die 22-stellige Track-ID. Nur für den Link in der Favoritenliste (Abschnitt 19), nie zum Abspielen. Befüllt von Hand oder mit `tools/song-links.js` (19.6).
 - `workImage`: **optional**, Adresse (`https://`) eines Titelbilds für das Werk. Normalerweise nicht nötig, weil der Server Titelbilder selbst findet (Abschnitt 4.4); ist sie gesetzt, lädt der Server genau dieses Bild statt zu suchen. Andere Adressen gelten als Fehler (Abschnitt 4.2).
 
 ### 4.2 Validierung beim Start
 
-Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe, `bonusText` nicht 3 bis 40 Zeichen oder mit Zeilenumbruch, `workImage` ohne `https://`, ungültiges `audio` (Regeln in 18.3), `youtube`, das kein YouTube-Video bezeichnet. Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
+Das Backend prüft alle Editionen beim Laden und schreibt verständliche Fehlermeldungen ins Log: doppelte `slug` oder `code`, doppelte Kartennummern innerhalb einer Edition, fehlende Pflichtfelder (`card`, `title`, `artist`, `year`), ungültige Farbe, `bonusText` nicht 3 bis 40 Zeichen oder mit Zeilenumbruch, `workImage` ohne `https://`, ungültiges `audio` (Regeln in 18.3), `youtube`, das kein YouTube-Video bezeichnet, `spotify`, das keinen Spotify-Track bezeichnet. Eine fehlerhafte Edition wird übersprungen, die anderen laden trotzdem.
 
 ### 4.3 Neue Edition hinzufügen
 
@@ -363,7 +364,7 @@ Für Druckdienste, die je Karte ein Bild pro Seite wollen (Vorlage „2.75" Squa
 
 ## 12. Nicht Teil von Version 1
 
-Nur notieren, nicht bauen: Benutzerkonten, Bearbeiten von Editionen in der Oberfläche, Import aus Excel, native App. Spotify und YouTube sind endgültig verworfen (Abschnitt 2). Eigene Musikdateien kommen erst nach Version 1 als Meilenstein 11 (Abschnitt 18).
+Nur notieren, nicht bauen: Benutzerkonten (die Favoritenlisten aus Abschnitt 19 mit Name und PIN sind bewusst keine: kein Profil, keine E-Mail, kein Zurücksetzen), Bearbeiten von Editionen in der Oberfläche, Import aus Excel, native App. Spotify und YouTube sind endgültig verworfen (Abschnitt 2). Eigene Musikdateien kommen erst nach Version 1 als Meilenstein 11 (Abschnitt 18).
 
 Der **Online-Multiplayer** ist ebenfalls nicht Teil von Version 1, kommt aber als Meilenstein 10 danach (Abschnitt 17).
 
@@ -404,6 +405,7 @@ Damit ist Version 1 (die App für gedruckte Karten) fertig. Erst danach:
 
 10. **Online-Multiplayer** nach Abschnitt 17, in den Schritten 10a bis 10g aus 17.7 (10f entfällt). Jeder Schritt wird einzeln abgenommen.
 11. **Eigene Musikdateien** nach Abschnitt 18, in den Schritten 11a bis 11c aus 18.9. Jeder Schritt wird einzeln abgenommen.
+12. **Favoriten** nach Abschnitt 19, in den Schritten 12a bis 12c aus 19.7. Jeder Schritt wird einzeln abgenommen.
 
 ## 16. Vorbereitung durch den Nutzer (nicht Aufgabe von Claude)
 
@@ -659,3 +661,73 @@ Entschieden am 17.10.2026 (Grundsatzentscheidung, Idee vom 15.10.2026; überarbe
 - **11a Server:** `audio` in `EditionLoader` samt Validierung und Dateiabgleich (Dauer, Tag-Bereiche), `App:AudioPath`, `App:MusicCode`, Unlock mit Cookie und Bremse, Ausliefern ohne Tags mit Range, Cover-Endpunkte samt Reihenfolge, `covers/extract`, Album/Veröffentlichungsjahr aus den Tags und `…/details`, `playableCount`/`fileCount`, `hasAudio`/`durationMs`/`hasCover` in `/cards`; Compose, Dockerfile, `.gitignore`/`.dockerignore`, `docs/BETRIEB.md`, `docs/EDITIONEN.md`. Tests mit kleinen erzeugten MP3-Dateien samt ID3v1/ID3v2 (mit `APIC`)/APE (Tags weg, Range stimmt, Dauer stimmt, ohne Cookie 401, Pfad mit `..` abgelehnt, Cover übernommen). Abnahme: Testedition mit drei Dateien, ausgelieferte Datei ohne Tags (Prüfung mit einem Tag-Leser).
 - **11b Einzelspiel:** Abspieler-Schnittstelle, `<audio>`-Abspieler, Datei vor Apple, Musik-Code-Dialog, Cover und Songdetails beim Auflösen (Tags, sonst Apple über die Apple-ID), „Karten vorbereiten“ mit Cover-Option. Abnahme auf PC und iPhone: Karte scannen, Datei spielt ohne Apple-Anmeldung, Sperrbildschirm zeigt nur „… · 0042“, Cover erscheint erst beim Auflösen.
 - **11c Raum:** `room.files`, `draw.audio` mit Token, `draw.clip` mit Zufallsstück, Stapel mit Datei oder Apple-ID, `previewOnly` nur für Apple-Karten, `reveal.cover`/`album`/`releaseYear`, Spoiler-Tests erweitert, TESTPLAN ergänzt. Abnahme: gemischte Runde mit einem iPhone ohne Apple-Konto (Datei-Karten laufen dort ganz und starten von selbst), dann mit „Nur 30-Sekunden-Vorschau“ (alle hören dasselbe Zufallsstück, nie den Anfang). Umgesetzt 2026-10-17: Das Token ist die Berechtigung (`/api/rooms/audio/{token}`, Cover unter `…/cover` erst nach dem Auflösen); `game.playback` zählt auch beim Zufallsstück ab Song-Anfang (zum Startsignal steht die Position an dessen Anfang); `RevealView.file` kennzeichnet Datei-Karten. Das `<audio>`-Element schaltet der erste Tipp frei, auch wenn nach dem Neuladen schon ein Song geladen ist (stumm anspielen und an derselben Stelle anhalten). 11b und 11c vom User auf dem Server abgenommen (2026-10-17).
+
+## 19. Favoriten (Meilenstein 12)
+
+Idee und Entscheidungen des Users vom 19.10.2026: Wer einen Song mag, setzt nach dem Auflösen ein Herz. Außerhalb einer Runde sieht man alle eigenen Favoriten mit Links zu Apple Music, YouTube und Spotify, jeweils nur, wo der Song dort bekannt ist. Gespeichert wird auf dem Server, damit die Liste auf jedem Gerät dieselbe ist.
+
+### 19.1 Liste mit Name und PIN
+
+- Es gibt keine Benutzerkonten (Abschnitt 12). Eine **Favoritenliste** gehört zu einem **Namen** und einer **PIN**. Der Name wird wie ein Spielername normalisiert (`RoomManager.NormalizeName`) und ist je Server eindeutig ohne Rücksicht auf Groß/klein. Vorbelegt mit dem Spielernamen (`oz-player-name`), aber unabhängig davon.
+- **PIN:** 4 bis 12 Zeichen, frei wählbar (Ziffern genügen; das Feld zeigt eine normale Tastatur, wie beim Musik-Code). Gespeichert wird nur ein Hash (PBKDF2-SHA256, 16 Byte Salz je Liste, 100.000 Runden), nie die PIN.
+- **Anmelden und Anlegen in einem Dialog** (`#favLoginDialog`, kein `prompt()`): Name und PIN. Gibt es den Namen noch nicht, fragt die App „Neue Favoritenliste für „Jan“ anlegen?“ (damit ein Tippfehler im Namen keine zweite Liste anlegt) und legt sie erst nach Ja an. Falsche PIN → „PIN falsch“.
+- **Bremse:** 5 falsche PINs in 15 Minuten je Besucher-IP **und** je Name → 429 mit `Retry-After` (eigene `PinAttemptLimiter`-Instanzen als Keyed Services; die Sperre je Name schützt gegen Raten von vielen Adressen aus, eine 15-Minuten-Sperre fremder Namen ist hinnehmbar). Eine richtige PIN setzt nur den Zähler des Namens zurück, nicht den der Adresse (sonst könnte man mit der eigenen Liste die Sperre fürs Raten fremder PINs aufheben). Neue Listen höchstens 5 je IP und Tag.
+- **Angemeldet bleiben:** Nach der Anmeldung bekommt das Gerät ein Cookie `oz-favorites` (HttpOnly, Secure hinter HTTPS, SameSite=Strict, Pfad `/api/favorites`, 365 Tage, signiert über die vorhandene Data Protection wie `oz-music-access`). Inhalt: Ausstellzeit und Listen-ID; wird die Liste gelöscht, ist das Cookie ungültig (die ID wird nie wieder vergeben). Mehrere Geräte dürfen gleichzeitig angemeldet sein. „Abmelden“ löscht nur das Cookie dieses Geräts.
+- **PIN vergessen:** Kein Zurücksetzen in der App. Der Betreiber kann die Liste in der Datei löschen (19.3); das steht in `docs/BETRIEB.md`. PIN ändern gibt es in diesem Meilenstein nicht.
+- **Liste löschen:** in der Favoritenansicht, nur mit erneuter PIN-Eingabe, danach Rückfrage (`askConfirm`).
+
+### 19.2 Herz setzen
+
+- **Wann:** erst nach dem Auflösen, nie vorher.
+- **Wo:**
+  - im Auflösen-Block (`#reveal`) neben Titel und Interpret, Einzelspiel und Raum;
+  - im Raum zusätzlich auf jeder aufgedeckten Karte jeder Zeitleiste (auch bei Mitspielern), als kleines Herz an der Karte.
+- **Darstellung:** leeres Herz ♡ = nicht gemerkt, volles Herz ♥ in der Akzentfarbe = gemerkt; Tipp schaltet um. Beschriftung für Screenreader „Zu Favoriten“ bzw. „Aus Favoriten entfernen“. Ohne Anmeldung öffnet der erste Tipp den Anmeldedialog und setzt das Herz danach.
+- Das Gerät hält die gemerkten Karten (`slug` + Nummer) nach der Anmeldung im Speicher (aus `GET /api/favorites`), damit die Herzen sofort richtig stehen. Keine Speicherung in `localStorage`.
+- **Tastatur** (8.6): `F` schaltet das Herz der aufgelösten Karte im Einzelspiel; Legende ergänzt.
+
+### 19.3 Speicher auf dem Server
+
+- Datei `{App:DataPath}/favorites.json`, gebaut wie `overrides.json` (`JsonFileOverrideStore`): Stand im Speicher, Schreiben unter einem `SemaphoreSlim` atomar über Temp-Datei und `File.Move`, kaputte Datei wird nach `favorites.kaputt-*.json` verschoben. Liegt im Daten-Volume, übersteht also Updates des Images.
+- Je Liste: `id` (16 Byte Zufall, Base64url), `name`, `salt`, `hash`, `iterations`, `created`, `items`. Sortiert nach Namen geschrieben, damit der Betreiber eine Liste von Hand findet.
+- Je Eintrag: `edition` (slug), `card`, `added` und eine **Momentaufnahme** beim Merken: `title`, `artist`, `year` (= `PlayYear`), `work`, `type`, `editionName`, `code`, `color`, `appleId` (`EffectiveAppleId`), `youTubeId`, `spotifyId`. Die Momentaufnahme braucht es, weil Editionen umnummeriert oder entfernt werden können (wie kino-serie am 18.10.2026).
+- **Beim Abrufen** gelten die aktuellen Daten der Karte, wenn es sie noch gibt und Titel und Interpret (ohne Groß/klein, Leerzeichen am Rand) noch zur Momentaufnahme passen; so erscheinen später ergänzte Links (Apple-ID per „Karten vorbereiten“, `spotify`, `youtube`) auch bei alten Favoriten. Passt die Karte nicht mehr oder fehlt die Edition, zeigt die Liste die Momentaufnahme.
+- Grenzen: 2.000 Einträge je Liste, 5.000 Listen je Server (Fehler mit deutscher Meldung). Dieselbe Karte derselben Edition nur einmal je Liste; derselbe Song aus zwei Editionen darf zweimal vorkommen.
+
+### 19.4 API
+
+Alle unter `/api/favorites`, JSON, deutsche Fehlermeldungen in `{ error }` wie sonst:
+
+- `POST /api/favorites/login` `{ name, pin, create }` → 200 `{ name, count }` und Cookie. Unbekannter Name und `create` false → 404 `{ error, unknown: true }` (dann fragt die App nach dem Anlegen); `create` true bei vorhandenem Namen → wie normale Anmeldung (PIN muss passen). Falsche PIN → 401. Bremse → 429.
+- `POST /api/favorites/logout` → 204, Cookie gelöscht.
+- `GET /api/favorites` → `{ name, items: [...] }`, neueste zuerst. Je Eintrag: `edition`, `editionName`, `code`, `color`, `card`, `title`, `artist`, `year`, `work`, `type`, `added`, `appleMusicUrl`, `youTubeUrl`, `spotifyUrl` (je `null`, wenn unbekannt), `current` (false = Momentaufnahme, 19.3). Ohne gültiges Cookie 401.
+- `PUT /api/favorites/{slug}/{card}` → 200 mit dem Eintrag; der Server nimmt die Daten aus dem Katalog (das Gerät schickt keine Songdaten). Unbekannte Karte 404. Schon vorhanden: 200 ohne Änderung.
+- `DELETE /api/favorites/{slug}/{card}` → 204, idempotent; geht auch für Karten, die es im Katalog nicht mehr gibt.
+- `DELETE /api/favorites` `{ pin }` → 204, löscht die ganze Liste.
+
+Links:
+
+- **Apple Music:** `https://music.apple.com/de/song/{appleId}` (die Oberfläche ist deutsch; Apple leitet in andere Länder weiter).
+- **YouTube:** `https://www.youtube.com/watch?v={youTubeId}` aus dem Kartenfeld `youtube`. Ohne Feld kein Link (keine Suchlinks, User-Entscheidung).
+- **Spotify:** `https://open.spotify.com/track/{id}` aus dem neuen Kartenfeld `spotify` (4.1). Ohne Feld kein Link.
+
+### 19.5 Favoritenansicht
+
+- **Knopf ♥ „Favoriten“ im Kopf**, im Einzelspiel und in der Lobby sichtbar, während eines laufenden Spiels im Raum ausgeblendet („außerhalb einer Runde“). Ohne Anmeldung öffnet er den Anmeldedialog.
+- Ansicht als Dialog `#favoritesDialog` (wie „Karten drucken“): Kopf „Favoriten von Jan“ mit Anzahl, „Abmelden“ und „Liste löschen“. Darunter je Eintrag eine Zeile: Jahr groß, Titel, Interpret, Werk (falls vorhanden) und Kürzel `KS-0042` in Editionsfarbe; rechts die Links als Knöpfe „Apple Music“, „YouTube“, „Spotify“ (`target="_blank"`, `rel="noopener"`), nur die vorhandenen, und das volle Herz zum Entfernen (ohne Rückfrage; die Zeile bleibt bis zum Schließen ausgegraut mit „Rückgängig“).
+- Sortierung neueste zuerst; ein Suchfeld filtert nach Titel, Interpret und Werk (nur im Gerät). Leere Liste: „Noch keine Favoriten. Setz nach dem Auflösen ein Herz.“
+- Ein Eintrag mit `current: false` trägt den Hinweis „Karte gibt es so nicht mehr“.
+- Reine Logik (Sortieren, Filtern, Texte) in `wwwroot/favorites.js` (`window.OzFavorites`, ohne DOM, Tests in `tests/js/favorites.test.js`), DOM in `app.js`. Neues Skript auch in `verify.js` und `.gitlab-ci.yml`.
+
+### 19.6 Spotify-Links befüllen (`tools/song-links.js`)
+
+- Betreiber-Werkzeug wie `tools/youtube-media.js`, läuft auf dem eigenen Rechner, nie im Server. Es nutzt **song.link (Odesli)**: Zu einer Apple-Music-ID liefert `https://api.song.link/v1-alpha.1/links?platform=appleMusic&type=song&id={appleId}&userCountry=DE` die passenden Links anderer Dienste, ohne Spotify-API und ohne Schlüssel. Ohne Schlüssel erlaubt song.link etwa 10 Anfragen pro Minute; das Werkzeug wartet deshalb 6,5 s je Anfrage und bei 429 so lange wie verlangt (602 Karten ≈ 65 Minuten). Abbrechen und Fortsetzen geht (Zwischenstand in `links.json`).
+- Apple-IDs kommen aus der laufenden Instanz (`--server https://…`, `GET /api/editions/{slug}/cards`, also samt Zuordnungen aus „Karten vorbereiten“) oder aus der Editionsdatei. Karten ohne Apple-ID überspringt es.
+- Ergebnis: `links.json` (je Karte Spotify- und YouTube-Adresse oder „nicht gefunden“) und, wie bei `youtube-media.js`, eine eigene Edition gleichen slugs mit ergänztem `spotify` (Ausgabe in `../Ohrenzeuge-Medien/`). Vorhandene `spotify`-Felder bleiben; `youtube` ergänzt es nur mit `--youtube` und nur, wo keins steht. Standard-Editionen im Repository ändert es nicht.
+- Reine Logik (Adressen auswerten, Edition zusammenführen) in `tools/song-links-lib.js` mit Tests `tests/js/song-links.test.js`; Anleitung in `docs/EDITIONEN.md`.
+
+### 19.7 Schritte (jeder einzeln abnehmbar)
+
+- **12a Server:** Kartenfeld `spotify` (Validierung, `Card.SpotifyId`), `Favorites/` (Store, Hash, Cookie, Bremsen, Endpunkte, Links, Momentaufnahme und Abgleich), `docs/EDITIONEN.md` (Feld), `docs/BETRIEB.md` (Datei; Liste löschen bei vergessener PIN). xUnit-Tests: Anmelden/Anlegen/falsche PIN/Bremse je IP und je Name, Cookie ungültig nach gelöschter Liste, Herz setzen/entfernen idempotent, Momentaufnahme bei umnummerierter Karte, Links nur wo bekannt, ungültiges `spotify` = Ladefehler, Datei übersteht Neustart.
+- **12b Frontend:** Herz im Auflösen-Block und in den Zeitleisten, Anmeldedialog, Favoritenansicht, Taste `F`, `favorites.js` mit Tests, Version hochzählen, TESTPLAN (Einzelspiel und Raum). Abnahme auf PC und iPhone: Herz im Einzelspiel und im Raum setzen, Liste auf dem anderen Gerät nach Anmeldung gleich, Links öffnen die richtigen Songs.
+- **12c Werkzeug:** `tools/song-links.js` samt Lib, Tests und Anleitung. Abnahme: Lauf über eine Edition mit Apple-IDs, eigene Edition auf den Server, Spotify-Links erscheinen in der Favoritenliste.

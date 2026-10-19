@@ -145,9 +145,10 @@ Nach einem Update muss also kein Cache geleert werden.
 Das Volume `ohrenzeuge_ohrenzeuge-data` (im Container `/data`) enthält alles Veränderliche:
 
 - `overrides.json`: Song-Zuordnungen (gespeicherte Treffer und Korrekturen),
+- `favorites.json`: Favoritenlisten der Spieler (Name, PIN-Hash, gemerkte Songs; siehe unten),
 - `work-images/`: Titelbilder der Werke samt `sources.json`,
 - `covers/`: aus MP3-Tags übernommene Cover (Abschnitt 11),
-- `keys/`: Schlüssel für das Musik-Code-Cookie (geht er verloren, geben die Geräte den Musik-Code einfach neu ein).
+- `keys/`: Schlüssel für das Musik-Code- und das Favoriten-Cookie (gehen sie verloren, geben die Geräte den Musik-Code bzw. Name und PIN einfach neu ein).
 
 Die MP3-Dateien selbst liegen nicht im Volume, sondern im eigenen Ordner `OZ_AUDIO_DIR` (Abschnitt 11); ihre Sicherung liegt beim Betreiber.
 
@@ -162,7 +163,9 @@ docker run --rm -v ohrenzeuge_ohrenzeuge-data:/data -v "$PWD":/backup alpine \
   sh -c 'tar xzf /backup/ohrenzeuge-data-JJJJ-MM-TT.tgz -C /data && chown -R 1654:1654 /data'
 ```
 
-Eine kaputte `overrides.json` legt die App beim Start als `overrides.kaputt-*.json` beiseite und beginnt leer; die Datei bleibt also zum Retten im Volume.
+Eine kaputte `overrides.json` legt die App beim Start als `overrides.kaputt-*.json` beiseite und beginnt leer; die Datei bleibt also zum Retten im Volume. Für `favorites.json` gilt dasselbe (`favorites.kaputt-*.json`).
+
+**Favoriten: PIN vergessen.** Die App kann eine PIN nicht zurücksetzen (gespeichert ist nur ein Hash). Der Betreiber löscht die Liste: Container anhalten, in `favorites.json` den Block mit dem `name` der Liste aus `lists` entfernen, Container starten. Danach legt die Person die Liste unter demselben Namen neu an; die gemerkten Songs sind dann weg. Grenzen: 2.000 Favoriten je Liste, 5.000 Listen je Server, 5 neue Listen je Anschluss und Tag, nach 5 falschen PINs 15 Minuten Sperre (je Anschluss und je Name).
 
 ## 6. Titelbilder der Werke
 
