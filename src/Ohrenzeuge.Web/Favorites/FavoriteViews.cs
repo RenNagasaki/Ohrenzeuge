@@ -8,7 +8,7 @@ public static class FavoriteViews
 {
     public static FavoriteItem Snapshot(Edition edition, Card card, IOverrideStore overrides, DateTimeOffset now) =>
         new(edition.Slug, card.Number, now, card.Title, card.Artist, card.PlayYear, card.Work, card.Type,
-            edition.Name, edition.Code, edition.Color, AppleIdOf(edition, card, overrides), card.YouTubeId, card.SpotifyId);
+            edition.Name, edition.Code, edition.Color, AppleIdOf(edition, card, overrides), card.YouTubeId);
 
     /// <summary>
     /// Gibt es die Karte noch und passen Titel und Interpret, gelten ihre aktuellen Daten (so erscheinen später ergänzte
@@ -24,7 +24,6 @@ public static class FavoriteViews
             shown.Artist, shown.Year, shown.Work, shown.Type, item.Added,
             shown.AppleId is { } apple ? AppleMusicUrl(apple) : null,
             shown.YouTubeId is { } video ? $"https://www.youtube.com/watch?v={video}" : null,
-            shown.SpotifyId is { } track ? SpotifyTrack.Url(track) : null,
             current);
     }
 

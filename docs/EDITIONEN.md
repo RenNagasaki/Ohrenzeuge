@@ -65,7 +65,6 @@ Die Feldnamen sind unabhängig von Groß- und Kleinschreibung. Kommentare (`//`,
 | `appleId` | nein | Apple-Music-Song-ID als Text | fester Treffer, die App sucht dann nicht selbst |
 | `workImage` | nein | nur `https://…` | eigenes Titelbild für das Werk (Abschnitt 4) |
 | `audio` | nein | relativer Pfad zu einer `.mp3`, mit `/` getrennt, ohne `..` | eigene Musikdatei auf dem Server; hat Vorrang vor Apple Music (Abschnitt 9) |
-| `spotify` | nein | Spotify-Track-Adresse (`https://open.spotify.com/track/…`, auch `/intl-de/track/…?si=…`), `spotify:track:…` oder die 22-stellige Track-ID | Nur Link in der Favoritenliste, nie Tonquelle |
 | `youtube` | nein | YouTube-Adresse (`https://www.youtube.com/watch?v=…`, `youtu.be/…`, `/embed/…`, `/shorts/…`) oder die 11-stellige Video-ID | Video zur Karte; die App zeigt es erst nach dem Auflösen unter dem Song, ohne Autoplay (nie als Tonquelle beim Raten) |
 
 **`appleId` meist weglassen.** Ohne sie sucht die App beim ersten Laden einer Karte selbst im Katalog und speichert den Treffer auf dem Server; alle Geräte nutzen ihn danach. Falsche Treffer korrigiert man in der App mit „Falscher Song? Anderen Treffer wählen“. Eine `appleId` der Datei schlägt einen automatischen Treffer; eine in der App von Hand gewählte Zuordnung schlägt beides. Die ID steht in der Adresse eines Songs bei music.apple.com (`…?i=1440833098`).

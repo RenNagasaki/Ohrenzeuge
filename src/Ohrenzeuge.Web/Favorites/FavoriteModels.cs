@@ -30,8 +30,7 @@ public sealed record FavoriteItem(
     string Code,
     string Color,
     string? AppleId,
-    string? YouTubeId,
-    string? SpotifyId);
+    string? YouTubeId);
 
 /// <summary>Ein Eintrag, wie ihn <c>GET /api/favorites</c> liefert (SPEC 19.4). <c>Current</c> false = Momentaufnahme.</summary>
 public sealed record FavoriteDto(
@@ -48,7 +47,6 @@ public sealed record FavoriteDto(
     DateTimeOffset Added,
     string? AppleMusicUrl,
     string? YouTubeUrl,
-    string? SpotifyUrl,
     bool Current);
 
 public enum CreateFavoriteListOutcome { Created, NameTaken, Full }

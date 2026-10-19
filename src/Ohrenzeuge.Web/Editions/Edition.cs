@@ -27,7 +27,6 @@ public sealed record Edition(
 /// YearFromWork: Die Edition setzt <c>"yearFrom": "work"</c>, gespielt wird dann mit dem Werkjahr (Film, Serie).
 /// Audio: optionale eigene MP3, relativ zu <c>{App:AudioPath}/{slug}/</c> (SPEC 18.3); hat Vorrang vor Apple.
 /// YouTubeId: optionales Video zur Karte (Feld <c>youtube</c>), nur beim Auflösen als eingebetteter Player (SPEC 4.1).
-/// SpotifyId: optionaler Spotify-Track (Feld <c>spotify</c>), nur als Link in der Favoritenliste (SPEC 19.4).
 /// </summary>
 public sealed record Card(
     int Number,
@@ -42,8 +41,7 @@ public sealed record Card(
     string? WorkImage = null,
     bool YearFromWork = false,
     string? Audio = null,
-    string? YouTubeId = null,
-    string? SpotifyId = null)
+    string? YouTubeId = null)
 {
     /// <summary>Das Jahr, das im Spiel zählt: groß auf der Rückseite, in der Zeitleiste, beim Auflösen.</summary>
     public int PlayYear => YearFromWork && WorkYear is { } work ? work : Year;

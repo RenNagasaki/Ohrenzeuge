@@ -9,7 +9,7 @@ const Fav = require(path.join(__dirname, "../../src/Ohrenzeuge.Web/wwwroot/favor
 const item = (over = {}) => ({
   edition: "kino-serie", editionName: "Kino & Serie", code: "KS", color: "#E8B04A", card: 42, title: "Time",
   artist: "Hans Zimmer", year: 2010, work: "Inception", type: "Film", added: "2026-10-19T12:00:00Z",
-  appleMusicUrl: null, youTubeUrl: null, spotifyUrl: null, current: true, ...over,
+  appleMusicUrl: null, youTubeUrl: null, current: true, ...over,
 });
 
 test("key: Edition ohne Groß/klein, Nummer als Zahl", () => {
@@ -31,9 +31,8 @@ test("filter: Titel, Interpret und Werk, alle Wörter, ohne Akzente", () => {
 
 test("links: nur vorhandene https-Adressen, feste Reihenfolge", () => {
   assert.deepEqual(Fav.links(item()), []);
-  const all = Fav.links(item({ spotifyUrl: "https://open.spotify.com/track/x", appleMusicUrl: "https://music.apple.com/de/song/1",
-    youTubeUrl: "https://www.youtube.com/watch?v=y" }));
-  assert.deepEqual(all.map((l) => l.label), ["Apple Music", "YouTube", "Spotify"]);
+  const all = Fav.links(item({ youTubeUrl: "https://www.youtube.com/watch?v=y", appleMusicUrl: "https://music.apple.com/de/song/1" }));
+  assert.deepEqual(all.map((l) => l.label), ["Apple Music", "YouTube"]);
   assert.deepEqual(Fav.links(item({ youTubeUrl: "javascript:alert(1)" })), []);
 });
 

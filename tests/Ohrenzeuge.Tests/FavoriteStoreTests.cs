@@ -20,7 +20,7 @@ public sealed class FavoriteStoreTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     private static FavoriteItem Item(string edition, int card, string title = "Titel", string artist = "Band") =>
-        new(edition, card, Start, title, artist, 1994, null, null, "Edition", "ED", "#123456", null, null, null);
+        new(edition, card, Start, title, artist, 1994, null, null, "Edition", "ED", "#123456", null, null);
 
     [Fact]
     public async Task Lists_SurviveRestart_WithoutPin()
@@ -107,7 +107,7 @@ public sealed class FavoriteStoreTests : IDisposable
     public void ToDto_CurrentCard_UsesCurrentDataAndLinks()
     {
         var card = new Card(7, "Song", "Band", 1990, "Werk", "Film", 1991, false, "555", YearFromWork: true,
-            YouTubeId: "dQw4w9WgXcQ", SpotifyId: "4uLU6hMCjMI75M1A2tKUQC");
+            YouTubeId: "dQw4w9WgXcQ");
         var catalog = new FixedCatalog(new Edition("demo", "DE", "Demo neu", null, "#000000", [card]));
         // Gemerkt, bevor die Karte Links hatte; Groß/klein und Leerzeichen zählen nicht.
         var item = Item("demo", 7, " song", "BAND ");
@@ -118,7 +118,6 @@ public sealed class FavoriteStoreTests : IDisposable
         Assert.Equal(("Song", 1991, "Demo neu", "Werk"), (dto.Title, dto.Year, dto.EditionName, dto.Work));
         Assert.Equal("https://music.apple.com/de/song/555", dto.AppleMusicUrl);
         Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", dto.YouTubeUrl);
-        Assert.Equal("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", dto.SpotifyUrl);
         Assert.Equal(Start, dto.Added);
     }
 
@@ -135,7 +134,6 @@ public sealed class FavoriteStoreTests : IDisposable
         Assert.False(renumbered.Current);
         Assert.Equal(("Titel", "https://music.apple.com/de/song/111"), (renumbered.Title, renumbered.AppleMusicUrl));
         Assert.Null(renumbered.YouTubeUrl);
-        Assert.Null(renumbered.SpotifyUrl);
         Assert.False(gone.Current);
         Assert.Equal("Edition", gone.EditionName);
     }

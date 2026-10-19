@@ -50,7 +50,6 @@
     return [
       { service: "apple", label: "Apple Music", url: item.appleMusicUrl },
       { service: "youtube", label: "YouTube", url: item.youTubeUrl },
-      { service: "spotify", label: "Spotify", url: item.spotifyUrl },
     ].filter((l) => typeof l.url === "string" && /^https:\/\//.test(l.url));
   }
 

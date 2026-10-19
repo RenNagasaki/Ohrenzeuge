@@ -34,8 +34,7 @@ public class FavoriteFactory : OhrenzeugeFactory
             { "slug": "fav", "code": "FA", "name": "Favoriten-Test", "color": "#FF0066", "yearFrom": "work",
               "cards": [
                 { "card": 1, "title": "Eins", "artist": "Band", "year": 1990, "work": "Werk", "type": "Film", "workYear": 1989,
-                  "appleId": "111", "youtube": "https://youtu.be/dQw4w9WgXcQ",
-                  "spotify": "https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC?si=x" },
+                  "appleId": "111", "youtube": "https://youtu.be/dQw4w9WgXcQ" },
                 { "card": 2, "title": "Zwei", "artist": "Band", "year": 1991, "workYear": 1991 }
               ] }
             """);
@@ -110,11 +109,9 @@ public class FavoriteApiTests(FavoriteFactory factory) : IClassFixture<FavoriteF
             one.GetProperty("work").GetString(), one.GetProperty("current").GetBoolean()));
         Assert.Equal("https://music.apple.com/de/song/111", one.GetProperty("appleMusicUrl").GetString());
         Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", one.GetProperty("youTubeUrl").GetString());
-        Assert.Equal("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", one.GetProperty("spotifyUrl").GetString());
         var two = items[0];
         Assert.Equal(JsonValueKind.Null, two.GetProperty("appleMusicUrl").ValueKind);
         Assert.Equal(JsonValueKind.Null, two.GetProperty("youTubeUrl").ValueKind);
-        Assert.Equal(JsonValueKind.Null, two.GetProperty("spotifyUrl").ValueKind);
     }
 
     [Fact]
