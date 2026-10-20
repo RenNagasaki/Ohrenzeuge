@@ -670,3 +670,34 @@ test("Mehrere an einem Gerät (SPEC 20.2): Namen, Ansicht, Anzweifeln reihum", (
     "Hat Ben Titel und Interpret richtig angesagt? Entscheidet gemeinsam.");
   assert.equal(Rooms.resultText(local({ phase: "over", result: { reason: "host", winners: [] } }), null), "Das Spiel ist beendet.");
 });
+
+test("SPEC 20.5: Apple-Music-Hinweise nur, wo Apple mitspielt; Regeln je Raum oder für alle", () => {
+  const files = { files: true, settings: Rooms.DEFAULT_SETTINGS, previewOnly: true, players: [{ id: "a", name: "Anna", fullSongs: false }] };
+  const all = { cardCount: 10, fileCount: 10 };
+  const some = { cardCount: 10, fileCount: 4 };
+  assert.equal(Rooms.appleInPlay(files, [all]), false);
+  assert.equal(Rooms.appleInPlay(files, [all, some]), true);
+  assert.equal(Rooms.appleInPlay({ ...files, files: false }, [all]), true);   // ohne Musik-Code läuft alles über Apple
+  assert.equal(Rooms.appleInPlay(files, [undefined]), true);
+  assert.equal(Rooms.playbackNote(files, "a", false), "Alle hören ganze Songs aus den eigenen Musikdateien.");
+  assert.equal(Rooms.playbackNote({ ...files, settings: { ...Rooms.DEFAULT_SETTINGS, alwaysPreview: true } }, "a", false),
+    "Alle hören ein zufälliges 30-Sekunden-Stück aus den eigenen Musikdateien (Regel des Raums).");
+
+  const titles = Rooms.rulesSections(null).map((s) => s.title);
+  assert.deepEqual(titles.slice(0, 4), ["Mit gedruckten Karten", "Online mit anderen", "Ton nur beim Spielleiter", "Mehrere an diesem Gerät"]);
+
+  const room = { ...withGame({}), settings: { ...Rooms.DEFAULT_SETTINGS, buyCard: false, turnSeconds: 0, target: 7 } };
+  const sections = Rooms.rulesSections(room, { bonusTexts: ["Interpret und Film/Serie"], apple: true });
+  const text = sections.flatMap((s) => s.items).join("\n");
+  assert.equal(sections[0].title, "Diese Runde");
+  assert.match(text, /Online: Jeder hört/);
+  assert.match(text, /Ziel: 7 Karten/);
+  assert.match(text, /Keine Zugfrist/);
+  assert.doesNotMatch(text, /Karte kaufen/);
+  assert.match(text, /Bonus-Chip für Interpret und Film\/Serie/);
+  assert.match(Rooms.rulesSections({ ...room, kind: "local" })[0].items[0], /^Mehrere an diesem Gerät/);
+  assert.match(Rooms.rulesSections({ ...room, settings: { ...room.settings, hostAudio: true } })[0].items[0], /^Ton nur beim Spielleiter/);
+  const ownMusic = Rooms.rulesSections(room, { apple: false }).find((s) => s.title === "Ton").items.join(" ");
+  assert.match(ownMusic, /eigenen Musikdateien/);
+  assert.doesNotMatch(ownMusic, /Apple/);
+});

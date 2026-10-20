@@ -407,6 +407,9 @@ kbd {
 .room-section .editions-head { margin: 0; }
 .room-section .edition { padding: 6px 12px; }
 .room-section .edition.is-empty .edition-name { opacity: .55; }
+.rules-body h4 { margin: 14px 0 6px; }
+.rules-body h4:first-child { margin-top: 0; }
+.rules-body ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .local-names { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .local-name-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .local-name-list li { display: flex; gap: 8px; align-items: center; }

@@ -618,6 +618,30 @@ public class RoomManagerTests
         Assert.NotNull(_rooms.Heard("guest", draw.Seq).Room);
     }
 
+    // ---------- Regeln in der Lobby ändern (SPEC 20.5) ----------
+
+    [Fact]
+    public void Update_OnlyHostOnlyInLobby_Validated()
+    {
+        RoomWithTwo(_rooms);
+        var changed = new RoomSettings(Target: 7, TurnSeconds: 0, HostAudio: true);
+
+        Assert.Equal(RoomErrors.NotHost, _rooms.Update("guest", Editions, changed).ErrorCode);
+        Assert.Equal(RoomErrors.InvalidEditions, _rooms.Update("host", [], changed).ErrorCode);
+        Assert.Equal(RoomErrors.InvalidSettings, _rooms.Update("host", Editions, new RoomSettings(Target: 99)).ErrorCode);
+        Assert.Equal(RoomErrors.NotInRoom, _rooms.Update("fremd", Editions, changed).ErrorCode);
+
+        var room = _rooms.Update("host", ["kino-serie", "kino-serie"], changed).Room!;
+        Assert.Equal(changed, room.Settings);
+        Assert.Equal(Editions, room.Editions);
+
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        Assert.Equal(RoomErrors.GameRunning, _rooms.Update("host", Editions, new RoomSettings()).ErrorCode);
+        Assert.True(_rooms.End("host").Ok);
+        Assert.True(_rooms.BackToLobby("host").Ok);
+        Assert.True(_rooms.Update("host", Editions, new RoomSettings()).Ok);   // nach dem Spiel wieder
+    }
+
     // ---------- Mehrere an einem Gerät (SPEC 20.2) ----------
 
     private RoomView LocalRoom(RoomSettings? settings = null)

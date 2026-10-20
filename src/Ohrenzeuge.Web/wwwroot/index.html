@@ -42,6 +42,7 @@
         <input id="volume" type="range" min="0" max="100" step="5">
       </label>
       <button id="favBtn" class="chip chip-fav" type="button" aria-label="Favoriten"><span aria-hidden="true">&#x2665;&#xFE0E;</span><span class="chip-fav-text"> Favoriten</span></button>
+      <button id="rulesBtn" class="chip" type="button">Regeln</button>
       <button id="keysBtn" class="chip chip-keys" type="button" aria-keyshortcuts="?">Tastenkürzel</button>
       <button id="musicCodeBtn" class="chip" type="button" hidden>Musik-Code</button>
       <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
@@ -254,6 +255,7 @@
       <ul id="roomEditions" class="room-editions"></ul>
       <h2 class="editions-head room-rules-head">Regeln</h2>
       <ul id="roomRules" class="room-rules"></ul>
+      <button id="roomEdit" class="btn btn-quiet btn-wide" type="button" hidden>Regeln und Editionen ändern</button>
     </section>
 
     <button id="roomLeave" class="btn btn-quiet btn-wide room-leave" type="button">Raum verlassen</button>
@@ -417,6 +419,15 @@
       </form>
       <p id="roomInfo" class="picker-info" aria-live="polite"></p>
     </div>
+  </dialog>
+
+  <!-- Regeln (SPEC 20.5): ohne Raum alle Spielarten, im Raum nur die der Runde. -->
+  <dialog id="rulesDialog" class="picker" aria-labelledby="rulesTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="rulesTitle">Regeln</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <div id="rulesBody" class="rules-body"></div>
   </dialog>
 
   <!-- Favoriten (SPEC 19): Anmelden bzw. Anlegen mit Name und PIN, danach die Liste. -->

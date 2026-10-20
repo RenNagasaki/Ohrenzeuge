@@ -694,6 +694,14 @@
     }
   }
 
+  // Läuft im Raum überhaupt etwas über Apple Music (SPEC 20.5)? Nicht, wenn der Raum eigene Musikdateien spielt und
+  // jede Karte seiner Editionen eine Datei hat; dann verwirren Hinweise auf Apple Music nur. editions: die Editionen
+  // des Raums aus /api/editions (cardCount, fileCount); unbekannt → vorsichtshalber ja.
+  function appleInPlay(room, editions) {
+    if (!room || !room.files) return true;
+    return !editions.length || editions.some((e) => !e || (e.fileCount || 0) < e.cardCount);
+  }
+
   // Vorschau oder ganzer Song (SPEC 17.2): Im Raum spielen alle die Vorschau, sobald einer nur sie hat, damit alle
   // denselben Ausschnitt hören. Ohne Raum entscheidet allein die Anmeldung.
   const usePreview = (room, authorized) => !authorized || !!(room && room.previewOnly);
@@ -701,7 +709,12 @@
   // Hinweis unter der Spielerliste, warum der Raum ganze Songs oder nur die Vorschau spielt.
   // Mit eigenen Musikdateien (room.files, SPEC 18.6) gilt die Vorschau nur für Apple-Karten; die Regel des Raums
   // macht aus jeder Datei ein zufälliges 30-Sekunden-Stück.
-  function playbackNote(room, me) {
+  function playbackNote(room, me, apple = true) {
+    if (!apple) {
+      return room.settings && room.settings.alwaysPreview
+        ? "Alle hören ein zufälliges 30-Sekunden-Stück aus den eigenen Musikdateien (Regel des Raums)."
+        : "Alle hören ganze Songs aus den eigenen Musikdateien.";
+    }
     if (!room.previewOnly) return soundAtHost(room) ? "Es laufen ganze Songs." : "Alle hören ganze Songs.";
     if (room.settings && room.settings.alwaysPreview) {
       return room.files
@@ -727,6 +740,77 @@
     return room.hostId === me ? "Der Ton kommt nur aus deinem Gerät." : `Der Ton kommt nur aus dem Gerät von ${playerName(room, room.hostId)}.`;
   }
 
+  // Regeln zum Nachlesen (Knopf „Regeln“, SPEC 20.5). Ohne Raum alle Spielarten, im Raum nur, was dort gilt.
+  // Liefert [{ title, items }]. bonusTexts: bonusText der Editionen des Raums; apple: appleInPlay.
+  const TIMELINE_RULES = [
+    "Jeder beginnt mit einer aufgedeckten Startkarte; sie ist der Anfang seiner Zeitleiste.",
+    "Reihum läuft ein Song. Wer am Zug ist, legt ihn in die Lücke seiner Zeitleiste, in der er das Jahr vermutet.",
+    "Richtig ist eine Lücke, wenn die Karte links nicht später und die rechts nicht früher ist. Ein gleiches Jahr daneben zählt also.",
+    "Richtig gelegt: Die Karte bleibt. Falsch gelegt: Sie ist weg (oder geht an einen Anzweifler, der richtig lag).",
+  ];
+
+  function chipRules(s, bonusTexts) {
+    const items = [
+      `Jeder hat zu Beginn ${chipText(s.startChips)}, höchstens ${chipText(s.maxChips)}.`,
+      `Anzweifeln (${chipText(COSTS.challenge)}): Nach dem Legen wählen die anderen eine andere Lücke. Liegt der Spieler am Zug falsch, bekommt der erste Anzweifler mit richtiger Lücke die Karte.`,
+      `Song überspringen (${chipText(COSTS.skipSong)}): Der Spieler am Zug bekommt eine neue Karte, der Zug bleibt.`,
+    ];
+    if (s.buyCard) items.push(`Karte kaufen (${chipText(COSTS.buyCard)}): Die Karte kommt ohne Anzweifeln an die richtige Stelle.`);
+    if (s.bonus) items.push(`${bonusLine(bonusTexts)}: Nach dem Legen fragt das Spiel, ob du es weißt; bei Ja sagst du es nach dem Anzweifeln an, stimmt es, gibt es einen Chip.`);
+    return items;
+  }
+
+  function rulesSections(room, { bonusTexts = [], apple = true } = {}) {
+    if (!room) {
+      const s = DEFAULT_SETTINGS;
+      return [
+        { title: "Mit gedruckten Karten", items: [
+          "Karte scannen oder ihre Nummer eingeben, Song hören, Karte umdrehen und auflösen.",
+          "Gespielt wird am Tisch: Jeder legt die Karte in seine Zeitleiste, wer zuerst 10 Karten hat, gewinnt.",
+        ] },
+        { title: "Online mit anderen", items: [
+          "Einer eröffnet einen Raum, die anderen treten per Code, Link oder QR-Code bei (2 bis 8 Spieler).",
+          "Jeder hört den Song auf seinem eigenen Gerät; der Spieler am Zug startet und pausiert ihn für alle.",
+          "Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen; dann hören alle die Vorschau.",
+        ] },
+        { title: "Ton nur beim Spielleiter", items: [
+          "Alle sitzen zusammen und tippen auf dem eigenen Gerät, der Ton kommt nur aus dem Gerät des Spielleiters.",
+          "Play und Pause dürfen der Spieler am Zug und der Spielleiter.",
+        ] },
+        { title: "Mehrere an diesem Gerät", items: [
+          "2 bis 8 Spieler teilen sich ein Gerät; es zeigt, wer dran ist.",
+          "Beim Anzweifeln entscheidet jeder andere Spieler nacheinander am Gerät.",
+        ] },
+        { title: "Zeitleiste", items: [...TIMELINE_RULES, `Wer zuerst die Zielzahl erreicht (Standard ${s.target} Karten, die Startkarte zählt mit), gewinnt.`] },
+        { title: "Chips", items: chipRules(s, []) },
+        { title: "Fristen", items: [
+          `Zugfrist (Standard ${s.turnSeconds} s): Sie startet, sobald der Song läuft. Wer bis dahin nicht gelegt hat, verliert die Karte.`,
+          `Anzweifeln (Standard ${s.challengeSeconds} s, an einem Gerät ohne Frist): Danach wird aufgelöst.`,
+        ] },
+      ];
+    }
+    const s = room.settings || DEFAULT_SETTINGS;
+    const mode = isLocal(room) ? "Mehrere an diesem Gerät: Ihr spielt reihum an einem Gerät."
+      : s.hostAudio ? "Ton nur beim Spielleiter: Ihr sitzt zusammen, der Ton kommt nur aus seinem Gerät."
+      : "Online: Jeder hört den Song auf seinem eigenen Gerät.";
+    const sound = [
+      s.autoPlay ? "Ein neuer Song startet von selbst, wenn das Gerät das kann (ein iPhone erst nach einem Tipp)." : "Jeder Song startet erst mit Play.",
+    ];
+    if (!apple) sound.push(s.alwaysPreview ? "Es läuft je Song ein zufälliges 30-Sekunden-Stück aus den eigenen Musikdateien." : "Es laufen ganze Songs aus den eigenen Musikdateien.");
+    else if (s.alwaysPreview) sound.push("Es läuft nur die 30-Sekunden-Vorschau (bei eigenen Musikdateien ein zufälliges Stück).");
+    else sound.push("Ganze Songs laufen nur mit Apple-Music-Abo; sonst hören alle die 30-Sekunden-Vorschau.");
+    return [
+      { title: "Diese Runde", items: [mode, `Ziel: ${s.target} Karten in der Zeitleiste (die Startkarte zählt mit).`] },
+      { title: "Zeitleiste", items: TIMELINE_RULES },
+      { title: "Fristen", items: [
+        s.turnSeconds ? `Zugfrist: ${s.turnSeconds} s ab dem Moment, in dem der Song läuft. Danach ist die Karte weg.` : "Keine Zugfrist.",
+        s.challengeSeconds ? `Anzweifeln: ${s.challengeSeconds} s, danach wird aufgelöst.` : "Anzweifeln ohne Frist: aufgelöst wird, wenn alle entschieden haben.",
+      ] },
+      { title: "Chips", items: chipRules(s, bonusTexts) },
+      { title: "Ton", items: sound },
+    ];
+  }
+
   // Karte der Zeitleiste neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4).
   const cardText = (card) => `${card.title} – ${card.artist}`;
 
@@ -739,7 +823,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, DEFAULT_LOCAL_SETTINGS, MIN_PLAYERS, MAX_PLAYERS, readLocalNames, isLocal,
-    localView, localDeciders, nextDecider, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
+    localView, localDeciders, nextDecider, appleInPlay, rulesSections, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
     challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, soundHere, hostAudioNote, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,

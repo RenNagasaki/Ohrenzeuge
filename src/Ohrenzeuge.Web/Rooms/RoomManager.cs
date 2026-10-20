@@ -34,6 +34,12 @@ public interface IRoomManager
     RoomResult Kick(string connectionId, string? playerId);
 
     /// <summary>
+    /// Nur der Spielleiter, nur in der Lobby: Editionen und Regeln ändern (SPEC 20.5), damit für eine neue Runde kein
+    /// neuer Raum nötig ist. <paramref name="editions"/> prüft der Aufrufer gegen den Katalog.
+    /// </summary>
+    RoomResult Update(string connectionId, IReadOnlyList<string> editions, RoomSettings settings);
+
+    /// <summary>
     /// Nur der Spielleiter, nur in der Lobby, ab <see cref="MinPlayers"/> Spielern: Spiel starten (SPEC 17.4).
     /// <paramref name="deckFor"/> baut aus den Editionen des Raums den Stapel (nur Karten mit Apple-ID).
     /// </summary>
@@ -156,8 +162,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         public bool Local { get; } = local;
         public bool Files { get; } = files;
         public string? CreatorIp { get; } = creatorIp;
-        public IReadOnlyList<string> Editions { get; } = editions;
-        public RoomSettings Settings { get; } = settings;
+        public IReadOnlyList<string> Editions { get; set; } = editions;
+        public RoomSettings Settings { get; set; } = settings;
         public DateTimeOffset CreatedAt { get; } = now;
         public DateTimeOffset LastActivity { get; set; } = now;
         public List<Player> Players { get; } = [];
@@ -334,6 +340,30 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 _connections.Remove(targetConnection);
             RemovePlayer(room, target);
             return new RoomResult(Room: View(room), Displaced: target.ConnectionId, DisplacedReason: RoomReasons.Kicked);
+        }
+    }
+
+    public RoomResult Update(string connectionId, IReadOnlyList<string> editions, RoomSettings settings)
+    {
+        lock (_gate)
+        {
+            if (!_connections.TryGetValue(connectionId, out var seat))
+                return NotInRoom();
+            var (room, caller) = seat;
+            if (room.Host != caller)
+                return RoomResult.Fail(RoomErrors.NotHost, "Nur der Spielleiter kann die Regeln ändern.");
+            if (room.Game is not null)
+                return RoomResult.Fail(RoomErrors.GameRunning, "Die Regeln lassen sich nur in der Lobby ändern, nicht während des Spiels.");
+            if (editions.Count == 0)
+                return RoomResult.Fail(RoomErrors.InvalidEditions, "Bitte mindestens eine Edition wählen.");
+            if (room.Local)
+                settings = settings with { HostAudio = false };
+            if (settings.Validate() is { } invalid)
+                return RoomResult.Fail(RoomErrors.InvalidSettings, invalid);
+            room.Editions = editions.Distinct().ToArray();
+            room.Settings = settings;
+            room.LastActivity = time.GetUtcNow();
+            return new RoomResult(Room: View(room));
         }
     }
 

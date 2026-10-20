@@ -118,6 +118,14 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
 
     public Task<HubReply> KickPlayer(string? playerId) => Publish(rooms.Kick(Context.ConnectionId, playerId));
 
+    /// <summary>Spielleiter in der Lobby: Editionen und Regeln ändern (SPEC 20.5). <c>Name</c> der Anfrage zählt nicht.</summary>
+    public async Task<HubReply> UpdateRoom(CreateRoomRequest request)
+    {
+        if (CheckEditions(request.Editions, out var editions, out _) is { } refused)
+            return refused;
+        return await Publish(rooms.Update(Context.ConnectionId, editions, request.Settings ?? new RoomSettings()));
+    }
+
     /// <summary>
     /// Spiel starten (SPEC 17.4). Der Stapel entsteht jetzt aus Katalog, Zuordnungen und, wenn der Raum sie spielt,
     /// den eigenen Musikdateien (SPEC 18.2); später vorbereitete Karten kommen erst im nächsten Spiel dazu.

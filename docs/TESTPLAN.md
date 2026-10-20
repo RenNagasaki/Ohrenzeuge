@@ -254,3 +254,10 @@ Ein iPhone (oder PC) mit Apple Music, Namen A, B, C.
 - [ ] Seite neu laden mitten im Zug → das Spiel ist wieder da, am selben Stand.
 - [ ] „Spiel beenden“ → „Das Spiel ist beendet.“, Knopf „Neue Runde“ startet mit denselben Namen neu.
 - [ ] „Spiel schließen“ → Rückfrage, dann Einzelspiel. Ein zweites Gerät kommt mit dem alten Code nicht in die Runde („Dieser Raum wird an einem Gerät gespielt.“, solange sie läuft).
+
+## 23. Regeln und Lobby-Einstellungen
+
+- [ ] Kopf: Knopf „Regeln“ (auch auf dem iPhone). Auf der Hauptseite: Abschnitte für gedruckte Karten, online, Ton nur beim Spielleiter, mehrere an einem Gerät, dazu Zeitleiste, Chips, Fristen.
+- [ ] Im Raum (Lobby und Spiel): „Regeln dieser Runde“ mit der Spielart, Ziel, Fristen und nur den eingeschalteten Chip-Regeln.
+- [ ] Spielleiter in der Lobby: „Regeln und Editionen ändern“ → Dialog vorbelegt, Ziel und Zugfrist ändern, „Übernehmen“ → alle sehen die neue Regelzeile. Mitspieler haben den Knopf nicht; während des Spiels fehlt er. Nach „Zurück in die Lobby“ ist er wieder da, das nächste Spiel nutzt die neuen Regeln.
+- [ ] Raum mit Musik-Code und einer Edition, deren Karten alle eine Datei haben: In der Spielerliste kein „nur Vorschau“ (auch bei Spielern ohne Apple Music), Hinweis „Alle hören ganze Songs aus den eigenen Musikdateien.“; in „Regeln“ unter „Ton“ kein Apple Music.

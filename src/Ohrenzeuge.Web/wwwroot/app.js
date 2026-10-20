@@ -52,7 +52,8 @@ const el = {
   ask: $("#editionAsk"), askTitle: $("#askTitle"), askList: $("#askList"),
   confirmDialog: $("#confirmDialog"), confirmText: $("#confirmText"), confirmField: $("#confirmField"),
   confirmLabel: $("#confirmLabel"), confirmInput: $("#confirmInput"), confirmCancel: $("#confirmCancel"), confirmOk: $("#confirmOk"),
-  keysBtn: $("#keysBtn"), keysHelp: $("#keysHelp"),
+  keysBtn: $("#keysBtn"), keysHelp: $("#keysHelp"), rulesBtn: $("#rulesBtn"), rulesDialog: $("#rulesDialog"),
+  rulesTitle: $("#rulesTitle"), rulesBody: $("#rulesBody"), roomEdit: $("#roomEdit"),
   printBtn: $("#printBtn"), printDialog: $("#printDialog"), printForm: $("#printForm"), printEditionField: $("#printEditionField"),
   printEdition: $("#printEdition"), printFrom: $("#printFrom"), printTo: $("#printTo"), printRules: $("#printRules"),
   printInfo: $("#printInfo"), printLink: $("#printLink"),
@@ -653,6 +654,8 @@ function bindEvents() {
   el.scanBtn.addEventListener("click", openScanner);
   el.scanClose.addEventListener("click", closeScanner);
   el.keysBtn.addEventListener("click", toggleKeysHelp);
+  el.rulesBtn.addEventListener("click", openRules);
+  el.roomEdit.addEventListener("click", openRoomEdit);
   el.printBtn.addEventListener("click", openPrint);
   el.printForm.addEventListener("input", updatePrint);
   el.printEdition.addEventListener("change", () => {
@@ -1817,7 +1820,7 @@ const online = {
   pendingPlay: false,  // Spieler am Zug hat Play getippt; PlaySong geht raus, sobald sein Ton läuft
   silent: false,       // Ton nur beim Spielleiter (SPEC 20.1) und dieses Gerät leitet nicht: lädt und spielt nichts
   challenger: null,    // an einem Gerät (SPEC 20.2): wer beim Anzweifeln gerade entscheidet
-  dialogLocal: false,  // Dialog als „Mehrere an diesem Gerät“ geöffnet
+  dialogMode: "online", // Dialog als "online", "local" (Mehrere an diesem Gerät) oder "edit" (Regeln der Lobby)
   songEnded: false,  // Song ist auf diesem Gerät zu Ende gelaufen
   gap: null,         // gewählte Lücke in der eigenen Zeitleiste (vor dem Legen)
   placeSeq: null,    // Ziehung, zu der die Lücke gewählt wurde
@@ -1851,6 +1854,9 @@ function inGame() { return inRoom() && !!online.room && online.room.state === "p
 
 // Wen das Gerät anspricht: sonst den eigenen Platz, an einem Gerät den Spieler am Zug (SPEC 20.2, Rooms.localView).
 function roomView() { return Rooms.localView(online.room, online.seat.playerId); }
+
+// Spielt im Raum etwas über Apple Music? Sonst keine Hinweise darauf (SPEC 20.5).
+function roomApple(room) { return Rooms.appleInPlay(room, room.editions.map((slug) => state.editions.get(slug))); }
 function viewer() { return roomView().me; }
 
 // Einzelspiel und Lobby schließen sich aus. Beim Wechsel in den Raum endet die Wiedergabe der Einzelkarte.
@@ -2105,8 +2111,9 @@ function renderRoom(actual) {
   el.roomPlayers.replaceChildren(...Rooms.seatingOrder(room).map((seat) => roomPlayerItem(seat, room, me, isHost)));
   const start = Rooms.startState(room, me);
   el.roomStatus.textContent = local ? (playing ? "" : Rooms.lobbyStatus(room)) : playing
-    ? [isHost ? "Du leitest das Spiel." : "", Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me)].filter(Boolean).join(" ")
-    : [Rooms.lobbyStatus(room), isHost ? "Du leitest den Raum." : "", start.hint, Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me)].filter(Boolean).join(" ");
+    ? [isHost ? "Du leitest das Spiel." : "", Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me, roomApple(room))].filter(Boolean).join(" ")
+    : [Rooms.lobbyStatus(room), isHost ? "Du leitest den Raum." : "", start.hint, Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me, roomApple(room))].filter(Boolean).join(" ");
+  el.roomEdit.hidden = local || playing || room.hostId !== me;
   // Ein laufender Song behält seinen Modus; der neue gilt ab der nächsten Karte (syncGameDraw).
   if (!playing) applyPlaybackMode();
   el.roomStart.hidden = !start.show;
@@ -2147,7 +2154,7 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
   name.textContent = player.name;
   const notes = [
     isMe && "Du", isWinner && "gewonnen", isTurn && "am Zug", timeline && `${timeline.length} von ${room.settings.target} Karten`,
-    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && (local ? player.isHost : Rooms.soundHere(room, player.id)) && "nur Vorschau", !player.connected && "getrennt",
+    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && roomApple(room) && (local ? player.isHost : Rooms.soundHere(room, player.id)) && "nur Vorschau", !player.connected && "getrennt",
   ].filter(Boolean);
   if (notes.length) {
     const small = document.createElement("small");
@@ -2858,25 +2865,40 @@ function shareLabel() { return navigator.share ? "Link teilen" : "Link kopieren"
 
 /* Dialog „Online spielen“: Raum beitreten oder eröffnen */
 
+// Derselbe Dialog dient drei Zwecken: online eröffnen oder beitreten, „Mehrere an diesem Gerät“ (SPEC 20.2, Namen
+// statt Beitreten, keine Wahl des Tons) und die Regeln einer Lobby ändern (SPEC 20.5, nur Editionen und Regeln).
+const DIALOG_TEXTS = {
+  online: { title: "Online spielen", head: "Neuen Raum eröffnen", button: "Raum eröffnen",
+    intro: "Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen. Sitzt ihr zusammen, kann der Ton auch nur aus dem Gerät des Spielleiters kommen." },
+  local: { title: "Mehrere an diesem Gerät", head: "Spieler", button: "Spiel starten",
+    intro: "Ihr spielt reihum an diesem Gerät, gedruckte Karten braucht es nicht. Der erste Name leitet das Spiel." },
+  edit: { title: "Regeln ändern", head: "Editionen", button: "Übernehmen",
+    intro: "Gilt ab dem nächsten Spiel in diesem Raum. Alle sehen die neuen Regeln in der Lobby." },
+};
+
+function setDialogMode(mode) {
+  online.dialogMode = mode;
+  const texts = DIALOG_TEXTS[mode];
+  el.roomTitle.textContent = texts.title;
+  el.roomIntro.textContent = texts.intro;
+  el.createHead.textContent = texts.head;
+  el.createBtn.textContent = texts.button;
+  el.roomNameField.hidden = el.joinForm.hidden = mode !== "online";
+  el.createSound.hidden = mode === "local";
+  el.localNames.hidden = mode !== "local";
+  setRoomInfo("");
+}
+
 function openRoomDialog(code, local = false) {
   if (online.seat) { showRoomStage(true); return; }
-  // Derselbe Dialog für „Mehrere an diesem Gerät“ (SPEC 20.2): Namen statt Beitreten, keine Wahl des Tons.
-  online.dialogLocal = local;
-  el.roomTitle.textContent = local ? "Mehrere an diesem Gerät" : "Online spielen";
-  el.roomIntro.textContent = local
-    ? "Ihr spielt reihum an diesem Gerät, gedruckte Karten braucht es nicht. Der erste Name leitet das Spiel."
-    : "Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen. Sitzt ihr zusammen, kann der Ton auch nur aus dem Gerät des Spielleiters kommen.";
-  el.roomNameField.hidden = el.joinForm.hidden = el.createSound.hidden = local;
-  el.localNames.hidden = !local;
-  el.createHead.textContent = local ? "Spieler" : "Neuen Raum eröffnen";
-  el.createBtn.textContent = local ? "Spiel starten" : "Raum eröffnen";
+  setDialogMode(local ? "local" : "online");
   if (local) renderLocalNames();
   el.roomName.value = store.get("oz-player-name", "");
   el.joinCode.value = code || "";
   el.joinPreview.textContent = "";
-  setRoomInfo("");
   renderCreateEditions();
-  renderCreateSettings(local);
+  renderCreateSettings(local ? Rooms.readSettings({ ...Rooms.DEFAULT_LOCAL_SETTINGS, ...store.get("oz-local-settings", {}) })
+    : Rooms.readSettings(store.get("oz-room-settings", {})));
   el.roomDialog.showModal();
   if (code) {
     previewRoom();
@@ -2897,8 +2919,21 @@ function setRoomInfo(text, warn = false) {
   el.roomInfo.classList.toggle("is-warn", warn);
 }
 
-function renderCreateEditions() {
-  const chosen = new Set([...el.createEditions.querySelectorAll("input:checked")].map((b) => b.value));
+// Spielleiter in der Lobby: Editionen und Regeln des Raums vorbelegt, „Übernehmen“ schickt UpdateRoom.
+function openRoomEdit() {
+  const room = online.room;
+  if (!room || room.state !== "lobby") return;
+  setDialogMode("edit");
+  el.createEditions.replaceChildren();
+  renderCreateEditions(new Set(room.editions));
+  renderCreateSettings(Rooms.readSettings(room.settings));
+  el.createSettings.closest("details").open = true;
+  el.roomDialog.showModal();
+}
+
+// preset: diese Editionen ankreuzen (Lobby ändern); sonst bleibt die Auswahl, beim ersten Mal die aktiven.
+function renderCreateEditions(preset = null) {
+  const chosen = preset || new Set([...el.createEditions.querySelectorAll("input:checked")].map((b) => b.value));
   const first = chosen.size === 0;
   el.createEditions.replaceChildren(...[...state.editions.values()].map((edition) => {
     const li = document.createElement("li");
@@ -2968,9 +3003,8 @@ function updateLocalNames() {
   el.localAddName.hidden = rows.length >= Rooms.MAX_PLAYERS;
 }
 
-function renderCreateSettings(local = false) {
-  const saved = local ? Rooms.readSettings({ ...Rooms.DEFAULT_LOCAL_SETTINGS, ...store.get("oz-local-settings", {}) })
-    : Rooms.readSettings(store.get("oz-room-settings", {}));
+// saved: vollständige Einstellungen (Rooms.readSettings), mit denen das Formular vorbelegt wird.
+function renderCreateSettings(saved) {
   const fields = SETTING_SELECTS.map(([key, text]) => {
     const label = document.createElement("label");
     label.className = "print-field";
@@ -3110,7 +3144,11 @@ function submitJoin(e) {
 function submitCreate(e) {
   e.preventDefault();
   let names = null;
-  if (online.dialogLocal) {
+  if (online.dialogMode === "edit") {
+    submitRoomEdit();
+    return;
+  }
+  if (online.dialogMode === "local") {
     const read = Rooms.readLocalNames([...el.localNameList.querySelectorAll("input")].map((i) => i.value));
     if (read.error) { setRoomInfo(read.error, true); return; }
     names = read.names;
@@ -3138,6 +3176,51 @@ function submitCreate(e) {
   }
   store.set("oz-room-settings", settings);
   runRoomAction(() => invokeRoom("CreateRoom", { name, editions, settings }));
+}
+
+async function submitRoomEdit() {
+  const editions = [...el.createEditions.querySelectorAll("input:checked")].map((b) => b.value);
+  if (editions.length === 0) {
+    setRoomInfo("Bitte mindestens eine Edition mit spielbaren Karten wählen.", true);
+    return;
+  }
+  const settings = readCreateSettings();
+  if (!settings) {
+    setRoomInfo(`Die Zugfrist muss eine ganze Zahl zwischen ${Rooms.TURN_SECONDS.min} und ${Rooms.TURN_SECONDS.max} Sekunden sein, oder das Häkchen „Zugfrist“ abwählen.`, true);
+    return;
+  }
+  el.createBtn.disabled = true;
+  try {
+    const reply = await invokeRoom("UpdateRoom", { editions, settings });
+    if (!reply.ok) { setRoomInfo(reply.error, true); return; }
+    store.set("oz-room-settings", settings);
+    el.roomDialog.close();
+  } catch (err) {
+    setRoomInfo("Keine Verbindung zum Server: " + errText(err), true);
+  } finally {
+    el.createBtn.disabled = false;
+  }
+}
+
+// Knopf „Regeln“: ohne Raum alle Spielarten, im Raum nur die Regeln dieser Runde (SPEC 20.5).
+function openRules() {
+  const room = inRoom() ? online.room : null;
+  const bonusTexts = room ? room.editions.map((slug) => (state.editions.get(slug) || {}).bonusText) : [];
+  const sections = Rooms.rulesSections(room, { bonusTexts, apple: room ? roomApple(room) : true });
+  el.rulesTitle.textContent = room ? "Regeln dieser Runde" : "Regeln";
+  el.rulesBody.replaceChildren(...sections.flatMap(({ title, items }) => {
+    const head = document.createElement("h4");
+    head.className = "editions-head";
+    head.textContent = title;
+    const list = document.createElement("ul");
+    list.append(...items.map((text) => {
+      const li = document.createElement("li");
+      li.textContent = text;
+      return li;
+    }));
+    return [head, list];
+  }));
+  el.rulesDialog.showModal();
 }
 
 // Beim Start: gespeicherten Platz wieder einnehmen oder den Beitritt aus einem Raumlink anbieten.
