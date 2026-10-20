@@ -16,6 +16,11 @@
     buyCard: true, bonus: true, autoPlay: true, alwaysPreview: false, hostAudio: false,
   });
 
+  // Mehrere an einem Gerät (SPEC 20.2): Anzweifeln standardmäßig ohne Frist, nacheinander am Gerät dauert länger.
+  const DEFAULT_LOCAL_SETTINGS = Object.freeze({ ...DEFAULT_SETTINGS, challengeSeconds: 0 });
+  const MIN_PLAYERS = 2;
+  const MAX_PLAYERS = 8;
+
   const range = (from, to, step = 1) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 
   // Auswahlwerte der Zahlen-Einstellungen (die Grenzen prüft der Server noch einmal).
@@ -98,6 +103,60 @@
       if (values && typeof values[key] === "boolean") result[key] = values[key];
     }
     return result;
+  }
+
+  // Namen für „Mehrere an diesem Gerät“: leere Felder zählen nicht, sonst wie normalizeName und eindeutig ohne
+  // Groß/klein. Liefert { names } oder { error } mit Meldung.
+  function readLocalNames(values) {
+    const filled = (values || []).map((v) => String(v == null ? "" : v)).filter((v) => v.trim());
+    const names = [];
+    for (const value of filled) {
+      const name = normalizeName(value);
+      if (!name) return { error: `Bitte Namen mit 1 bis ${MAX_NAME} Zeichen eingeben.` };
+      if (names.some((n) => n.toLowerCase() === name.toLowerCase())) return { error: `Den Namen „${name}“ gibt es zweimal.` };
+      names.push(name);
+    }
+    if (names.length < MIN_PLAYERS) return { error: `Bitte mindestens ${MIN_PLAYERS} Namen eingeben.` };
+    if (names.length > MAX_PLAYERS) return { error: `Höchstens ${MAX_PLAYERS} Spieler.` };
+    return { names };
+  }
+
+  const isLocal = (room) => !!room && room.kind === "local";
+
+  // Ansicht an einem Gerät (SPEC 20.2): Das Gerät zeigt alles so, als hielte es der Spieler am Zug, und darf, was
+  // der Spielleiter darf. Nach Spielende spricht es niemanden an (me = null). Sonst unverändert.
+  function localView(room, seatId) {
+    if (!isLocal(room)) return { room, me: seatId };
+    const game = room.game;
+    const me = !game ? seatId : game.phase === "over" ? null : game.turn || seatId;
+    return { room: me ? { ...room, hostId: me } : room, me };
+  }
+
+  // Anzweifeln an einem Gerät: eine Zeile je anderem Spieler in Spielreihenfolge nach dem Spieler am Zug.
+  // status: "open" | "pass" | "challenge"; selected = gerade am Gerät (entscheidet als Nächstes).
+  function localDeciders(room, selected) {
+    const game = room && room.game;
+    if (!game || game.phase !== "challenge") return [];
+    const start = game.order.indexOf(game.turn);
+    const others = game.order.slice(start + 1).concat(game.order.slice(0, Math.max(0, start)));
+    const line = timelineOf(game, game.turn);
+    return others.map((id) => {
+      const own = (game.challenges || []).find((c) => c.playerId === id);
+      const passed = (game.passed || []).includes(id);
+      const chips = chipsOf(game, id);
+      const status = own ? "challenge" : passed ? "pass" : "open";
+      const text = own ? `zweifelt an: ${gapLabel(line, own.gap)}` : passed ? "kein Zweifel"
+        : chips < COSTS.challenge ? "keine Chips" : "";
+      return { id, name: playerName(room, id), chips, status, text, selected: id === selected };
+    });
+  }
+
+  // Wer am Gerät als Nächstes entscheidet: der gewählte, solange er offen ist, sonst der erste Offene; null = alle fertig.
+  function nextDecider(room, current) {
+    const rows = localDeciders(room, current);
+    const chosen = rows.find((r) => r.id === current && r.status === "open");
+    const first = rows.find((r) => r.status === "open");
+    return (chosen || first || { id: null }).id;
   }
 
   // Was man für den Bonus-Chip kennen muss, steht je Edition (`bonusText` aus /api/editions, SPEC 17.11).
@@ -251,7 +310,9 @@
 
   // Ton nur beim Spielleiter (SPEC 20.1): Nur sein Gerät spielt; die anderen zeigen nur den Stand.
   const hostAudio = (room) => !!(room && room.settings && room.settings.hostAudio);
-  const soundHere = (room, me) => !hostAudio(room) || room.hostId === me;
+  // Ton aus einem Gerät: bei Ton nur beim Spielleiter und an einem Gerät (SPEC 20); es gehört dem Spielleiter.
+  const soundAtHost = (room) => hostAudio(room) || isLocal(room);
+  const soundHere = (room, me) => !soundAtHost(room) || room.hostId === me;
 
   // Play/Pause im Raum: nur der Spieler am Zug, solange es eine Karte gibt. Auch der Spielleiter nicht, außer bei Ton
   // nur beim Spielleiter (dort steuern beide, SPEC 20.1).
@@ -292,6 +353,7 @@
     const game = room.game;
     if (!game || !game.turn) return "";
     if (game.phase === "over") return "Spiel vorbei.";
+    if (isLocal(room)) return `${playerName(room, game.turn)} ist dran.`;   // Gerät weitergeben (SPEC 20.2)
     return game.turn === me ? "Du bist am Zug." : `${playerName(room, game.turn)} ist am Zug.`;
   }
 
@@ -562,6 +624,7 @@
         if (game.phase !== "reveal") {
           return { text: mine ? `Du sagst ${what} nach dem Anzweifeln an.` : `${name} sagt nach dem Anzweifeln ${what} an.`, confirm: false };
         }
+        if (isLocal(room)) return { text: `Hat ${name} ${what} richtig angesagt? Entscheidet gemeinsam.`, confirm: true };
         if (host) return { text: mine ? `Hast du ${what} richtig angesagt? Bestätige selbst.` : `Hat ${name} ${what} richtig angesagt?`, confirm: true };
         return { text: mine ? "Der Spielleiter bestätigt gleich deinen Bonus." : `Der Spielleiter bestätigt gleich den Bonus von ${name}.`, confirm: false };
       case "confirmed":
@@ -627,7 +690,7 @@
           : winners[0] === me ? `Du gewinnst mit ${count}.` : `${names(room, winners)} gewinnt mit ${count}.`;
         return `Keine Karten mehr. ${lead}`;
       }
-      default: return "Der Spielleiter hat das Spiel beendet.";
+      default: return isLocal(room) ? "Das Spiel ist beendet." : "Der Spielleiter hat das Spiel beendet.";
     }
   }
 
@@ -639,14 +702,14 @@
   // Mit eigenen Musikdateien (room.files, SPEC 18.6) gilt die Vorschau nur für Apple-Karten; die Regel des Raums
   // macht aus jeder Datei ein zufälliges 30-Sekunden-Stück.
   function playbackNote(room, me) {
-    if (!room.previewOnly) return hostAudio(room) ? "Es laufen ganze Songs." : "Alle hören ganze Songs.";
+    if (!room.previewOnly) return soundAtHost(room) ? "Es laufen ganze Songs." : "Alle hören ganze Songs.";
     if (room.settings && room.settings.alwaysPreview) {
       return room.files
         ? "Alle hören die 30-Sekunden-Vorschau, bei eigenen Musikdateien ein zufälliges 30-Sekunden-Stück (Regel des Raums)."
         : "Alle hören die 30-Sekunden-Vorschau (Regel des Raums).";
     }
-    if (hostAudio(room)) {
-      const host = room.hostId === me ? "du nicht mit Apple Music verbunden bist" : `${playerName(room, room.hostId)} nicht mit Apple Music verbunden ist`;
+    if (soundAtHost(room)) {
+      const host = room.hostId === me && !isLocal(room) ? "du nicht mit Apple Music verbunden bist" : `${playerName(room, room.hostId)} nicht mit Apple Music verbunden ist`;
       return `Es läuft die 30-Sekunden-Vorschau, weil ${host}.${room.files ? " Eigene Musikdateien laufen trotzdem ganz." : ""}`;
     }
     const without = room.players.filter((p) => !p.fullSongs);
@@ -675,7 +738,8 @@
   }
 
   const api = {
-    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
+    ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, DEFAULT_LOCAL_SETTINGS, MIN_PLAYERS, MAX_PLAYERS, readLocalNames, isLocal,
+    localView, localDeciders, nextDecider, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
     challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, soundHere, hostAudioNote, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,

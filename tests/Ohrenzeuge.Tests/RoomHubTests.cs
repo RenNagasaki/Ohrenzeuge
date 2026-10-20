@@ -158,6 +158,34 @@ public class RoomHubTests(RoomFactory factory) : IClassFixture<RoomFactory>
     }
 
     [Fact]
+    public async Task CreateLocalGame_StartsAtOnce_NobodyJoins_ChallengeByName()
+    {
+        await using var device = await Device.ConnectAsync(factory);
+        await using var stranger = await Device.ConnectAsync(factory);
+
+        // Zu wenige spielbare Karten (test-edition hat eine): Der Raum ist danach wieder weg.
+        var tooFew = await device.Invoke("CreateLocalGame", new { names = new[] { "Anna", "Ben" }, editions = new[] { "test-edition" } });
+        Assert.Equal(RoomErrors.NotEnoughCards, tooFew.ErrorCode);
+
+        var created = await device.Invoke("CreateLocalGame",
+            new { names = new[] { "Anna", "Ben" }, editions = new[] { "mit-songs" }, settings = new { bonus = false } });
+        Assert.True(created.Ok, created.Error);
+        var room = created.Room!;
+        Assert.Equal(RoomKinds.Local, room.Kind);
+        Assert.Equal(RoomStates.Playing, room.State);
+        Assert.NotNull(created.You);
+        Assert.Equal(RoomErrors.LocalRoom, (await stranger.Invoke("JoinRoom", room.Code, "Cleo")).ErrorCode);
+
+        var other = room.Players.Single(p => p.Id != room.Game!.Turn).Id;
+        Assert.True((await device.Invoke("PlaceCard", 0)).Ok);
+        Assert.True((await device.Invoke("PassChallengeFor", other)).Ok);
+        Assert.Equal(GamePhases.Reveal, (await device.NextUpdate(r => r.Game?.Phase == GamePhases.Reveal)).Game!.Phase);
+
+        Assert.True((await device.Invoke("LeaveRoom")).Ok);
+        Assert.Equal(RoomErrors.UnknownRoom, (await stranger.Invoke("JoinRoom", room.Code, "Cleo")).ErrorCode);
+    }
+
+    [Fact]
     public async Task CreateRoom_ValidatesEditions()
     {
         await using var anna = await Device.ConnectAsync(factory);

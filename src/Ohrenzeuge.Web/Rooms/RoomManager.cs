@@ -15,6 +15,13 @@ public interface IRoomManager
     RoomResult Create(string connectionId, string? clientIp, string? name, IReadOnlyList<string> editions, RoomSettings settings,
         bool files = false);
 
+    /// <summary>
+    /// Mehrere Spieler an einem Gerät (SPEC 20.2): Raum mit allen Plätzen an dieser Verbindung, der erste Name leitet.
+    /// Beitreten geht nicht; gestartet wird wie sonst mit <c>Start</c>.
+    /// </summary>
+    RoomResult CreateLocal(string connectionId, string? clientIp, IReadOnlyList<string?> names, IReadOnlyList<string> editions,
+        RoomSettings settings, bool files = false);
+
     RoomResult Join(string connectionId, string? code, string? name);
 
     /// <summary>Zurück auf den eigenen Platz, etwa nach Neuladen oder Verbindungsverlust.</summary>
@@ -56,6 +63,12 @@ public interface IRoomManager
 
     /// <summary>Nach dem Legen, nur die anderen Spieler: „Kein Zweifel“.</summary>
     RoomResult Pass(string connectionId);
+
+    /// <summary>Nur an einem Gerät (SPEC 20.2): Spieler <paramref name="playerId"/> zweifelt Lücke <paramref name="gap"/> an.</summary>
+    RoomResult ChallengeFor(string connectionId, string? playerId, int gap);
+
+    /// <summary>Nur an einem Gerät (SPEC 20.2): Spieler <paramref name="playerId"/> hat keinen Zweifel.</summary>
+    RoomResult PassFor(string connectionId, string? playerId);
 
     /// <summary>Nur der Spielleiter: Anzweifeln beenden und auflösen.</summary>
     RoomResult ResolveChallenges(string connectionId);
@@ -135,9 +148,12 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     private RoomOptions Limits => options.Value;
 
     private sealed class Room(string code, string? creatorIp, IReadOnlyList<string> editions, RoomSettings settings, DateTimeOffset now,
-        bool files)
+        bool files, bool local = false)
     {
         public string Code { get; } = code;
+
+        /// <summary>Alle Spieler an einem Gerät (SPEC 20.2): Nur der Spielleiter hat eine Verbindung, sie gilt für alle.</summary>
+        public bool Local { get; } = local;
         public bool Files { get; } = files;
         public string? CreatorIp { get; } = creatorIp;
         public IReadOnlyList<string> Editions { get; } = editions;
@@ -178,14 +194,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return AlreadyInRoom();
             if (NormalizeName(name) is not { } displayName)
                 return InvalidName();
-            if (editions.Count == 0)
-                return RoomResult.Fail(RoomErrors.InvalidEditions, "Bitte mindestens eine Edition wählen.");
-            if (settings.Validate() is { } invalid)
-                return RoomResult.Fail(RoomErrors.InvalidSettings, invalid);
-            if (_rooms.Count >= Limits.MaxRooms)
-                return RoomResult.Fail(RoomErrors.TooManyRooms, "Auf dem Server sind gerade zu viele Räume offen. Bitte später noch einmal versuchen.");
-            if (clientIp is not null && _rooms.Values.Count(r => r.CreatorIp == clientIp) >= Limits.MaxRoomsPerIp)
-                return RoomResult.Fail(RoomErrors.TooManyRoomsFromIp, $"Von deinem Anschluss sind schon {Limits.MaxRoomsPerIp} Räume offen. Erst einen davon beenden.");
+            if (CannotOpen(clientIp, editions, settings) is { } refused)
+                return refused;
 
             var code = NewCode();
             var room = new Room(code, clientIp, editions.Distinct().ToArray(), settings, time.GetUtcNow(), files);
@@ -196,6 +206,53 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         }
     }
 
+    public RoomResult CreateLocal(string connectionId, string? clientIp, IReadOnlyList<string?> names, IReadOnlyList<string> editions,
+        RoomSettings settings, bool files = false)
+    {
+        lock (_gate)
+        {
+            if (_connections.ContainsKey(connectionId))
+                return AlreadyInRoom();
+            if (names.Count is < MinPlayers or > MaxPlayers)
+                return RoomResult.Fail(RoomErrors.NotEnoughPlayers, $"An einem Gerät spielen {MinPlayers} bis {MaxPlayers} Spieler.");
+            var displayNames = new List<string>();
+            foreach (var name in names)
+            {
+                if (NormalizeName(name) is not { } displayName)
+                    return InvalidName();
+                if (displayNames.Any(n => string.Equals(n, displayName, StringComparison.OrdinalIgnoreCase)))
+                    return RoomResult.Fail(RoomErrors.NameTaken, $"Den Namen „{displayName}“ gibt es zweimal. Bitte die Spieler unterscheidbar nennen.");
+                displayNames.Add(displayName);
+            }
+            // Der Ton kommt ohnehin nur aus diesem Gerät; die Wahl aus SPEC 20.1 gibt es hier nicht.
+            settings = settings with { HostAudio = false };
+            if (CannotOpen(clientIp, editions, settings) is { } refused)
+                return refused;
+
+            var code = NewCode();
+            var room = new Room(code, clientIp, editions.Distinct().ToArray(), settings, time.GetUtcNow(), files, local: true);
+            _rooms[code] = room;
+            var device = Seat(room, connectionId, displayNames[0]);
+            room.Host = device;
+            foreach (var name in displayNames.Skip(1))
+                room.Players.Add(new Player(NewPlayerId(room), name, RandomNumberGenerator.GetBytes(16)));
+            return Success(room, device);
+        }
+    }
+
+    private RoomResult? CannotOpen(string? clientIp, IReadOnlyList<string> editions, RoomSettings settings)
+    {
+        if (editions.Count == 0)
+            return RoomResult.Fail(RoomErrors.InvalidEditions, "Bitte mindestens eine Edition wählen.");
+        if (settings.Validate() is { } invalid)
+            return RoomResult.Fail(RoomErrors.InvalidSettings, invalid);
+        if (_rooms.Count >= Limits.MaxRooms)
+            return RoomResult.Fail(RoomErrors.TooManyRooms, "Auf dem Server sind gerade zu viele Räume offen. Bitte später noch einmal versuchen.");
+        if (clientIp is not null && _rooms.Values.Count(r => r.CreatorIp == clientIp) >= Limits.MaxRoomsPerIp)
+            return RoomResult.Fail(RoomErrors.TooManyRoomsFromIp, $"Von deinem Anschluss sind schon {Limits.MaxRoomsPerIp} Räume offen. Erst einen davon beenden.");
+        return null;
+    }
+
     public RoomResult Join(string connectionId, string? code, string? name)
     {
         lock (_gate)
@@ -204,6 +261,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return AlreadyInRoom();
             if (FindRoom(code) is not { } room)
                 return UnknownRoom();
+            if (room.Local)
+                return RoomResult.Fail(RoomErrors.LocalRoom, "Dieser Raum wird an einem Gerät gespielt.");
             if (room.Game is not null)
                 return RoomResult.Fail(RoomErrors.GameRunning, "In diesem Raum läuft das Spiel schon. Beitreten geht nur vor dem Start.");
             if (NormalizeName(name) is not { } displayName)
@@ -249,7 +308,11 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
             if (!_connections.Remove(connectionId, out var seat))
                 return NotInRoom();
             var (room, player) = seat;
-            RemovePlayer(room, player);
+            // An einem Gerät: Wer das Gerät weglegt, beendet die Runde für alle.
+            if (room.Local)
+                CloseRoom(room);
+            else
+                RemovePlayer(room, player);
             return new RoomResult(Room: _rooms.ContainsKey(room.Code) ? View(room) : null);
         }
     }
@@ -348,6 +411,21 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     public RoomResult Pass(string connectionId) =>
         GameAction(connectionId, null, (_, player, game) => game.Pass(player.Id));
 
+    public RoomResult ChallengeFor(string connectionId, string? playerId, int gap) =>
+        LocalAction(connectionId, playerId, (game, player) => game.Challenge(player.Id, gap));
+
+    public RoomResult PassFor(string connectionId, string? playerId) =>
+        LocalAction(connectionId, playerId, (game, player) => game.Pass(player.Id));
+
+    // Anzweifeln an einem Gerät (SPEC 20.2): Das Gerät sagt, für wen es tippt.
+    private RoomResult LocalAction(string connectionId, string? playerId, Func<Game, Player, string?> action) =>
+        GameAction(connectionId, null, (room, _, game) =>
+        {
+            if (!room.Local)
+                return RoomErrors.NotLocal;
+            return room.Players.FirstOrDefault(p => p.Id == playerId) is { } player ? action(game, player) : RoomErrors.UnknownPlayer;
+        });
+
     public RoomResult ResolveChallenges(string connectionId) =>
         GameAction(connectionId, "Nur der Spielleiter kann das Anzweifeln beenden.", (_, _, game) => game.ResolveChallenges());
 
@@ -422,7 +500,9 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 return RoomResult.Fail(RoomErrors.NotHost, hostOnly);
             if (room.Game is not { } game)
                 return RoomResult.Fail(RoomErrors.NotPlaying, "Das Spiel hat noch nicht begonnen.");
-            if (action(room, caller, game) is { } error)
+            // An einem Gerät handelt das Gerät für den Spieler am Zug (SPEC 20.2); Spielleiter-Rechte hat es ohnehin.
+            var actor = room.Local ? room.Players.FirstOrDefault(p => p.Id == game.Turn) ?? caller : caller;
+            if (action(room, actor, game) is { } error)
                 return RoomResult.Fail(error, GameError(error, game));
             room.LastActivity = time.GetUtcNow();
             return new RoomResult(Room: View(room));
@@ -482,15 +562,17 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     // Song startet von selbst, wenn der Raum es will und das Gerät des Spielers am Zug Autoplay kann (User-Entscheidung
     // 16.10.2026). Andere Geräte ohne Autoplay steigen per „Mithören“ ein; kann es der Spieler am Zug nicht (iPhone
     // ohne Tipp seit dem Laden), startet er den Song mit Play für alle. Ohne Spieler am Zug (Lobby): nur die Einstellung.
-    // Ton nur beim Spielleiter (SPEC 20.1): Es zählt sein Gerät.
+    // Ton nur beim Spielleiter bzw. alle an einem Gerät (SPEC 20): Es zählt das Gerät des Spielleiters.
+    private static bool SoundAtHost(Room room) => room.Settings.HostAudio || room.Local;
+
     private static bool AutoStart(Room room, string? turn) =>
-        room.Settings.AutoPlay && (room.Settings.HostAudio
+        room.Settings.AutoPlay && (SoundAtHost(room)
             ? room.Host?.Autoplay == true
             : turn is null || room.Players.FirstOrDefault(p => p.Id == turn)?.Autoplay == true);
 
     // Vorschau für alle, sobald ein Gerät mit Ton keine ganzen Songs kann (SPEC 17.2); bei Ton nur beim Spielleiter nur sein Gerät.
     private static bool PreviewOnly(Room room) =>
-        room.Settings.AlwaysPreview || (room.Settings.HostAudio
+        room.Settings.AlwaysPreview || (SoundAtHost(room)
             ? room.Host?.FullSongs != true
             : room.Players.Any(p => !p.FullSongs));
 
@@ -540,7 +622,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
                 }
 
                 var hostMoved = false;
-                if (room.Host is { ConnectionId: null, DisconnectedAt: { } since } host
+                if (!room.Local && room.Host is { ConnectionId: null, DisconnectedAt: { } since } host
                     && now - since >= Limits.HostGrace
                     && NextHost(room, host, connectedOnly: true) is { } next)
                 {
@@ -564,7 +646,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     {
         lock (_gate)
         {
-            return FindRoom(code) is { } room
+            return FindRoom(code) is { Local: false } room
                 ? new RoomPreview(room.Code, StateOf(room), room.Editions, room.Players.Count, MaxPlayers)
                 : null;
         }
@@ -676,14 +758,16 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         room.Host?.Id ?? "",
         room.Editions,
         room.Settings,
-        room.Players.Select(p => new PlayerView(p.Id, p.Name, p.ConnectionId is not null, p == room.Host, p.FullSongs, p.Autoplay)).ToArray(),
+        room.Players.Select(p => new PlayerView(p.Id, p.Name, (room.Local ? room.Host : p)?.ConnectionId is not null, p == room.Host,
+            p.FullSongs, p.Autoplay)).ToArray(),
         MinPlayers,
         MaxPlayers,
         time.GetUtcNow().ToUnixTimeMilliseconds(),
         PreviewOnly(room),
         room.Game?.View(),
         AutoStart(room, room.Game?.Turn),
-        room.Files);
+        room.Files,
+        room.Local ? RoomKinds.Local : RoomKinds.Online);
 
     private static RoomResult InvalidName() =>
         RoomResult.Fail(RoomErrors.InvalidName, $"Bitte einen Namen mit 1 bis {MaxNameLength} Zeichen eingeben.");

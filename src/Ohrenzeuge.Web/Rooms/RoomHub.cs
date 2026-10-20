@@ -9,6 +9,13 @@ namespace Ohrenzeuge.Web.Rooms;
 public sealed record CreateRoomRequest(string? Name, string[]? Editions, RoomSettings? Settings);
 
 /// <summary>
+/// Anfrage „Mehrere an diesem Gerät“ (SPEC 20.2): alle Namen, der erste leitet. <c>Autoplay</c> und <c>FullSongs</c>
+/// meldet das Gerät gleich mit, weil das Spiel sofort startet und schon der erste Song davon abhängt.
+/// </summary>
+public sealed record CreateLocalGameRequest(string?[]? Names, string[]? Editions, RoomSettings? Settings, bool Autoplay = false,
+    bool FullSongs = false);
+
+/// <summary>
 /// Antwort auf jeden Hub-Aufruf. <c>RetryAfter</c> (Sekunden) nur bei <see cref="RoomErrors.RateLimited"/>, das Gegenstück
 /// zur 429 von <c>GET /api/rooms/{code}</c>.
 /// </summary>
@@ -38,11 +45,44 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// </summary>
     public async Task<HubReply> CreateRoom(CreateRoomRequest request)
     {
+        if (CheckEditions(request.Editions, out var editions, out var files) is { } refused)
+            return refused;
+        var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
+        var result = rooms.Create(Context.ConnectionId, ip, request.Name, editions, request.Settings ?? new RoomSettings(), files);
+        return await Publish(result);
+    }
+
+    /// <summary>
+    /// Mehrere an diesem Gerät (SPEC 20.2): Raum mit allen Namen eröffnen und das Spiel gleich starten. Scheitert der
+    /// Start (zu wenige Karten), ist der Raum wieder weg.
+    /// </summary>
+    public async Task<HubReply> CreateLocalGame(CreateLocalGameRequest request)
+    {
+        if (CheckEditions(request.Editions, out var editions, out var files) is { } refused)
+            return refused;
+        var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
+        var created = rooms.CreateLocal(Context.ConnectionId, ip, request.Names ?? [], editions, request.Settings ?? new RoomSettings(), files);
+        if (!created.Ok)
+            return HubReply.From(created);
+        rooms.SetAutoplay(Context.ConnectionId, request.Autoplay);
+        rooms.SetFullSongs(Context.ConnectionId, request.FullSongs);
+        var started = rooms.Start(Context.ConnectionId, BuildDeck);
+        if (!started.Ok)
+        {
+            rooms.Leave(Context.ConnectionId);
+            return HubReply.From(started);
+        }
+        return await Publish(started with { You = created.You });
+    }
+
+    // Editionen gegen den Katalog prüfen; mindestens eine Karte muss spielbar sein. files: Der Eröffnende hat den Musik-Code.
+    private HubReply? CheckEditions(string[]? slugs, out List<string> editions, out bool files)
+    {
         var http = Context.GetHttpContext();
-        var files = http is not null && access.IsUnlocked(http);
-        var editions = new List<string>();
+        files = http is not null && access.IsUnlocked(http);
+        editions = [];
         var playable = 0;
-        foreach (var slug in request.Editions ?? [])
+        foreach (var slug in slugs ?? [])
         {
             if (catalog.Find(slug) is not { } edition)
                 return new HubReply(false, RoomErrors.InvalidEditions, $"Die Edition „{slug}“ gibt es nicht.");
@@ -54,10 +94,7 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
         if (editions.Count > 0 && playable == 0)
             return new HubReply(false, RoomErrors.InvalidEditions,
                 "In den gewählten Editionen hat noch keine Karte einen Song. Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
-
-        var ip = http?.Connection.RemoteIpAddress?.ToString();
-        var result = rooms.Create(Context.ConnectionId, ip, request.Name, editions, request.Settings ?? new RoomSettings(), files);
-        return await Publish(result);
+        return null;
     }
 
     public Task<HubReply> JoinRoom(string? code, string? name) =>
@@ -85,9 +122,10 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// Spiel starten (SPEC 17.4). Der Stapel entsteht jetzt aus Katalog, Zuordnungen und, wenn der Raum sie spielt,
     /// den eigenen Musikdateien (SPEC 18.2); später vorbereitete Karten kommen erst im nächsten Spiel dazu.
     /// </summary>
-    public Task<HubReply> StartGame() =>
-        Publish(rooms.Start(Context.ConnectionId, (slugs, files) => GameDeck.Build(slugs.Select(catalog.Find).OfType<Edition>(),
-            overrides, files ? library : null, files ? covers : null)));
+    public Task<HubReply> StartGame() => Publish(rooms.Start(Context.ConnectionId, BuildDeck));
+
+    private IReadOnlyList<DeckCard> BuildDeck(IReadOnlyList<string> slugs, bool files) =>
+        GameDeck.Build(slugs.Select(catalog.Find).OfType<Edition>(), overrides, files ? library : null, files ? covers : null);
 
     public Task<HubReply> DiscardCard() => Publish(rooms.Discard(Context.ConnectionId));
 
@@ -117,6 +155,12 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
 
     /// <summary>Nach dem Legen: „Kein Zweifel“. Haben alle entschieden, wird aufgelöst.</summary>
     public Task<HubReply> PassChallenge() => Publish(rooms.Pass(Context.ConnectionId));
+
+    /// <summary>Nur an einem Gerät (SPEC 20.2): Spieler <paramref name="playerId"/> zweifelt Lücke <paramref name="gap"/> an.</summary>
+    public Task<HubReply> ChallengeCardFor(string? playerId, int gap) => Publish(rooms.ChallengeFor(Context.ConnectionId, playerId, gap));
+
+    /// <summary>Nur an einem Gerät (SPEC 20.2): Spieler <paramref name="playerId"/> hat keinen Zweifel.</summary>
+    public Task<HubReply> PassChallengeFor(string? playerId) => Publish(rooms.PassFor(Context.ConnectionId, playerId));
 
     /// <summary>Spielleiter: Anzweifeln beenden und auflösen (etwa wenn jemand nicht reagiert).</summary>
     public Task<HubReply> ResolveChallenges() => Publish(rooms.ResolveChallenges(Context.ConnectionId));

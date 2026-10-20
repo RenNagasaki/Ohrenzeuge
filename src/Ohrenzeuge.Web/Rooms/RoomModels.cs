@@ -15,7 +15,8 @@ public sealed record PlayerView(string Id, string Name, bool Connected, bool IsH
 /// Spieler nur sie spielen kann; so hören alle denselben Ausschnitt (SPEC 17.2). <c>AutoStart</c>: Ein neuer Song
 /// startet von selbst (Einstellung <c>AutoPlay</c> an und das Gerät des Spielers am Zug kann Autoplay; in der Lobby nur
 /// die Einstellung), sonst mit Play des Spielers am Zug. <c>Files</c>: Der Raum spielt eigene Musikdateien, weil der
-/// Eröffnende den Musik-Code hatte (SPEC 18.1); bleibt so, auch wenn die Leitung wandert.
+/// Eröffnende den Musik-Code hatte (SPEC 18.1); bleibt so, auch wenn die Leitung wandert. <c>Kind</c>:
+/// <see cref="RoomKinds.Online"/> oder <see cref="RoomKinds.Local"/> (alle Spieler an einem Gerät, SPEC 20.2).
 /// </summary>
 public sealed record RoomView(
     string Code,
@@ -30,7 +31,15 @@ public sealed record RoomView(
     bool PreviewOnly,
     GameView? Game = null,
     bool AutoStart = false,
-    bool Files = false);
+    bool Files = false,
+    string Kind = RoomKinds.Online);
+
+/// <summary>Spielart eines Raums (SPEC 20): jeder an seinem Gerät oder alle an einem.</summary>
+public static class RoomKinds
+{
+    public const string Online = "online";
+    public const string Local = "local";
+}
 
 /// <summary>Aufgedeckte Karte einer Zeitleiste (SPEC 17.4): Jahr, Titel und Interpret sind kein Geheimnis.</summary>
 public sealed record TimelineCardView(string Edition, int Number, int Year, string Title, string Artist);
@@ -193,6 +202,8 @@ public static class RoomErrors
     public const string RuleOff = "rule-off";
     public const string NoBonus = "no-bonus";
     public const string OnlyTurnPlays = "only-turn-plays";
+    public const string LocalRoom = "local-room";
+    public const string NotLocal = "not-local";
 }
 
 /// <summary>Warum ein Gerät seinen Platz oder den Raum verliert.</summary>

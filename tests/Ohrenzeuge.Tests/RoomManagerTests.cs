@@ -618,6 +618,101 @@ public class RoomManagerTests
         Assert.NotNull(_rooms.Heard("guest", draw.Seq).Room);
     }
 
+    // ---------- Mehrere an einem Gerät (SPEC 20.2) ----------
+
+    private RoomView LocalRoom(RoomSettings? settings = null)
+    {
+        var created = _rooms.CreateLocal("device", "10.0.0.1", ["Anna", "Ben", "Cleo"], Editions, settings ?? new RoomSettings(Bonus: false));
+        Assert.True(created.Ok, created.Error);
+        return created.Room!;
+    }
+
+    private string IdOf(RoomView room, string name) => room.Players.Single(p => p.Name == name).Id;
+
+    [Fact]
+    public void CreateLocal_SeatsAllNamesOnOneDevice_NobodyCanJoin()
+    {
+        var room = LocalRoom(new RoomSettings(HostAudio: true));
+
+        Assert.Equal(RoomKinds.Local, room.Kind);
+        Assert.Equal(["Anna", "Ben", "Cleo"], room.Players.Select(p => p.Name));
+        Assert.Equal(IdOf(room, "Anna"), room.HostId);
+        Assert.All(room.Players, p => Assert.True(p.Connected));
+        Assert.False(room.Settings.HostAudio);   // der Ton kommt ohnehin nur aus diesem Gerät
+        Assert.Equal(RoomErrors.LocalRoom, _rooms.Join("fremd", room.Code, "Dora").ErrorCode);
+        Assert.Null(_rooms.Preview(room.Code));
+        Assert.Equal(RoomKinds.Online, Create(connection: "online").Room!.Kind);
+    }
+
+    [Theory]
+    [InlineData(new[] { "Anna" }, RoomErrors.NotEnoughPlayers)]
+    [InlineData(new[] { "Anna", "anna" }, RoomErrors.NameTaken)]
+    [InlineData(new[] { "Anna", " " }, RoomErrors.InvalidName)]
+    public void CreateLocal_ChecksNames(string[] names, string error)
+    {
+        Assert.Equal(error, _rooms.CreateLocal("device", "10.0.0.1", names, Editions, new RoomSettings()).ErrorCode);
+        Assert.Equal(0, _rooms.Count);
+    }
+
+    [Fact]
+    public void Local_DeviceActsForPlayerAtTurn_OthersChallengeByName()
+    {
+        var room = LocalRoom();
+        var started = _rooms.Start("device", Deck).Room!;
+        Assert.Equal("Anna", started.Players.Single(p => p.Id == started.Game!.Turn).Name);
+
+        // Anna legt, Ben zweifelt an, Cleo nicht: alle entschieden, aufgelöst.
+        Assert.Equal(GamePhases.Challenge, _rooms.Place("device", 0).Room!.Game!.Phase);
+        Assert.Equal(RoomErrors.OwnCard, _rooms.ChallengeFor("device", IdOf(room, "Anna"), 1).ErrorCode);
+        Assert.Equal(RoomErrors.UnknownPlayer, _rooms.ChallengeFor("device", "fremd", 1).ErrorCode);
+        Assert.True(_rooms.ChallengeFor("device", IdOf(room, "Ben"), 1).Ok);
+        var resolved = _rooms.PassFor("device", IdOf(room, "Cleo")).Room!.Game!;
+        Assert.Equal(GamePhases.Reveal, resolved.Phase);
+        Assert.Single(resolved.Reveal!.Challenges);
+
+        // Nächster Zug: Jetzt handelt das Gerät für Ben.
+        var next = _rooms.Next("device").Room!.Game!;
+        Assert.Equal(IdOf(room, "Ben"), next.Turn);
+        Assert.Equal(GamePhases.Challenge, _rooms.Place("device", 1).Room!.Game!.Phase);
+        Assert.True(_rooms.PassFor("device", IdOf(room, "Anna")).Ok);
+
+        // Im Online-Raum gibt es das nicht.
+        RoomWithTwo(_rooms);
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        Assert.Equal(RoomErrors.NotLocal, _rooms.PassFor("host", "egal").ErrorCode);
+    }
+
+    [Fact]
+    public void Local_SoundSettingsFromDevice_LeaveClosesRoom_HostStays()
+    {
+        LocalRoom();
+        Assert.True(_rooms.SetFullSongs("device", true).Ok);
+        var room = _rooms.SetAutoplay("device", true).Room!;
+        Assert.False(room.PreviewOnly);   // Ben und Cleo melden nie etwas, sie haben kein eigenes Gerät
+        Assert.True(_rooms.Start("device", Deck).Room!.AutoStart);
+
+        _rooms.Disconnected("device");
+        _time.Now += TimeSpan.FromMinutes(5);
+        Assert.Empty(_rooms.Sweep().Changed);   // die Leitung wandert nicht an einen Platz ohne Gerät
+        Assert.False(_rooms.Rejoin("device-neu", room.Code, null).Ok);   // ohne Schlüssel kein Platz
+    }
+
+    [Fact]
+    public void Local_RejoinAndLeave()
+    {
+        var created = _rooms.CreateLocal("device", "10.0.0.1", ["Anna", "Ben"], Editions, new RoomSettings());
+        Assert.True(_rooms.Start("device", Deck).Ok);
+        Assert.All(_rooms.Disconnected("device")!.Players, p => Assert.False(p.Connected));   // getrennt ist das Gerät, also alle
+
+        var back = _rooms.Rejoin("device-neu", created.Room!.Code, created.You!.Key);
+        Assert.True(back.Ok, back.Error);
+        Assert.Equal(2, back.Room!.Game!.Timelines.Count);
+        Assert.All(back.Room.Players, p => Assert.True(p.Connected));
+
+        Assert.True(_rooms.Leave("device-neu").Ok);
+        Assert.Equal(0, _rooms.Count);   // das Gerät weglegen beendet die Runde für alle
+    }
+
     [Fact]
     public void PreviewOnly_AsSoonAsOnePlayerHasNoFullSongs()
     {

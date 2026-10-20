@@ -634,3 +634,39 @@ test("playbackNote: mit eigenen Musikdateien gilt die Vorschau nur für Apple-Ka
   assert.match(Rooms.playbackNote(rule, "a"), /zufälliges 30-Sekunden-Stück/);
   assert.equal(Rooms.playbackNote({ ...room, files: false }, "a"), "Alle hören die 30-Sekunden-Vorschau, weil Ben nicht mit Apple Music verbunden ist.");
 });
+
+test("Mehrere an einem Gerät (SPEC 20.2): Namen, Ansicht, Anzweifeln reihum", () => {
+  assert.deepEqual(Rooms.readLocalNames(["Anna", " Ben ", ""]), { names: ["Anna", "Ben"] });
+  assert.match(Rooms.readLocalNames(["Anna", ""]).error, /mindestens 2/);
+  assert.match(Rooms.readLocalNames(["Anna", "anna"]).error, /zweimal/);
+  assert.match(Rooms.readLocalNames(Array.from({ length: 9 }, (_, i) => `S${i}`)).error, /Höchstens 8/);
+  assert.equal(Rooms.DEFAULT_LOCAL_SETTINGS.challengeSeconds, 0);
+
+  const local = (changes = {}, chips) => ({ ...challenging(changes, chips), kind: "local" });
+  // Das Gerät gehört Anna, am Zug ist Ben: alles spricht Ben an, und er hat die Rechte des Spielleiters.
+  const view = Rooms.localView(local({ phase: "guess" }), "a");
+  assert.equal(view.me, "b");
+  assert.equal(view.room.hostId, "b");
+  assert.equal(Rooms.localView(local({ phase: "over" }), "a").me, null);
+  assert.equal(Rooms.localView(playing, "a").me, "a");   // Online-Raum unverändert
+  assert.equal(Rooms.turnText(local({ phase: "guess" }), "b"), "Ben ist dran.");
+  assert.equal(Rooms.isLocal(playing), false);
+
+  // Anzweifeln: Cleo und Anna nach Ben, wer gewählt ist, entscheidet.
+  const rows = Rooms.localDeciders(local(), "c");
+  assert.deepEqual(rows.map((r) => [r.name, r.status, r.selected]), [["Cleo", "open", true], ["Anna", "open", false]]);
+  assert.equal(Rooms.nextDecider(local(), null), "c");
+  assert.equal(Rooms.nextDecider(local(), "a"), "a");
+  const decided = local({ challenges: [{ playerId: "c", gap: 0 }] });
+  assert.deepEqual(Rooms.localDeciders(decided, null).map((r) => r.text), ["zweifelt an: vor 1985", ""]);
+  assert.equal(Rooms.nextDecider(decided, "c"), "a");
+  assert.equal(Rooms.nextDecider(local({ challenges: [{ playerId: "c", gap: 0 }], passed: ["a"] }), "a"), null);
+  assert.equal(Rooms.localDeciders(local({}, { a: 0, b: 2, c: 2 }), null)[1].text, "keine Chips");
+
+  // Nur das Gerät hat Ton; Ben und Cleo melden nie etwas und stehen nicht als „nur Vorschau“ da.
+  assert.equal(Rooms.soundHere(local(), "a"), true);
+  assert.equal(Rooms.soundHere(local(), "b"), false);
+  assert.equal(Rooms.bonusState(local({ phase: "reveal", bonus: "claimed", reveal: { playerId: "b" } }), "b").text,
+    "Hat Ben Titel und Interpret richtig angesagt? Entscheidet gemeinsam.");
+  assert.equal(Rooms.resultText(local({ phase: "over", result: { reason: "host", winners: [] } }), null), "Das Spiel ist beendet.");
+});

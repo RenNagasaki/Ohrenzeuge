@@ -407,6 +407,16 @@ kbd {
 .room-section .editions-head { margin: 0; }
 .room-section .edition { padding: 6px 12px; }
 .room-section .edition.is-empty .edition-name { opacity: .55; }
+.local-names { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.local-name-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.local-name-list li { display: flex; gap: 8px; align-items: center; }
+.local-name-list input { flex: 1; min-width: 0; }
+.game-deciders { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.game-deciders li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 12px; border: 1px solid rgba(241,227,200,.15); border-radius: 10px; }
+.game-deciders li.is-selected { border-color: var(--accent); }
+.game-deciders li.is-done { opacity: .7; }
+.game-deciders .decider-name { font-weight: 600; }
+.game-deciders .decider-actions { display: flex; gap: 8px; }
 .room-sound { display: flex; flex-direction: column; gap: 4px; border: 0; margin: 0; padding: 0; }
 .room-sound .print-check { min-height: 36px; font-size: 15px; }
 .room-details summary { cursor: pointer; color: var(--rose); font-size: 15px; min-height: 32px; }

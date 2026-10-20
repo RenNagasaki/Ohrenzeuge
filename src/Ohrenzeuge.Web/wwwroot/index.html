@@ -112,6 +112,7 @@
       </form>
       <button id="randomBtn" class="btn btn-quiet btn-wide" type="button" aria-keyshortcuts="N" title="Zufällige Karte (N)">Zufällige Karte ziehen</button>
       <button id="roomBtn" class="btn btn-quiet btn-wide" type="button">Online mit anderen spielen</button>
+      <button id="localBtn" class="btn btn-quiet btn-wide" type="button">Mehrere an diesem Gerät</button>
     </div>
 
     <section class="editions" id="editions" aria-labelledby="editionsHead" hidden>
@@ -127,7 +128,7 @@
   <!-- Online-Raum (SPEC 17, Schritte 10b–10d): ersetzt im Raum die Einzelspiel-Ansicht. Lobby-Teile tragen
        .room-lobby, Spiel-Teile .room-play; app.js blendet je nach Raumzustand um. -->
   <main class="room-stage" id="roomStage" hidden>
-    <div class="ticket room-ticket room-lobby">
+    <div class="ticket room-ticket room-lobby" id="roomTicket">
       <div class="ticket-main">
         <span class="ticket-label">Raumcode</span>
         <span class="ticket-no room-code" id="roomCode">––––</span>
@@ -202,6 +203,8 @@
       <!-- Anzweifeln (10e): nach dem Legen, bis alle entschieden haben, der Spielleiter auflöst oder die Frist um ist. -->
       <section class="game-challenge" id="gameChallenge" aria-labelledby="gameChallengeText" hidden>
         <p id="gameChallengeText" class="game-challenge-text" aria-live="polite"></p>
+        <!-- An einem Gerät (SPEC 20.2): je anderem Spieler eine Zeile, wer gewählt ist, entscheidet unten. -->
+        <ul id="gameDeciders" class="game-deciders" hidden></ul>
         <ol id="gameChallengeList" class="timeline timeline-place"></ol>
         <button id="gameChallengeBtn" class="btn btn-primary btn-wide" type="button" hidden>Erst eine Lücke wählen</button>
         <button id="gamePass" class="btn btn-quiet btn-wide" type="button" hidden>Kein Zweifel</button>
@@ -230,7 +233,7 @@
       <p class="room-status" id="gameConn" aria-live="polite"></p>
     </section>
 
-    <section class="room-share room-lobby" aria-label="Mitspieler einladen">
+    <section class="room-share room-lobby" id="roomShareBox" aria-label="Mitspieler einladen">
       <img id="roomQr" class="room-qr" alt="QR-Code zum Beitreten" width="168" height="168">
       <div class="room-share-text">
         <p class="picker-info">Mitspieler scannen den Code mit der Kamera oder öffnen den Link:</p>
@@ -379,8 +382,8 @@
       <button class="link" value="close">Schließen</button>
     </form>
     <div class="print-form">
-      <p class="picker-info">Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen. Sitzt ihr zusammen, kann der Ton auch nur aus dem Gerät des Spielleiters kommen.</p>
-      <label class="print-field">
+      <p class="picker-info" id="roomIntro">Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen. Sitzt ihr zusammen, kann der Ton auch nur aus dem Gerät des Spielleiters kommen.</p>
+      <label class="print-field" id="roomNameField">
         <span>Dein Name</span>
         <input id="roomName" maxlength="40" autocomplete="nickname" spellcheck="false" enterkeyhint="next">
       </label>
@@ -394,9 +397,14 @@
         <p id="joinPreview" class="picker-info" aria-live="polite"></p>
       </form>
       <form id="createForm" class="room-section" autocomplete="off" novalidate>
-        <h4 class="editions-head">Neuen Raum eröffnen</h4>
+        <h4 class="editions-head" id="createHead">Neuen Raum eröffnen</h4>
+        <!-- Mehrere an diesem Gerät (SPEC 20.2): Namen statt Raumcode; der erste leitet. -->
+        <div id="localNames" class="local-names" hidden>
+          <ol id="localNameList" class="local-name-list"></ol>
+          <button id="localAddName" class="link" type="button">Spieler hinzufügen</button>
+        </div>
         <ul id="createEditions" class="edition-list"></ul>
-        <fieldset class="room-sound">
+        <fieldset class="room-sound" id="createSound">
           <legend class="sr-only">Woher kommt der Ton?</legend>
           <label class="print-check"><input id="createOwnAudio" type="radio" name="sound" checked><span>Jeder hört auf seinem Gerät</span></label>
           <label class="print-check"><input id="createHostAudio" type="radio" name="sound"><span>Ton nur bei mir (alle im selben Raum, die anderen brauchen kein Apple Music)</span></label>

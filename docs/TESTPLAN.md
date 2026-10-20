@@ -239,3 +239,18 @@ Spieler A am PC (oder iPhone an einer Box) eröffnet, B und C mit iPhones, B ohn
 - [ ] Song bei A zu Ende → bei B wechselt der Knopf auf Play; Play spielt ihn bei A von vorn.
 - [ ] Startet A nach dem Neuladen nicht von selbst, zeigt A „Mithören“; B und C sehen keinen „Mithören“-Knopf.
 - [ ] A verlässt den Raum → B leitet, der Song kommt jetzt aus B (ggf. erst nach „Mithören“).
+
+## 22. Mehrere an einem Gerät
+
+Ein iPhone (oder PC) mit Apple Music, Namen A, B, C.
+
+- [ ] Knopf „Mehrere an diesem Gerät“: Dialog ohne „Raum beitreten“ und ohne Ton-Wahl, zwei Namensfelder (das erste mit dem eigenen Namen), „Spieler hinzufügen“ bis acht, „Entfernen“ ab drei. Unter „Regeln anpassen“ steht die Frist zum Anzweifeln auf „ohne Frist“.
+- [ ] Zwei gleiche Namen oder nur ein Name → Hinweis, nichts startet.
+- [ ] „Spiel starten“ → das Spiel läuft sofort, kein Raumcode, kein QR-Code. Oben „B ist dran.“; der Song startet von selbst (der Tipp auf „Spiel starten“ genügt), die Zugfrist läuft ab dem Ton.
+- [ ] Der Spieler am Zug legt wie im Online-Spiel; Bonus-Frage „Kennst du …?“ ohne „Ohne Bonus weiter“.
+- [ ] Anzweifeln: je anderem Spieler eine Zeile mit Chips. „Kein Zweifel“ bei der ersten → der nächste ist gewählt; „Anzweifeln“ zeigt die Lücken für diesen Spieler, „Anzweifeln: …“ schickt ab. Haben alle entschieden, wird aufgelöst; „Jetzt auflösen“ geht jederzeit.
+- [ ] Nach „Ja“ auf die Bonus-Frage: „Hat B … richtig angesagt? Entscheidet gemeinsam.“ mit Bestätigen/Ablehnen.
+- [ ] „Nächster Zug“ → „C ist dran.“ In der Spielerliste kein „Spielleitung“, kein „nur Vorschau“ bei B und C; „Entfernen“ nur bei B und C.
+- [ ] Seite neu laden mitten im Zug → das Spiel ist wieder da, am selben Stand.
+- [ ] „Spiel beenden“ → „Das Spiel ist beendet.“, Knopf „Neue Runde“ startet mit denselben Namen neu.
+- [ ] „Spiel schließen“ → Rückfrage, dann Einzelspiel. Ein zweites Gerät kommt mit dem alten Code nicht in die Runde („Dieser Raum wird an einem Gerät gespielt.“, solange sie läuft).

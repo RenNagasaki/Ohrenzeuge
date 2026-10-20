@@ -65,6 +65,9 @@ const el = {
   roomCode: $("#roomCode"), roomConn: $("#roomConn"), roomQr: $("#roomQr"), roomLink: $("#roomLink"), roomShare: $("#roomShare"),
   roomPlayersHead: $("#roomPlayersHead"), roomPlayers: $("#roomPlayers"), roomStatus: $("#roomStatus"),
   roomEditions: $("#roomEditions"), roomRules: $("#roomRules"), roomLeave: $("#roomLeave"),
+  localBtn: $("#localBtn"), roomTitle: $("#roomTitle"), roomIntro: $("#roomIntro"), roomNameField: $("#roomNameField"),
+  createHead: $("#createHead"), createSound: $("#createSound"), localNames: $("#localNames"), localNameList: $("#localNameList"),
+  localAddName: $("#localAddName"), roomTicket: $("#roomTicket"), roomShareBox: $("#roomShareBox"), gameDeciders: $("#gameDeciders"),
   roomDialog: $("#roomDialog"), roomName: $("#roomName"), joinForm: $("#joinForm"), joinCode: $("#joinCode"),
   joinBtn: $("#joinBtn"), joinPreview: $("#joinPreview"), createForm: $("#createForm"), createEditions: $("#createEditions"),
   createSettings: $("#createSettings"), createOwnAudio: $("#createOwnAudio"), createHostAudio: $("#createHostAudio"), createBtn: $("#createBtn"), roomInfo: $("#roomInfo"),
@@ -666,6 +669,8 @@ function bindEvents() {
   el.prepareCoversBtn.addEventListener("click", extractCovers);
   el.prepareDialog.addEventListener("close", () => { if (state.preparing) state.preparing.abort(); });
   el.roomBtn.addEventListener("click", () => openRoomDialog());
+  el.localBtn.addEventListener("click", () => openRoomDialog(null, true));
+  el.localAddName.addEventListener("click", () => addLocalName("", true));
   el.joinForm.addEventListener("submit", submitJoin);
   el.createForm.addEventListener("submit", submitCreate);
   el.joinCode.addEventListener("input", previewRoom);
@@ -681,7 +686,7 @@ function bindEvents() {
     "Zug überspringen? Die Karte ist weg, und der nächste Spieler ist dran."));
   el.gameEnd.addEventListener("click", () => gameCommand("EndGame", "Spiel jetzt beenden? Es gibt dann keinen Sieger."));
   el.gameNext.addEventListener("click", () => gameCommand("NextTurn"));
-  el.gameLobby.addEventListener("click", () => gameCommand("BackToLobby"));
+  el.gameLobby.addEventListener("click", () => (Rooms.isLocal(online.room) ? newRound() : gameCommand("BackToLobby")));
   el.gamePlaceBtn.addEventListener("click", placeCard);
   el.gameSkipSong.addEventListener("click", () => gameCommand("SkipSong",
     "Song überspringen? Das kostet einen Chip, und du bekommst eine neue Karte."));
@@ -694,7 +699,8 @@ function bindEvents() {
   el.gameBonusYes.addEventListener("click", () => gameCommand("ConfirmBonus", null, true));
   el.gameBonusNo.addEventListener("click", () => gameCommand("ConfirmBonus", null, false));
   el.gameChallengeBtn.addEventListener("click", challengeCard);
-  el.gamePass.addEventListener("click", () => gameCommand("PassChallenge"));
+  el.gamePass.addEventListener("click", () => (Rooms.isLocal(online.room) && online.challenger
+    ? gameCommand("PassChallengeFor", null, online.challenger) : gameCommand("PassChallenge")));
   el.gameResolve.addEventListener("click", () => gameCommand("ResolveChallenges",
     "Jetzt auflösen? Wer noch nicht entschieden hat, zweifelt nicht mehr an."));
   // Enter in einem Nummernfeld öffnet das PDF wie ein Klick auf den Link (ohne Submit-Knopf sendet der Browser
@@ -1396,7 +1402,7 @@ function onPlaybackChange() {
     let again = "Noch einmal abspielen oder auflösen.";
     if (inGame()) {
       online.songEnded = true;
-      again = Rooms.playControl(online.room, online.seat.playerId) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
+      again = Rooms.playControl(online.room, viewer()) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
       // Ton nur beim Spielleiter: Die Geräte ohne Ton erfahren so, dass der Song zu Ende ist; Play beginnt von vorn.
       const room = online.room;
       if (room.settings.hostAudio && room.hostId === online.seat.playerId && room.game && room.game.draw) {
@@ -1408,7 +1414,7 @@ function onPlaybackChange() {
     requeueCurrent(`${over}. ${again}`.trim());
   } else if (document.body.dataset.state === "playing") {
     setState("ready");
-    setStatus((inGame() && Rooms.playbackText(online.room, online.seat.playerId)) || "Pausiert.");
+    setStatus((inGame() && Rooms.playbackText(online.room, viewer())) || "Pausiert.");
   }
   maskNowPlaying();
 }
@@ -1460,7 +1466,7 @@ function onPlaybackTime() {
 function reportHeard() {
   if (!state.current || !state.current.online || !inGame()) return;
   const seq = online.drawSeq;
-  if (!Rooms.shouldReportHeard(online.room, online.seat.playerId, seq)) return;
+  if (!Rooms.shouldReportHeard(online.room, viewer(), seq)) return;
   invokeRoom("SongHeard", seq).catch(() => {});
 }
 
@@ -1810,6 +1816,8 @@ const online = {
   playbackKey: null, // zuletzt umgesetzter Abspielstand (Rooms.playbackKey)
   pendingPlay: false,  // Spieler am Zug hat Play getippt; PlaySong geht raus, sobald sein Ton läuft
   silent: false,       // Ton nur beim Spielleiter (SPEC 20.1) und dieses Gerät leitet nicht: lädt und spielt nichts
+  challenger: null,    // an einem Gerät (SPEC 20.2): wer beim Anzweifeln gerade entscheidet
+  dialogLocal: false,  // Dialog als „Mehrere an diesem Gerät“ geöffnet
   songEnded: false,  // Song ist auf diesem Gerät zu Ende gelaufen
   gap: null,         // gewählte Lücke in der eigenen Zeitleiste (vor dem Legen)
   placeSeq: null,    // Ziehung, zu der die Lücke gewählt wurde
@@ -1840,6 +1848,10 @@ function inRoom() { return !el.roomStage.hidden; }
 function roomBonusText(room) { return Rooms.bonusTextFor(room, (slug) => state.editions.get(slug)); }
 
 function inGame() { return inRoom() && !!online.room && online.room.state === "playing"; }
+
+// Wen das Gerät anspricht: sonst den eigenen Platz, an einem Gerät den Spieler am Zug (SPEC 20.2, Rooms.localView).
+function roomView() { return Rooms.localView(online.room, online.seat.playerId); }
+function viewer() { return roomView().me; }
 
 // Einzelspiel und Lobby schließen sich aus. Beim Wechsel in den Raum endet die Wiedergabe der Einzelkarte.
 // Der Auflösen-Block wandert mit: im Raum in den Spielbereich, sonst zurück vor den Platzhalter
@@ -2043,19 +2055,39 @@ function exitRoom(message) {
 }
 
 async function leaveRoom() {
-  if (!(await askConfirm("Raum verlassen? Dein Platz wird frei.", "Verlassen"))) return;
+  const local = Rooms.isLocal(online.room);
+  const question = local ? "Spiel schließen? Der Spielstand geht verloren." : "Raum verlassen? Dein Platz wird frei.";
+  if (!(await askConfirm(question, local ? "Schließen" : "Verlassen"))) return;
   try { await invokeRoom("LeaveRoom"); } catch { /* Platz verfällt mit dem Raum */ }
-  exitRoom("Du hast den Raum verlassen.");
+  exitRoom(local ? "Spiel geschlossen." : "Du hast den Raum verlassen.");
 }
 
-function renderRoom(room) {
-  online.room = room;
-  online.roomOffset = Rooms.clockOffset(room.serverTime, Date.now());
+// An einem Gerät nach Spielende: gleiche Spieler und Regeln, neue Startkarten (SPEC 20.2).
+async function newRound() {
+  try {
+    const back = await invokeRoom("BackToLobby");
+    if (!back.ok) { setRoomConn(back.error); return; }
+    const reply = await invokeRoom("StartGame");
+    if (!reply.ok) setRoomConn(reply.error);
+  } catch (err) {
+    setRoomConn("Keine Verbindung zum Server: " + errText(err));
+  }
+}
+
+function renderRoom(actual) {
+  online.room = actual;
+  online.roomOffset = Rooms.clockOffset(actual.serverTime, Date.now());
   online.offset = Rooms.bestOffset(online.clock) ?? online.roomOffset;
-  const me = online.seat.playerId;
-  const isHost = room.hostId === me;
+  // An einem Gerät (SPEC 20.2) spricht alles den Spieler am Zug an, und das Gerät hat die Rechte des Spielleiters.
+  const local = Rooms.isLocal(actual);
+  const { room, me } = roomView();
+  const isHost = local || room.hostId === me;
   const playing = room.state === "playing";
   for (const part of el.roomLobbyParts) part.hidden = playing;
+  el.roomTicket.hidden = el.roomShareBox.hidden = local || playing;
+  el.roomStart.textContent = local ? "Neue Runde starten" : "Spiel starten";
+  el.roomLeave.textContent = local ? "Spiel schließen" : "Raum verlassen";
+  el.gameLobby.textContent = local ? "Neue Runde" : "Zurück in die Lobby";
   for (const part of el.roomPlayParts) part.hidden = !playing;
   // Favoritenliste nur außerhalb einer Runde (SPEC 19.5); Herzen gibt es im Spiel trotzdem.
   el.favBtn.hidden = playing;
@@ -2072,7 +2104,7 @@ function renderRoom(room) {
     : room.game.phase === "over" ? "Ergebnis" : "Spieler und Zeitleisten";
   el.roomPlayers.replaceChildren(...Rooms.seatingOrder(room).map((seat) => roomPlayerItem(seat, room, me, isHost)));
   const start = Rooms.startState(room, me);
-  el.roomStatus.textContent = playing
+  el.roomStatus.textContent = local ? (playing ? "" : Rooms.lobbyStatus(room)) : playing
     ? [isHost ? "Du leitest das Spiel." : "", Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me)].filter(Boolean).join(" ")
     : [Rooms.lobbyStatus(room), isHost ? "Du leitest den Raum." : "", start.hint, Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me)].filter(Boolean).join(" ");
   // Ein laufender Song behält seinen Modus; der neue gilt ab der nächsten Karte (syncGameDraw).
@@ -2103,7 +2135,8 @@ function renderRoom(room) {
 }
 
 function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHost) {
-  const isMe = player.id === me;
+  const local = Rooms.isLocal(room);
+  const isMe = !local && player.id === me;
   const li = document.createElement("li");
   li.className = "room-player";
   li.classList.toggle("is-away", !player.connected);
@@ -2114,7 +2147,7 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
   name.textContent = player.name;
   const notes = [
     isMe && "Du", isWinner && "gewonnen", isTurn && "am Zug", timeline && `${timeline.length} von ${room.settings.target} Karten`,
-    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && Rooms.soundHere(room, player.id) && "nur Vorschau", !player.connected && "getrennt",
+    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && (local ? player.isHost : Rooms.soundHere(room, player.id)) && "nur Vorschau", !player.connected && "getrennt",
   ].filter(Boolean);
   if (notes.length) {
     const small = document.createElement("small");
@@ -2133,13 +2166,14 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
     name.appendChild(list);
   }
   li.appendChild(name);
-  if (player.isHost) {
+  if (player.isHost && !local) {
     const tag = document.createElement("span");
     tag.className = "room-tag";
     tag.textContent = "Spielleitung";
     li.appendChild(tag);
   }
-  if (iAmHost && !isMe) {
+  // An einem Gerät hält der erste Spieler das Gerät; ihn zu entfernen hieße, das Spiel zu schließen.
+  if (iAmHost && !isMe && !(local && player.isHost)) {
     const kick = document.createElement("button");
     kick.type = "button";
     kick.className = "link";
@@ -2292,21 +2326,28 @@ function renderAnnounce(room, me) {
 
 // Anzweifeln (SPEC 17.4, 10e): Zeitleiste des Spielers am Zug mit seiner gelegten Lücke, vergebenen Lücken und
 // (für mich, wenn ich darf) freien Lücken zum Wählen. Wie beim Legen erst wählen, dann abschicken.
-function renderChallenge(room, me) {
+function renderChallenge(room, viewMe) {
+  // An einem Gerät entscheidet reihum, wer in der Liste gewählt ist; die Ansicht darunter spricht ihn an (SPEC 20.2).
+  const local = Rooms.isLocal(room);
+  if (local) online.challenger = Rooms.nextDecider(room, online.challenger);
+  const me = local && online.challenger ? online.challenger : viewMe;
   const challenge = Rooms.challengeState(room, me);
   el.gameChallenge.hidden = !challenge.show;
+  el.gameDeciders.hidden = !local || !challenge.show;
   if (!challenge.show) {
-    online.challengeGap = null;
+    online.challengeGap = online.challenger = null;
     return;
   }
+  if (local) renderDeciders(room);
   if (online.challengeSeq !== room.game.draw.seq) {
     online.challengeSeq = room.game.draw.seq;
     online.challengeGap = null;
     el.gameChallengeInfo.textContent = "";
   }
-  el.gameChallengeText.textContent = challenge.text;
+  const who = local && online.challenger ? `${Rooms.localDeciders(room, me).find((r) => r.selected).name}: ` : "";
+  el.gameChallengeText.textContent = who + challenge.text;
   el.gameChallengeWait.textContent = challenge.waiting;
-  el.gameResolve.hidden = !challenge.resolve;
+  el.gameResolve.hidden = !(challenge.resolve || local);
   el.gamePass.hidden = !challenge.canPass;
   el.gamePass.disabled = online.challenging;
   const slots = Rooms.challengeSlots(room, me, online.challengeGap);
@@ -2338,19 +2379,58 @@ function renderChallenge(room, me) {
   el.gameChallengeBtn.textContent = picked ? `Anzweifeln: ${picked.label} (1 Chip)` : "Erst eine Lücke wählen";
 }
 
+// Zeilen der anderen Spieler beim Anzweifeln an einem Gerät: Antippen wählt, wer entscheidet; „Kein Zweifel“ direkt.
+function renderDeciders(room) {
+  el.gameDeciders.replaceChildren(...Rooms.localDeciders(room, online.challenger).map((row) => {
+    const li = document.createElement("li");
+    li.classList.toggle("is-selected", row.selected);
+    li.classList.toggle("is-done", row.status !== "open");
+    const name = document.createElement("span");
+    name.className = "decider-name";
+    name.textContent = `${row.name} (${Rooms.chipText(row.chips)})`;
+    const note = document.createElement("small");
+    note.textContent = row.text;
+    const actions = document.createElement("span");
+    actions.className = "decider-actions";
+    if (row.status === "open") {
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.className = "btn btn-quiet";
+      pick.textContent = "Anzweifeln";
+      pick.disabled = row.chips < Rooms.COSTS.challenge;
+      pick.setAttribute("aria-pressed", String(row.selected));
+      pick.addEventListener("click", () => {
+        online.challenger = row.id;
+        online.challengeGap = null;
+        renderChallenge(roomView().room, viewer());
+      });
+      const pass = document.createElement("button");
+      pass.type = "button";
+      pass.className = "btn btn-quiet";
+      pass.textContent = "Kein Zweifel";
+      pass.addEventListener("click", () => gameCommand("PassChallengeFor", null, row.id));
+      actions.append(pick, pass);
+    }
+    li.append(name, note, actions);
+    return li;
+  }));
+}
+
 async function challengeCard() {
   if (online.challengeGap === null || online.challenging) return;
   online.challenging = true;
   el.gameChallengeBtn.disabled = true;
   try {
-    const reply = await invokeRoom("ChallengeCard", online.challengeGap);
+    const local = Rooms.isLocal(online.room) && online.challenger;
+    const reply = local ? await invokeRoom("ChallengeCardFor", online.challenger, online.challengeGap)
+      : await invokeRoom("ChallengeCard", online.challengeGap);
     if (!reply.ok) el.gameChallengeInfo.textContent = reply.error;
   } catch (err) {
     el.gameChallengeInfo.textContent = "Keine Verbindung zum Server: " + errText(err);
   } finally {
     online.challenging = false;
     online.challengeGap = null;
-    if (online.room && online.seat && online.room.game) renderChallenge(online.room, online.seat.playerId);
+    if (online.room && online.seat && online.room.game) renderChallenge(roomView().room, viewer());
   }
 }
 
@@ -2429,7 +2509,7 @@ async function placeCard() {
     el.gamePlaceInfo.textContent = "Keine Verbindung zum Server: " + errText(err);
   } finally {
     online.placing = false;
-    if (online.room && online.seat && online.room.game) renderPlace(online.room, online.seat.playerId);
+    if (online.room && online.seat && online.room.game) renderPlace(roomView().room, viewer());
   }
 }
 
@@ -2467,7 +2547,7 @@ function renderGameReveal(room, me) {
 // abgeglichen). Die letzten 10 s werden auffälliger (data-level), am lautesten für den, der entscheiden muss (is-act).
 function updateDeadline() {
   clearTimeout(online.deadlineTimer);
-  const line = inGame() ? Rooms.deadlineState(online.room, online.seat.playerId, online.offset, Date.now()) : null;
+  const line = inGame() ? Rooms.deadlineState(roomView().room, viewer(), online.offset, Date.now()) : null;
   el.gameDeadline.hidden = !line;
   if (!line) return;
   el.gameDeadline.setAttribute("aria-label", line.text);
@@ -2578,7 +2658,7 @@ function syncPlayback() {
   clearTimeout(online.autoTimer);
   el.gameListen.hidden = true;
   const music = player();
-  const me = online.seat.playerId;
+  const me = viewer();
   const unlockHelps = !autoplayHere();
   const offer = Rooms.listenOffer(online.room, me, { unlockHelps });
   if (!pb || !pb.playing) {
@@ -2613,7 +2693,7 @@ function syncSilentPlayback(pb) {
   const playing = !!(pb && pb.playing);
   setState(playing ? "playing" : "ready");
   setAudible(playing);
-  setStatus(Rooms.playbackText(online.room, online.seat.playerId));
+  setStatus(Rooms.playbackText(online.room, viewer()));
 }
 
 // Stelle, an der der Song für alle gerade ist, in Sekunden.
@@ -2692,7 +2772,7 @@ function listen() {
   // Steht der Song, hat der Tipp nur freigeschaltet (unlockAudio); er startet hier dann mit den anderen.
   const game = online.room && online.room.game;
   if (inGame() && !(game && game.playback && game.playback.playing)) {
-    setStatus(Rooms.playbackText(online.room, online.seat.playerId) || readyText());
+    setStatus(Rooms.playbackText(online.room, viewer()) || readyText());
     return;
   }
   if (player() === filePlayer) {
@@ -2778,14 +2858,25 @@ function shareLabel() { return navigator.share ? "Link teilen" : "Link kopieren"
 
 /* Dialog „Online spielen“: Raum beitreten oder eröffnen */
 
-function openRoomDialog(code) {
+function openRoomDialog(code, local = false) {
   if (online.seat) { showRoomStage(true); return; }
+  // Derselbe Dialog für „Mehrere an diesem Gerät“ (SPEC 20.2): Namen statt Beitreten, keine Wahl des Tons.
+  online.dialogLocal = local;
+  el.roomTitle.textContent = local ? "Mehrere an diesem Gerät" : "Online spielen";
+  el.roomIntro.textContent = local
+    ? "Ihr spielt reihum an diesem Gerät, gedruckte Karten braucht es nicht. Der erste Name leitet das Spiel."
+    : "Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen. Sitzt ihr zusammen, kann der Ton auch nur aus dem Gerät des Spielleiters kommen.";
+  el.roomNameField.hidden = el.joinForm.hidden = el.createSound.hidden = local;
+  el.localNames.hidden = !local;
+  el.createHead.textContent = local ? "Spieler" : "Neuen Raum eröffnen";
+  el.createBtn.textContent = local ? "Spiel starten" : "Raum eröffnen";
+  if (local) renderLocalNames();
   el.roomName.value = store.get("oz-player-name", "");
   el.joinCode.value = code || "";
   el.joinPreview.textContent = "";
   setRoomInfo("");
   renderCreateEditions();
-  renderCreateSettings();
+  renderCreateSettings(local);
   el.roomDialog.showModal();
   if (code) {
     previewRoom();
@@ -2838,8 +2929,48 @@ function renderCreateEditions() {
   }));
 }
 
-function renderCreateSettings() {
-  const saved = Rooms.readSettings(store.get("oz-room-settings", {}));
+// Namensfelder für „Mehrere an diesem Gerät“: gemerkte Namen, sonst der eigene Name und ein leeres Feld.
+function renderLocalNames() {
+  const saved = store.get("oz-local-names", null);
+  const names = Array.isArray(saved) && saved.length ? saved : [store.get("oz-player-name", ""), ""];
+  el.localNameList.replaceChildren();
+  for (const name of names.slice(0, Rooms.MAX_PLAYERS)) addLocalName(name);
+  while (el.localNameList.children.length < Rooms.MIN_PLAYERS) addLocalName("");
+}
+
+function addLocalName(value, focus = false) {
+  if (el.localNameList.children.length >= Rooms.MAX_PLAYERS) return;
+  const li = document.createElement("li");
+  const input = document.createElement("input");
+  input.maxLength = 40;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = value || "";
+  input.setAttribute("aria-label", "Name");
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "link";
+  remove.textContent = "Entfernen";
+  remove.addEventListener("click", () => { li.remove(); updateLocalNames(); });
+  li.append(input, remove);
+  el.localNameList.appendChild(li);
+  updateLocalNames();
+  if (focus) input.focus();
+}
+
+// Nummern als Platzhalter, „Entfernen“ erst ab drei Feldern, „Spieler hinzufügen“ bis acht.
+function updateLocalNames() {
+  const rows = [...el.localNameList.children];
+  rows.forEach((li, i) => {
+    li.querySelector("input").placeholder = i === 0 ? "Spieler 1 (leitet)" : `Spieler ${i + 1}`;
+    li.querySelector("button").hidden = rows.length <= Rooms.MIN_PLAYERS;
+  });
+  el.localAddName.hidden = rows.length >= Rooms.MAX_PLAYERS;
+}
+
+function renderCreateSettings(local = false) {
+  const saved = local ? Rooms.readSettings({ ...Rooms.DEFAULT_LOCAL_SETTINGS, ...store.get("oz-local-settings", {}) })
+    : Rooms.readSettings(store.get("oz-room-settings", {}));
   const fields = SETTING_SELECTS.map(([key, text]) => {
     const label = document.createElement("label");
     label.className = "print-field";
@@ -2978,7 +3109,13 @@ function submitJoin(e) {
 
 function submitCreate(e) {
   e.preventDefault();
-  const name = readPlayerName();
+  let names = null;
+  if (online.dialogLocal) {
+    const read = Rooms.readLocalNames([...el.localNameList.querySelectorAll("input")].map((i) => i.value));
+    if (read.error) { setRoomInfo(read.error, true); return; }
+    names = read.names;
+  }
+  const name = names ? names[0] : readPlayerName();
   if (!name) return;
   const editions = [...el.createEditions.querySelectorAll("input:checked")].map((b) => b.value);
   if (editions.length === 0) {
@@ -2989,6 +3126,14 @@ function submitCreate(e) {
   if (!settings) {
     el.createSettings.closest("details").open = true;
     setRoomInfo(`Die Zugfrist muss eine ganze Zahl zwischen ${Rooms.TURN_SECONDS.min} und ${Rooms.TURN_SECONDS.max} Sekunden sein, oder das Häkchen „Zugfrist“ abwählen.`, true);
+    return;
+  }
+  if (names) {
+    store.set("oz-local-names", names);
+    store.set("oz-local-settings", settings);
+    // Das Spiel startet sofort: Autoplay und Anmeldung gleich mitschicken, sonst gälten sie erst ab dem zweiten Song.
+    const device = { autoplay: autoplayHere(), fullSongs: !!(state.music && state.music.isAuthorized) };
+    runRoomAction(() => invokeRoom("CreateLocalGame", { names, editions, settings, ...device }));
     return;
   }
   store.set("oz-room-settings", settings);
