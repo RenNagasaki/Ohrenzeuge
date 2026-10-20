@@ -67,7 +67,7 @@ const el = {
   roomEditions: $("#roomEditions"), roomRules: $("#roomRules"), roomLeave: $("#roomLeave"),
   roomDialog: $("#roomDialog"), roomName: $("#roomName"), joinForm: $("#joinForm"), joinCode: $("#joinCode"),
   joinBtn: $("#joinBtn"), joinPreview: $("#joinPreview"), createForm: $("#createForm"), createEditions: $("#createEditions"),
-  createSettings: $("#createSettings"), createBtn: $("#createBtn"), roomInfo: $("#roomInfo"),
+  createSettings: $("#createSettings"), createOwnAudio: $("#createOwnAudio"), createHostAudio: $("#createHostAudio"), createBtn: $("#createBtn"), roomInfo: $("#roomInfo"),
   roomStart: $("#roomStart"), roomLobbyParts: document.querySelectorAll(".room-lobby"),
   roomPlayParts: document.querySelectorAll(".room-play"),
   gameTurn: $("#gameTurn"), gameEdition: $("#gameEdition"), gameCardNo: $("#gameCardNo"), gameStatus: $("#gameStatus"),
@@ -1397,6 +1397,11 @@ function onPlaybackChange() {
     if (inGame()) {
       online.songEnded = true;
       again = Rooms.playControl(online.room, online.seat.playerId) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
+      // Ton nur beim Spielleiter: Die Geräte ohne Ton erfahren so, dass der Song zu Ende ist; Play beginnt von vorn.
+      const room = online.room;
+      if (room.settings.hostAudio && room.hostId === online.seat.playerId && room.game && room.game.draw) {
+        gameCommand("PauseSong", null, Rooms.clipStartMs(room.game.draw));
+      }
     }
     const label = previewLabel();
     const over = label === "30-Sekunden-Stück" ? "Stück zu Ende" : label ? "Vorschau zu Ende" : "Zu Ende";
@@ -1804,6 +1809,7 @@ const online = {
   autoplayRefused: false,  // seit dem letzten Tipp einen Start ohne Tipp verweigert
   playbackKey: null, // zuletzt umgesetzter Abspielstand (Rooms.playbackKey)
   pendingPlay: false,  // Spieler am Zug hat Play getippt; PlaySong geht raus, sobald sein Ton läuft
+  silent: false,       // Ton nur beim Spielleiter (SPEC 20.1) und dieses Gerät leitet nicht: lädt und spielt nichts
   songEnded: false,  // Song ist auf diesem Gerät zu Ende gelaufen
   gap: null,         // gewählte Lücke in der eigenen Zeitleiste (vor dem Legen)
   placeSeq: null,    // Ziehung, zu der die Lücke gewählt wurde
@@ -1824,7 +1830,7 @@ const SETTING_SELECTS = [
 const SETTING_SWITCHES = [
   ["buyCard", "Karte kaufen für 3 Chips"],
   ["bonus", "Bonus-Chip für Titel und Interpret (bzw. was die Edition vorgibt)"],
-  ["autoPlay", "Song startet von selbst (wenn das Gerät des Spielers am Zug das kann, ein iPhone erst nach einem Tipp; sonst startet er ihn per Play)"],
+  ["autoPlay", "Song startet von selbst (wenn das Gerät des Spielers am Zug bzw. bei „Ton nur bei mir“ deins das kann, ein iPhone erst nach einem Tipp; sonst per Play)"],
   ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer); eigene Musikdateien spielen ein zufälliges 30-Sekunden-Stück"],
 ];
 
@@ -2067,8 +2073,8 @@ function renderRoom(room) {
   el.roomPlayers.replaceChildren(...Rooms.seatingOrder(room).map((seat) => roomPlayerItem(seat, room, me, isHost)));
   const start = Rooms.startState(room, me);
   el.roomStatus.textContent = playing
-    ? [isHost ? "Du leitest das Spiel." : "", Rooms.playbackNote(room, me)].filter(Boolean).join(" ")
-    : [Rooms.lobbyStatus(room), isHost ? "Du leitest den Raum." : "", start.hint, Rooms.playbackNote(room, me)].filter(Boolean).join(" ");
+    ? [isHost ? "Du leitest das Spiel." : "", Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me)].filter(Boolean).join(" ")
+    : [Rooms.lobbyStatus(room), isHost ? "Du leitest den Raum." : "", start.hint, Rooms.hostAudioNote(room, me), Rooms.playbackNote(room, me)].filter(Boolean).join(" ");
   // Ein laufender Song behält seinen Modus; der neue gilt ab der nächsten Karte (syncGameDraw).
   if (!playing) applyPlaybackMode();
   el.roomStart.hidden = !start.show;
@@ -2108,7 +2114,7 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
   name.textContent = player.name;
   const notes = [
     isMe && "Du", isWinner && "gewonnen", isTurn && "am Zug", timeline && `${timeline.length} von ${room.settings.target} Karten`,
-    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && "nur Vorschau", !player.connected && "getrennt",
+    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && Rooms.soundHere(room, player.id) && "nur Vorschau", !player.connected && "getrennt",
   ].filter(Boolean);
   if (notes.length) {
     const small = document.createElement("small");
@@ -2482,6 +2488,10 @@ function updateDeadline() {
 async function syncGameDraw(again = false) {
   const room = online.room;
   const draw = room.game.draw;
+  // Wandert bei Ton nur beim Spielleiter die Leitung, wandert der Ton mit: dieselbe Ziehung neu umsetzen.
+  const silent = !Rooms.soundHere(room, online.seat.playerId);
+  if (silent !== online.silent) again = true;
+  online.silent = silent;
   const plan = Rooms.playPlan({
     lastSeq: again ? null : online.drawSeq, draw, autoPlay: room.settings.autoPlay, offset: online.offset, now: Date.now(),
   });
@@ -2514,6 +2524,13 @@ async function syncGameDraw(again = false) {
   el.gameEdition.textContent = edition ? edition.name : "Karte";
   el.gameCardNo.textContent = pad(draw.card);
   state.current = { card: draw.card, online: true };
+  if (silent) {
+    // Ton nur beim Spielleiter: nichts laden, nur den gemeinsamen Stand zeigen; Play/Pause sind Aufträge.
+    enableControls(true);
+    online.readySeq = draw.seq;
+    syncPlayback();
+    return;
+  }
   setState("loading");
   if (draw.audio) {
     // Eigene Musikdatei (SPEC 18.6): Adresse mit Zufallstoken je Ziehung, ohne Apple Music. Vorladen genügt.
@@ -2548,7 +2565,12 @@ async function syncGameDraw(again = false) {
 // ein (Start ohne Tipp, sonst „Mithören“); steht er, hält es an. Nachgestellt wird nur beim Start (User-Entscheidung).
 function syncPlayback() {
   const game = online.room && online.room.game;
-  if (!game || !game.draw || online.readySeq !== game.draw.seq || !state.source || !player()) return;
+  if (!game || !game.draw || online.readySeq !== game.draw.seq) return;
+  if (online.silent) {
+    syncSilentPlayback(game.playback);
+    return;
+  }
+  if (!state.source || !player()) return;
   const pb = game.playback;
   const key = Rooms.playbackKey(pb);
   if (key === online.playbackKey) return;
@@ -2565,6 +2587,7 @@ function syncPlayback() {
     else setStatus(Rooms.playbackText(online.room, me) || readyText());
     return;
   }
+  online.songEnded = false;
   // Läuft schon an etwa der richtigen Stelle (etwa beim Spieler am Zug, der selbst gestartet hat): nichts tun.
   if (music.isPlaying && Math.abs(music.currentPlaybackTime - sharedSeconds()) < 1.5) return;
   // Startet dieses Gerät erst nach einem Tipp (iPhone nach dem Neuladen ohne Tipp, oder es hat seit dem letzten Tipp
@@ -2580,6 +2603,17 @@ function syncPlayback() {
   setStatus(wait > 0 ? "Gleich geht es los …" : "Startet …");
   const myLoad = state.loadToken;
   online.autoTimer = setTimeout(() => autoStart(myLoad), Math.max(0, wait));
+}
+
+// Gerät ohne Ton (SPEC 20.1): Knopf und Equalizer zeigen, ob der Song beim Spielleiter läuft.
+function syncSilentPlayback(pb) {
+  const key = Rooms.playbackKey(pb);
+  if (key === online.playbackKey) return;
+  online.playbackKey = key;
+  const playing = !!(pb && pb.playing);
+  setState(playing ? "playing" : "ready");
+  setAudible(playing);
+  setStatus(Rooms.playbackText(online.room, online.seat.playerId));
 }
 
 // Stelle, an der der Song für alle gerade ist, in Sekunden.
@@ -2674,6 +2708,13 @@ function listen() {
 // Ton läuft (onPlaybackTime), damit die anderen nicht vor ihm loslegen (das iPhone braucht nach dem Tipp 2–3 s).
 function toggleGamePlay() {
   const game = online.room && online.room.game;
+  if (online.silent) {
+    // Auftrag an das Gerät des Spielleiters: Pause an der gemeinsamen Stelle, Play dort, wo der Song steht.
+    if (!game || !game.playback || !game.draw) return;
+    if (game.playback.playing) gameCommand("PauseSong", null, Math.round(sharedSeconds() * 1000));
+    else gameCommand("PlaySong", null, game.playback.position);
+    return;
+  }
   const music = player();
   if (!music || !state.source || !game || !game.playback) return;
   if (music.isPlaying) {
@@ -2703,6 +2744,7 @@ function endGamePlayback() {
   clearTimeout(online.autoTimer);
   clearTimeout(online.deadlineTimer);
   online.revealSeq = online.placeSeq = online.gap = online.challengeGap = online.challengeSeq = null;
+  online.silent = false;
   clearReveal();
   el.gameListen.hidden = true;
   online.drawSeq = null;
@@ -2822,6 +2864,8 @@ function renderCreateSettings() {
     label.append(box, span);
     return label;
   });
+  el.createHostAudio.checked = saved.hostAudio;
+  el.createOwnAudio.checked = !saved.hostAudio;
   const [turnCheck, turnField] = turnSecondsFields(saved);
   el.createSettings.replaceChildren(fields[0], turnField, ...fields.slice(1), turnCheck, ...switches);
 }
@@ -2861,6 +2905,7 @@ function readCreateSettings() {
   for (const input of el.createSettings.querySelectorAll("select, input")) {
     values[input.name] = input.type === "checkbox" ? input.checked : input.value;
   }
+  values.hostAudio = el.createHostAudio.checked;   // Wahl „Ton nur bei mir“ (SPEC 20.1), außerhalb von „Regeln anpassen“
   // Ungültige Zugfrist nicht still durch den Standard ersetzen: erst nachfragen (submitCreate prüft).
   if (values.turnLimit && Rooms.turnSecondsFrom(values.turnSeconds) === null) return null;
   return Rooms.readSettings(values);

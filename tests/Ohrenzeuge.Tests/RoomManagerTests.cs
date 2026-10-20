@@ -548,6 +548,76 @@ public class RoomManagerTests
         Assert.Equal(RoomErrors.NotInRoom, _rooms.SetAutoplay("fremd", true).ErrorCode);
     }
 
+    // ---------- Ton nur beim Spielleiter (SPEC 20.1) ----------
+
+    private void RoomWithHostAudio()
+    {
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(Bonus: false, HostAudio: true));
+        Assert.True(created.Ok, created.Error);
+        Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
+        Assert.True(_rooms.Join("cleo", created.Room.Code, "Cleo").Ok);
+    }
+
+    [Fact]
+    public void HostAudio_OnlyHostDeviceCountsForAutoStartAndPreview()
+    {
+        RoomWithHostAudio();
+        Assert.True(_rooms.SetFullSongs("host", true).Ok);
+        var room = _rooms.SetAutoplay("host", true).Room!;
+        Assert.True(room.Settings.HostAudio);
+        Assert.False(room.PreviewOnly);   // Ben und Cleo haben nichts gemeldet, spielen aber auch nichts
+
+        // Ben ist am Zug, sein Gerät kann kein Autoplay: Der Song startet trotzdem von selbst beim Spielleiter.
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        var benTurn = _rooms.Skip("host").Room!;
+        Assert.Equal("Ben", benTurn.Players.Single(p => p.Id == benTurn.Game!.Turn).Name);
+        Assert.True(benTurn.AutoStart);
+        Assert.True(benTurn.Game!.Playback!.Playing);
+
+        Assert.True(_rooms.SetAutoplay("host", false).Room!.AutoStart is false);
+        Assert.True(_rooms.SetFullSongs("host", false).Room!.PreviewOnly);
+    }
+
+    [Fact]
+    public void HostAudio_TurnPlayerAndHostControl_HostSoundStartsDeadline()
+    {
+        RoomWithHostAudio();
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        var draw = _rooms.Skip("host").Room!.Game!.Draw!;   // Ben ist am Zug, kein Autoplay beim Spielleiter
+        _time.Now = DateTimeOffset.FromUnixTimeMilliseconds(draw.StartsAt) + TimeSpan.FromSeconds(5);
+
+        // Play von Ben ist ein Auftrag: Der Song läuft erst nach dem Vorlauf (das Gerät des Spielleiters bereitet vor).
+        var played = _rooms.PlaySong("guest", 0).Room!.Game!.Playback!;
+        Assert.True(played.Playing);
+        Assert.Equal((_time.Now + new RoomOptions().PlayLead).ToUnixTimeMilliseconds(), played.StartsAt);
+        Assert.Equal(RoomErrors.OnlyTurnPlays, _rooms.PlaySong("cleo", 0).ErrorCode);
+
+        // Der Spielleiter pausiert und startet ohne Vorlauf (er meldet erst mit eigenem Ton).
+        Assert.False(_rooms.PauseSong("host", 4_000).Room!.Game!.Playback!.Playing);
+        var hostPlay = _rooms.PlaySong("host", 4_000).Room!.Game!.Playback!;
+        Assert.Equal((_time.Now - TimeSpan.FromSeconds(4)).ToUnixTimeMilliseconds(), hostPlay.StartsAt);
+
+        // Zugfrist: Bens Gerät schweigt, es zählt der Ton beim Spielleiter.
+        Assert.Null(_rooms.Heard("guest", draw.Seq).Room);
+        var heard = _rooms.Heard("host", draw.Seq).Room!;
+        Assert.Equal(90_000, heard.Game!.Deadline - _time.Now.ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
+    public void HostAudio_MovesWithHost()
+    {
+        RoomWithHostAudio();
+        Assert.True(_rooms.SetAutoplay("guest", true).Ok);
+        Assert.False(_rooms.Start("host", Deck).Room!.AutoStart);   // Annas Gerät kann noch kein Autoplay
+
+        // Anna verlässt den Raum: Ben leitet und spielt den Ton, sein Gerät kann Autoplay.
+        var room = _rooms.Leave("host").Room!;
+        Assert.Equal("Ben", room.Players.Single(p => p.IsHost).Name);
+        Assert.True(room.AutoStart);
+        var draw = room.Game!.Draw!;
+        Assert.NotNull(_rooms.Heard("guest", draw.Seq).Room);
+    }
+
     [Fact]
     public void PreviewOnly_AsSoonAsOnePlayerHasNoFullSongs()
     {

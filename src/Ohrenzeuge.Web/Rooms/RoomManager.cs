@@ -332,9 +332,11 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     public RoomResult Heard(string connectionId, int seq)
     {
         var changed = false;
-        var result = GameAction(connectionId, null, (_, player, game) =>
+        var result = GameAction(connectionId, null, (room, player, game) =>
         {
-            changed = game.Heard(player.Id, seq);
+            // Ton nur beim Spielleiter (SPEC 20.1): Sein Ton zählt für den Spieler am Zug, die anderen Geräte schweigen.
+            var heardFor = !room.Settings.HostAudio ? player.Id : room.Host == player ? game.Turn : null;
+            changed = heardFor is not null && game.Heard(heardFor, seq);
             return null;
         });
         return result.Ok && !changed ? result with { Room = null } : result;
@@ -452,11 +454,16 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         },
     };
 
+    // Ton nur beim Spielleiter (SPEC 20.1): Spieler am Zug und Spielleiter steuern. Der Spielleiter meldet Play erst mit
+    // eigenem Ton; Play vom Spieler am Zug ist ein Auftrag an das Gerät des Spielleiters und startet nach dem Vorlauf.
     public RoomResult PlaySong(string connectionId, long positionMs) =>
-        GameAction(connectionId, null, (_, player, game) => game.PlaySong(player.Id, positionMs));
+        GameAction(connectionId, null, (room, player, game) => room.Settings.HostAudio && room.Host == player
+            ? game.PlaySong(game.Turn ?? player.Id, positionMs)
+            : game.PlaySong(player.Id, positionMs, delayed: room.Settings.HostAudio));
 
     public RoomResult PauseSong(string connectionId, long positionMs) =>
-        GameAction(connectionId, null, (_, player, game) => game.PauseSong(player.Id, positionMs));
+        GameAction(connectionId, null, (room, player, game) =>
+            game.PauseSong(room.Settings.HostAudio && room.Host == player ? game.Turn ?? player.Id : player.Id, positionMs));
 
     public RoomResult SetAutoplay(string connectionId, bool autoplay)
     {
@@ -475,8 +482,17 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     // Song startet von selbst, wenn der Raum es will und das Gerät des Spielers am Zug Autoplay kann (User-Entscheidung
     // 16.10.2026). Andere Geräte ohne Autoplay steigen per „Mithören“ ein; kann es der Spieler am Zug nicht (iPhone
     // ohne Tipp seit dem Laden), startet er den Song mit Play für alle. Ohne Spieler am Zug (Lobby): nur die Einstellung.
+    // Ton nur beim Spielleiter (SPEC 20.1): Es zählt sein Gerät.
     private static bool AutoStart(Room room, string? turn) =>
-        room.Settings.AutoPlay && (turn is null || room.Players.FirstOrDefault(p => p.Id == turn)?.Autoplay == true);
+        room.Settings.AutoPlay && (room.Settings.HostAudio
+            ? room.Host?.Autoplay == true
+            : turn is null || room.Players.FirstOrDefault(p => p.Id == turn)?.Autoplay == true);
+
+    // Vorschau für alle, sobald ein Gerät mit Ton keine ganzen Songs kann (SPEC 17.2); bei Ton nur beim Spielleiter nur sein Gerät.
+    private static bool PreviewOnly(Room room) =>
+        room.Settings.AlwaysPreview || (room.Settings.HostAudio
+            ? room.Host?.FullSongs != true
+            : room.Players.Any(p => !p.FullSongs));
 
     public RoomResult SetFullSongs(string connectionId, bool fullSongs)
     {
@@ -664,7 +680,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         MinPlayers,
         MaxPlayers,
         time.GetUtcNow().ToUnixTimeMilliseconds(),
-        room.Settings.AlwaysPreview || room.Players.Any(p => !p.FullSongs),
+        PreviewOnly(room),
         room.Game?.View(),
         AutoStart(room, room.Game?.Turn),
         room.Files);

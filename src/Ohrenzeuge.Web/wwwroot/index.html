@@ -379,7 +379,7 @@
       <button class="link" value="close">Schließen</button>
     </form>
     <div class="print-form">
-      <p class="picker-info">Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen.</p>
+      <p class="picker-info">Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen. Sitzt ihr zusammen, kann der Ton auch nur aus dem Gerät des Spielleiters kommen.</p>
       <label class="print-field">
         <span>Dein Name</span>
         <input id="roomName" maxlength="40" autocomplete="nickname" spellcheck="false" enterkeyhint="next">
@@ -396,6 +396,11 @@
       <form id="createForm" class="room-section" autocomplete="off" novalidate>
         <h4 class="editions-head">Neuen Raum eröffnen</h4>
         <ul id="createEditions" class="edition-list"></ul>
+        <fieldset class="room-sound">
+          <legend class="sr-only">Woher kommt der Ton?</legend>
+          <label class="print-check"><input id="createOwnAudio" type="radio" name="sound" checked><span>Jeder hört auf seinem Gerät</span></label>
+          <label class="print-check"><input id="createHostAudio" type="radio" name="sound"><span>Ton nur bei mir (alle im selben Raum, die anderen brauchen kein Apple Music)</span></label>
+        </fieldset>
         <details class="room-details">
           <summary>Regeln anpassen</summary>
           <div id="createSettings" class="room-settings-form"></div>

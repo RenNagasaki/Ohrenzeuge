@@ -407,6 +407,8 @@ kbd {
 .room-section .editions-head { margin: 0; }
 .room-section .edition { padding: 6px 12px; }
 .room-section .edition.is-empty .edition-name { opacity: .55; }
+.room-sound { display: flex; flex-direction: column; gap: 4px; border: 0; margin: 0; padding: 0; }
+.room-sound .print-check { min-height: 36px; font-size: 15px; }
 .room-details summary { cursor: pointer; color: var(--rose); font-size: 15px; min-height: 32px; }
 .room-settings-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; }
 .room-settings-form .print-check { grid-column: 1 / -1; min-height: 36px; font-size: 15px; }

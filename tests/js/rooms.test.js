@@ -532,6 +532,53 @@ test("Wiedergabe: Stelle für alle, Autoplay, Knopf nur für den Spieler am Zug"
   assert.equal(Rooms.playbackText(room({ playing: true, startsAt: 1, position: 0 }), "a"), "");
 });
 
+test("Ton nur beim Spielleiter (SPEC 20.1): Steuerung, Texte, Mithören, Frist", () => {
+  const hostAudio = (playback, changes = {}) => ({
+    ...withGame({ playback, ...changes }), settings: { ...Rooms.DEFAULT_SETTINGS, hostAudio: true },
+  });
+  const paused = { playing: false, startsAt: null, position: 0 };
+  const playing = { playing: true, startsAt: 1, position: 0 };
+  // Anna leitet und spielt den Ton, Ben ist am Zug, Cleo schaut zu.
+  assert.equal(Rooms.soundHere(hostAudio(paused), "a"), true);
+  assert.equal(Rooms.soundHere(hostAudio(paused), "b"), false);
+  assert.equal(Rooms.soundHere(withGame({ playback: paused }), "b"), true);   // sonst spielt jedes Gerät
+  assert.equal(Rooms.playControl(hostAudio(paused), "a"), true);
+  assert.equal(Rooms.playControl(hostAudio(paused), "b"), true);
+  assert.equal(Rooms.playControl(hostAudio(paused), "c"), false);
+
+  assert.equal(Rooms.playbackText(hostAudio(playing), "b"), "Der Song läuft bei Anna.");
+  assert.equal(Rooms.playbackText(hostAudio(playing), "a"), "");
+  assert.equal(Rooms.playbackText(hostAudio(paused), "b"), "Tippe auf Play, dann startet der Song bei Anna.");
+  assert.equal(Rooms.playbackText(hostAudio(paused), "a"), "Tippe auf Play oder warte, bis Ben startet.");
+  assert.equal(Rooms.playbackText(hostAudio(paused), "c"), "Ben startet gleich den Song.");
+  assert.equal(Rooms.playbackText(hostAudio({ ...paused, position: 9000 }), "b"), "Pausiert. Tippe auf Play, dann geht es bei Anna weiter.");
+  assert.equal(Rooms.playbackText(hostAudio({ ...paused, position: 9000 }), "c"), "Der Song ist pausiert.");
+  assert.equal(Rooms.playbackText(hostAudio(paused, { turn: "a" }), "a"), "Tippe auf Play, dann hören alle den Song.");
+
+  // „Mithören“ nur für das Gerät mit Ton, Ben und Cleo hören ja nichts.
+  const ios = { unlockHelps: true };
+  assert.equal(Rooms.listenOffer(hostAudio(playing), "a", ios), "Der Song läuft. Tippe auf „Mithören“, dann hörst du mit.");
+  assert.equal(Rooms.listenOffer(hostAudio(playing), "c", ios), "");
+
+  // Die Zugfrist startet mit dem Ton beim Spielleiter.
+  const seq = hostAudio(paused).game.draw.seq;
+  assert.equal(Rooms.shouldReportHeard(hostAudio(paused), "a", seq), true);
+  assert.equal(Rooms.shouldReportHeard(hostAudio(paused), "b", seq), false);
+
+  assert.equal(Rooms.hostAudioNote(hostAudio(paused), "a"), "Der Ton kommt nur aus deinem Gerät.");
+  assert.equal(Rooms.hostAudioNote(hostAudio(paused), "b"), "Der Ton kommt nur aus dem Gerät von Anna.");
+  assert.equal(Rooms.hostAudioNote(withGame({}), "b"), "");
+  const preview = { ...hostAudio(paused), previewOnly: true };
+  assert.equal(Rooms.playbackNote(preview, "b"), "Es läuft die 30-Sekunden-Vorschau, weil Anna nicht mit Apple Music verbunden ist.");
+  assert.equal(Rooms.playbackNote({ ...preview, previewOnly: false }, "b"), "Es laufen ganze Songs.");
+
+  assert.equal(Rooms.readSettings({ hostAudio: true }).hostAudio, true);
+  assert.equal(Rooms.DEFAULT_SETTINGS.hostAudio, false);
+  const summary = Rooms.settingsSummary({ ...Rooms.DEFAULT_SETTINGS, hostAudio: true });
+  assert.ok(summary.includes("Ton nur beim Spielleiter, alle sitzen zusammen"));
+  assert.ok(summary.includes("Song startet von selbst, wenn das Gerät des Spielleiters das kann"));
+});
+
 test("listenOffer: „Mithören“ für Mitspieler ohne Autoplay", () => {
   const room = (playback, changes = {}) => withGame({ playback, ...changes });
   const playing = { playing: true, startsAt: 1, position: 0 };

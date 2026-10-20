@@ -405,6 +405,7 @@ Damit ist Version 1 (die App für gedruckte Karten) fertig. Erst danach:
 10. **Online-Multiplayer** nach Abschnitt 17, in den Schritten 10a bis 10g aus 17.7 (10f entfällt). Jeder Schritt wird einzeln abgenommen.
 11. **Eigene Musikdateien** nach Abschnitt 18, in den Schritten 11a bis 11c aus 18.9. Jeder Schritt wird einzeln abgenommen.
 12. **Favoriten** nach Abschnitt 19, in den Schritten 12a und 12b aus 19.7 (12c entfällt). Jeder Schritt wird einzeln abgenommen.
+13. **Weitere Spielarten** (Ton nur beim Spielleiter, mehrere an einem Gerät) nach Abschnitt 20, in den Schritten 13a bis 13c aus 20.4. Jeder Schritt wird einzeln abgenommen.
 
 ## 16. Vorbereitung durch den Nutzer (nicht Aufgabe von Claude)
 
@@ -727,3 +728,43 @@ Geplant war ein Link „Spotify“ aus einem Kartenfeld `spotify`, befüllt übe
 - **12a Server:** `Favorites/` (Store, Hash, Cookie, Bremsen, Endpunkte, Links, Momentaufnahme und Abgleich), `docs/BETRIEB.md` (Datei; Liste löschen bei vergessener PIN). xUnit-Tests: Anmelden/Anlegen/falsche PIN/Bremse je IP und je Name, Cookie ungültig nach gelöschter Liste, Herz setzen/entfernen idempotent, Momentaufnahme bei umnummerierter Karte, Links nur wo bekannt, Datei übersteht Neustart.
 - **12b Frontend:** Herz im Auflösen-Block und in den Zeitleisten, Anmeldedialog, Favoritenansicht, Taste `F`, `favorites.js` mit Tests, Version hochzählen, TESTPLAN (Einzelspiel und Raum). Abnahme auf PC und iPhone: Herz im Einzelspiel und im Raum setzen, Liste auf dem anderen Gerät nach Anmeldung gleich, Links öffnen die richtigen Songs.
 - **12c Werkzeug:** entfällt (19.6).
+
+## 20. Weitere Spielarten ohne gedruckte Karten (Meilenstein 13)
+
+Wunsch des Users vom 20.10.2026, Entscheidungen vom selben Tag. Zwei neue Spielarten neben dem Einzelspiel mit gedruckten Karten und dem Online-Spiel (Abschnitt 17). **Beide nutzen den vorhandenen Raum** (`RoomManager`, `Game`, Hub, Raum-Ansicht): dieselben Regeln, Einstellungen, Chips, Bonus-Frage, Zeitleisten und dasselbe Auflösen. Die Spielregeln werden nicht ein zweites Mal gebaut, auch nicht in JS. Beide brauchen deshalb wie das Online-Spiel eine Verbindung zum Server.
+
+### 20.1 Ton nur beim Spielleiter (alle im selben Raum)
+
+Alle sitzen zusammen, jeder tippt auf seinem eigenen Gerät, aber **nur das Gerät des Spielleiters spielt den Ton** (etwa an einer Box). Das ähnelt der verworfenen Idee „Ton nur am Tisch“ (17.6), nur ohne eigenes Tisch-Gerät: Der Spielleiter spielt mit.
+
+- **Einstieg:** Beim Eröffnen eines Online-Raums wählt der Spielleiter „Jeder hört auf seinem Gerät“ (Standard, wie bisher) oder „Ton nur bei mir (alle im selben Raum)“. Neue Raumeinstellung `hostAudio` (Standard aus). Sie steht in der Lobby in der Regelzeile („Ton nur bei Jan“) und ist nach dem Eröffnen nicht mehr änderbar (wie die anderen Einstellungen).
+- **Wer spielt:** nur das Gerät, das gerade Spielleiter ist. Alle anderen Geräte laden und spielen nichts. Sie zeigen statt der Wiedergabe-Steuerung den Stand („Läuft bei Jan“, „Pausiert“) und brauchen weder Apple-Music-Anmeldung noch Musik-Code. Wandert die Spielleitung (17.6: Trennen > 2 min, Verlassen), wandert der Ton mit. Das neue Gerät steigt wie bei „Mithören“ an der gemeinsamen Stelle ein (mit Knopf, falls es ohne Tipp nicht darf).
+- **Play und Pause** (User-Entscheidung): der **Spieler am Zug und der Spielleiter**. Der Spielleiter meldet Play wie bisher erst, wenn sein Ton läuft. Drückt der Spieler am Zug auf seinem Gerät Play, ist das ein Auftrag: Der Server setzt `game.playback` auf „läuft ab jetzt + `PlayLead`“, und das Gerät des Spielleiters folgt (Start ohne Tipp; verweigert iOS das, erscheint dort der Knopf „Mithören“). Pause geht von beiden; die Stelle kommt aus dem gemeinsamen Stand.
+- **Song startet von selbst:** wie 17.9, aber es zählt das Autoplay des **Spielleiter-Geräts**, nicht das des Spielers am Zug (`RoomManager.AutoStart`).
+- **Zugfrist:** startet beim Ton am Spielleiter-Gerät. `SongHeard` zählt nur von dort und gilt für den Spieler am Zug (`Game.Heard` bekommt die Erlaubnis vom Manager statt des Vergleichs mit `Turn`).
+- **Ganze Songs oder Vorschau:** Es zählt nur die Anmeldung des Spielleiters (`room.previewOnly` = `alwaysPreview` oder Spielleiter ohne ganze Songs). Die Liste zeigt „nur Vorschau“ deshalb nur beim Spielleiter. **Eigene Dateien:** wie bisher über den Musik-Code des Eröffnenden (`RoomView.Files`).
+- **Spoiler-Schutz:** unverändert (`DrawView` ohne Songdaten). Die anderen Geräte bekommen `draw` wie bisher, nutzen `appleId`/`audio` nur nicht.
+- **Auflösen:** auf allen Geräten wie bisher. Cover und Albumdaten über die Apple-ID holen die Geräte weiter selbst (Katalogaufruf ohne Anmeldung), das YouTube-Video bleibt unverändert.
+
+### 20.2 Mehrere Spieler an einem Gerät
+
+Zwei bis acht Spieler teilen sich ein Gerät (das Handy wird weitergereicht, oder ein PC oder Tablet steht auf dem Tisch). Keine gedruckten Karten, kein Raumcode für andere.
+
+- **Einstieg:** neuer Knopf „Mehrere an diesem Gerät“ neben „Online mit anderen spielen“ (User-Entscheidung). Dialog: Namen der Spieler (2–8 Felder, „Spieler hinzufügen“, Entfernen; Regeln für Namen wie 17.6: 1–20 Zeichen, eindeutig ohne Groß/klein), Editionen und „Regeln anpassen“ wie beim Eröffnen eines Raums (ohne die Wahl aus 20.1, der Ton kommt ohnehin nur aus diesem Gerät). „Spiel starten“ eröffnet den Raum und startet das Spiel in einem Schritt. Eine Lobby mit Code, Link und QR-Code gibt es nicht.
+- **Server:** Hub `CreateLocalGame({ names, editions, settings })` legt einen Raum mit `kind` = `local` an. Alle Plätze gehören zu dieser einen Verbindung; der erste Name ist Spielleiter (das zählt nur für die Liste). `JoinRoom` auf diesen Raum liefert die neue Fehlerkennung `local-room` („Dieser Raum wird an einem Gerät gespielt.“), die Vorschau unter `/api/rooms/{code}` liefert ihn nicht. `Rejoin` mit dem gespeicherten Schlüssel (`oz-room`) holt nach dem Neuladen das ganze Spiel zurück. Getrennt ist immer das Gerät, nie ein einzelner Spieler; die Spielleitung wandert nicht. Die Grenzen (20 Räume, 3 je IP, Ende nach 30 min ohne Aktivität) gelten wie für jeden Raum.
+- **Wer handelt:** Das Gerät darf alles. Aktionen des Spielers am Zug (`PlaceCard`, `SelectGap`, `SkipSong`, `BuyCard`, `AnswerBonus`, `EndAnnouncement`, `NextTurn`, `PlaySong`/`PauseSong`, `SongHeard`) gelten für den Spieler am Zug, Aktionen des Spielleiters (`ConfirmBonus`, `ResolveChallenges`, `DiscardCard`, `SkipTurn`, `EndGame`, `KickPlayer`, `BackToLobby`) für das Gerät. Nur beim Anzweifeln muss das Gerät sagen, wer: neue Hub-Aufrufe `ChallengeCardFor(playerId, gap)` und `PassChallengeFor(playerId)` (nur in `local`-Räumen, sonst `not-local`; Regeln sonst wie `ChallengeCard`/`PassChallenge`). Umgesetzt im `RoomManager` an einer Stelle, die den handelnden Platz bestimmt; `Game` bleibt unverändert.
+- **Anzweifeln reihum** (User-Entscheidung): Nach dem Legen zeigt das Gerät die Zeitleiste des Spielers am Zug und darunter je anderem Spieler eine Zeile „Cleo (2 Chips): Anzweifeln / Kein Zweifel“. „Anzweifeln“ klappt für diesen Spieler die freien Lücken auf; Wahl und „Anzweifeln: vor 1985 (1 Chip)“ schicken ab. Entschiedene Zeilen zeigen „zweifelt vor 1985 an“ bzw. „kein Zweifel“. Frist, „Jetzt auflösen“ und Auflösen wie 17.11. Standard der Frist zum Anzweifeln in dieser Spielart: **ohne Frist** (am geteilten Gerät nacheinander zu entscheiden dauert länger); im Formular weiter einstellbar.
+- **Weitergeben:** Bei jedem neuen Zug steht oben groß „Cleo ist dran“ mit der Zeitleiste von Cleo; Wiedergabe, Chips und Legen wie für den Spieler am Zug im Online-Spiel. Kein Sichtschutz zwischen den Zügen: Geheim ist nur der Song, und den kennt vor dem Auflösen niemand.
+- **Ton:** dieses Gerät, mit seiner Anmeldung und seinem Musik-Code; Autoplay wie im Einzelspiel nach dem ersten Tipp. `SetFullSongs`/`SetAutoplay` gelten für den Raum, nicht je Spieler.
+- **Bonus-Frage und Ansage:** wie 17.11. „Bonus bestätigen“ tippt, wer das Gerät hält (die Runde entscheidet gemeinsam). „Ohne Bonus weiter“ entfällt, weil der Spieler am Zug ohnehin am Gerät ist.
+- **Ende:** „Spiel beenden“, danach „Neue Runde“ (gleiche Spieler und Regeln, `BackToLobby` + Start) oder „Schließen“ (`LeaveRoom`, zurück ins Einzelspiel). Das Favoriten-Herz gibt es wie überall (eine Liste je Anmeldung am Gerät).
+
+### 20.3 Was gleich bleibt
+
+Einzelspiel und Online-Spiel ohne `hostAudio` verhalten sich unverändert; bestehende Hub-Aufrufe behalten Namen und Antwortform (17.8). Neue Felder in `room`: `kind` (`online` | `local`) und `settings.hostAudio`. `DrawView` bekommt keine Felder (Spoiler-Test).
+
+### 20.4 Schritte (jeder einzeln abnehmbar)
+
+- **13a Ton nur beim Spielleiter:** Einstellung `hostAudio`, Regeln für Play/Pause, Autostart, Zugfrist, Vorschau und Wechsel der Spielleitung im `RoomManager`; Frontend (Wahl beim Eröffnen, Geräte ohne Ton, Steuerung als Auftrag); xUnit (Manager und Hub), node:test für die reine Logik in `rooms.js`; TESTPLAN. Abnahme: PC als Spielleiter mit Ton, iPhone ohne Ton legt und startet den Song, Spielleitung wandert. Umgesetzt (20.10.2026, v.49): Ein Gerät ohne Ton setzt bei jeder Ziehung nur den Stand um (`online.silent`); Play vom Spieler am Zug ist ein Auftrag mit Vorlauf (`Game.PlaySong(…, delayed)`), und das Gerät des Spielleiters meldet das Ende des Songs per `PauseSong` (Stelle = Anfang des Songs bzw. Zufallsstücks), damit die anderen Geräte Play wieder anbieten.
+- **13b Mehrere an einem Gerät:** `CreateLocalGame`, `kind` = `local`, handelnder Platz, `ChallengeCardFor`/`PassChallengeFor`, `local-room`; Frontend (Knopf, Namensdialog, „Cleo ist dran“, Anzweifeln reihum, Neue Runde); Tests wie oben; TESTPLAN. Abnahme: ganzes Spiel mit drei Namen auf dem iPhone, Neuladen mitten im Zug holt das Spiel zurück.
+- **13c Abschluss:** README-Kurzfassung, CLAUDE.md, Versionsnummer.

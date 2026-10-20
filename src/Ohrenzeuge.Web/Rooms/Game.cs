@@ -389,13 +389,15 @@ public sealed class Game
     /// Nur der Spieler am Zug startet den Song für alle (User-Entscheidung 16.10.2026, damit alle möglichst gleichzeitig
     /// hören), auch nach einer Pause. <paramref name="positionMs"/> = Stelle, an der sein Gerät gerade loslegt; die
     /// anderen Geräte steigen an der passenden Stelle ein. Bis zum nächsten Zug in jeder Phase außer dem Spielende.
+    /// <paramref name="delayed"/>: Auftrag von einem Gerät ohne Ton (SPEC 20.1, Ton nur beim Spielleiter); der Song
+    /// startet erst nach dem Vorlauf, damit das Gerät mit Ton ihn vorbereiten kann.
     /// </summary>
-    public string? PlaySong(string playerId, long positionMs)
+    public string? PlaySong(string playerId, long positionMs, bool delayed = false)
     {
         if (PlaybackError(playerId) is { } error)
             return error;
         _playing = true;
-        _playStart = _time.GetUtcNow() - TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
+        _playStart = _time.GetUtcNow() + (delayed ? _rules.PlayLead : TimeSpan.Zero) - TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
         return null;
     }
 

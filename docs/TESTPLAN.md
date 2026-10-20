@@ -225,3 +225,17 @@ Zwei Geräte (z. B. PC und iPhone). Eine Edition mit Apple-IDs; für YouTube-Lin
 - [ ] Nach dem Spiel (Lobby bzw. Raum verlassen) ist „Favoriten“ wieder da.
 - [ ] „Abmelden“ → nur dieses Gerät ist abgemeldet; das andere sieht die Liste weiter.
 - [ ] „Liste löschen“ → Rückfrage mit PIN; falsche PIN → Meldung, richtige → Liste weg, das andere Gerät ist beim nächsten Herz wieder abgemeldet.
+
+## 21. Online-Spiel: Ton nur beim Spielleiter
+
+Spieler A am PC (oder iPhone an einer Box) eröffnet, B und C mit iPhones, B ohne Apple-Music-Anmeldung.
+
+- [ ] Beim Eröffnen „Ton nur bei mir (alle im selben Raum …)“ wählen. Lobby: Regelzeile „Ton nur beim Spielleiter, alle sitzen zusammen“, bei A „Der Ton kommt nur aus deinem Gerät.“, bei B und C „… aus dem Gerät von A.“. „nur Vorschau“ steht höchstens bei A, nicht bei B.
+- [ ] A ist angemeldet → „Es laufen ganze Songs.“, obwohl B nicht angemeldet ist.
+- [ ] Spiel starten, B ist am Zug: Nur aus A kommt Ton (mit „Song startet von selbst“ und einem Tipp bei A vorher von selbst, sonst nach Play). Bei B und C bleibt es still; B sieht „Der Song läuft bei A.“ und den Pause-Knopf.
+- [ ] B tippt Pause → A hält an, B sieht „Pausiert. Tippe auf Play, dann geht es bei A weiter.“, C „Der Song ist pausiert.“. B tippt Play → A spielt nach etwa 2 s weiter.
+- [ ] A kann ebenfalls Play/Pause tippen, auch wenn B am Zug ist. C hat keinen Play-Knopf.
+- [ ] Die Zugfrist startet erst, wenn bei A Ton kommt.
+- [ ] Song bei A zu Ende → bei B wechselt der Knopf auf Play; Play spielt ihn bei A von vorn.
+- [ ] Startet A nach dem Neuladen nicht von selbst, zeigt A „Mithören“; B und C sehen keinen „Mithören“-Knopf.
+- [ ] A verlässt den Raum → B leitet, der Song kommt jetzt aus B (ggf. erst nach „Mithören“).

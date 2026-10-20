@@ -13,7 +13,7 @@
   // Standards aus SPEC 17.6; Schlüssel wie RoomSettings im Backend (camelCase über SignalR).
   const DEFAULT_SETTINGS = Object.freeze({
     target: 10, turnSeconds: 90, challengeSeconds: 15, startChips: 2, maxChips: 5,
-    buyCard: true, bonus: true, autoPlay: true, alwaysPreview: false,
+    buyCard: true, bonus: true, autoPlay: true, alwaysPreview: false, hostAudio: false,
   });
 
   const range = (from, to, step = 1) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
@@ -94,7 +94,7 @@
     const turn = turnSecondsFrom(values && values.turnSeconds);
     if (values && values.turnLimit === false) result.turnSeconds = 0;
     else if (turn !== null) result.turnSeconds = turn;
-    for (const key of ["buyCard", "bonus", "autoPlay", "alwaysPreview"]) {
+    for (const key of ["buyCard", "bonus", "autoPlay", "alwaysPreview", "hostAudio"]) {
       if (values && typeof values[key] === "boolean") result[key] = values[key];
     }
     return result;
@@ -129,7 +129,12 @@
     ];
     if (s.buyCard) lines.push("Karte kaufen für 3 Chips");
     if (s.bonus) lines.push(bonusLine(bonusTexts));
-    lines.push(s.autoPlay ? "Song startet von selbst, wenn das Gerät des Spielers am Zug das kann" : "Der Spieler am Zug startet jeden Song");
+    if (s.hostAudio) {
+      lines.push("Ton nur beim Spielleiter, alle sitzen zusammen");
+      lines.push(s.autoPlay ? "Song startet von selbst, wenn das Gerät des Spielleiters das kann" : "Der Spieler am Zug oder der Spielleiter startet jeden Song");
+    } else {
+      lines.push(s.autoPlay ? "Song startet von selbst, wenn das Gerät des Spielers am Zug das kann" : "Der Spieler am Zug startet jeden Song");
+    }
     if (s.alwaysPreview) lines.push("Nur 30-Sekunden-Vorschau");
     return lines;
   }
@@ -239,26 +244,45 @@
   function listenOffer(room, me, { unlockHelps = false } = {}) {
     const game = room && room.game;
     const pb = game && game.playback;
-    if (!pb || !unlockHelps || game.phase === "over" || !game.draw || game.turn === me) return "";
+    if (!pb || !unlockHelps || game.phase === "over" || !game.draw || game.turn === me || !soundHere(room, me)) return "";
     if (pb.playing) return "Der Song läuft. Tippe auf „Mithören“, dann hörst du mit.";
     return `${playbackText(room, me)} Tippe vorher auf „Mithören“, sonst bleibt es bei dir still.`;
   }
 
-  // Play/Pause im Raum: nur der Spieler am Zug, solange es eine Karte gibt. Auch der Spielleiter nicht.
+  // Ton nur beim Spielleiter (SPEC 20.1): Nur sein Gerät spielt; die anderen zeigen nur den Stand.
+  const hostAudio = (room) => !!(room && room.settings && room.settings.hostAudio);
+  const soundHere = (room, me) => !hostAudio(room) || room.hostId === me;
+
+  // Play/Pause im Raum: nur der Spieler am Zug, solange es eine Karte gibt. Auch der Spielleiter nicht, außer bei Ton
+  // nur beim Spielleiter (dort steuern beide, SPEC 20.1).
   function playControl(room, me) {
     const game = room.game;
-    return !!(game && game.phase !== "over" && game.draw && game.playback && game.turn === me);
+    return !!(game && game.phase !== "over" && game.draw && game.playback && (game.turn === me || (hostAudio(room) && room.hostId === me)));
   }
 
   // Zeile, solange der Song für alle steht.
   function playbackText(room, me) {
     const game = room.game;
     const pb = game && game.playback;
-    if (!pb || pb.playing) return "";
-    const mine = game.turn === me;
+    if (!pb) return "";
     const name = playerName(room, game.turn);
+    if (hostAudio(room)) return hostAudioText(room, me, pb, name);
+    if (pb.playing) return "";
+    const mine = game.turn === me;
     if (pb.position > 0) return mine ? "Pausiert. Tippe auf Play, dann geht es für alle weiter." : `${name} hat pausiert.`;
     return mine ? "Tippe auf Play, dann hören alle den Song." : `${name} startet gleich den Song.`;
+  }
+
+  // Wie playbackText bei Ton nur beim Spielleiter: Geräte ohne Ton sehen auch, dass er läuft.
+  function hostAudioText(room, me, pb, turnName) {
+    const here = room.hostId === me;
+    const at = here ? "" : ` bei ${playerName(room, room.hostId)}`;
+    if (pb.playing) return here ? "" : `Der Song läuft${at}.`;
+    const control = playControl(room, me);
+    if (pb.position > 0) return control ? `Pausiert. Tippe auf Play, dann geht es${at} weiter.` : "Der Song ist pausiert.";
+    if (!control) return `${turnName} startet gleich den Song.`;
+    if (!here) return `Tippe auf Play, dann startet der Song${at}.`;
+    return room.game.turn === me ? "Tippe auf Play, dann hören alle den Song." : `Tippe auf Play oder warte, bis ${turnName} startet.`;
   }
 
   const playerName = (room, id) => (room.players.find((p) => p.id === id) || { name: "Ein Spieler" }).name;
@@ -400,7 +424,8 @@
   // Ton beim Spieler am Zug melden (SongHeard)? Nur für die laufende Ziehung, solange die Frist noch nicht läuft.
   function shouldReportHeard(room, me, seq) {
     const game = room && room.game;
-    return !!(game && game.phase === "guess" && game.turn === me && game.draw && game.draw.seq === seq && !Number.isFinite(game.deadline));
+    const mine = hostAudio(room) ? room.hostId === me : !!game && game.turn === me;   // SPEC 20.1: der Ton beim Spielleiter zählt
+    return !!(game && game.phase === "guess" && mine && game.draw && game.draw.seq === seq && !Number.isFinite(game.deadline));
   }
 
   // mine: mit Zweck („zum Legen“), sonst nur die Zeit.
@@ -614,11 +639,15 @@
   // Mit eigenen Musikdateien (room.files, SPEC 18.6) gilt die Vorschau nur für Apple-Karten; die Regel des Raums
   // macht aus jeder Datei ein zufälliges 30-Sekunden-Stück.
   function playbackNote(room, me) {
-    if (!room.previewOnly) return "Alle hören ganze Songs.";
+    if (!room.previewOnly) return hostAudio(room) ? "Es laufen ganze Songs." : "Alle hören ganze Songs.";
     if (room.settings && room.settings.alwaysPreview) {
       return room.files
         ? "Alle hören die 30-Sekunden-Vorschau, bei eigenen Musikdateien ein zufälliges 30-Sekunden-Stück (Regel des Raums)."
         : "Alle hören die 30-Sekunden-Vorschau (Regel des Raums).";
+    }
+    if (hostAudio(room)) {
+      const host = room.hostId === me ? "du nicht mit Apple Music verbunden bist" : `${playerName(room, room.hostId)} nicht mit Apple Music verbunden ist`;
+      return `Es läuft die 30-Sekunden-Vorschau, weil ${host}.${room.files ? " Eigene Musikdateien laufen trotzdem ganz." : ""}`;
     }
     const without = room.players.filter((p) => !p.fullSongs);
     const reason = without.length > 1 ? `${without.length} Spieler nicht mit Apple Music verbunden sind`
@@ -627,6 +656,12 @@
       : "noch nicht alle Geräte gemeldet haben";
     const files = room.files ? " Eigene Musikdateien laufen trotzdem ganz." : "";
     return `Alle hören die 30-Sekunden-Vorschau, weil ${reason}.${files}`;
+  }
+
+  // Hinweis im Raum, woher der Ton kommt (SPEC 20.1); "" ohne Ton nur beim Spielleiter.
+  function hostAudioNote(room, me) {
+    if (!hostAudio(room)) return "";
+    return room.hostId === me ? "Der Ton kommt nur aus deinem Gerät." : `Der Ton kommt nur aus dem Gerät von ${playerName(room, room.hostId)}.`;
   }
 
   // Karte der Zeitleiste neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4).
@@ -641,7 +676,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
-    challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, soundHere, hostAudioNote, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,
