@@ -88,7 +88,7 @@ public sealed record GameResultView(string Reason, IReadOnlyList<string> Winners
 /// <c>Bonus</c> aus <see cref="BonusStates"/> oder <c>null</c>.
 /// </para>
 /// <para>
-/// Ansage (<see cref="GamePhases.Announce"/>, nur nach <c>ClaimBonus</c>, direkt vor dem Auflösen): keine <c>Deadline</c>;
+/// Ansage (<see cref="GamePhases.Announce"/>, nur nach „Ja“ auf die Bonus-Frage, direkt vor dem Auflösen): keine <c>Deadline</c>;
 /// <c>PlacedGap</c>, <c>Challenges</c> und <c>Passed</c> stehen weiter darin (nach Kauf oder Zeitablauf leer). Über den
 /// Song steht noch nichts darin, die Karte ist noch in keiner Zeitleiste.
 /// </para>
@@ -120,6 +120,7 @@ public sealed record PlaybackView(bool Playing, long? StartsAt, long Position);
 public static class GamePhases
 {
     public const string Guess = "guess";
+    public const string Bonus = "bonus";
     public const string Challenge = "challenge";
     public const string Announce = "announce";
     public const string Reveal = "reveal";

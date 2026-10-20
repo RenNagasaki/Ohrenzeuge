@@ -428,7 +428,8 @@ public class RoomManagerTests
 
     private static (string Code, Seat Guest) RoomWithTwo(RoomManager rooms)
     {
-        var created = rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings());
+        // Ohne Bonus-Frage: Nach dem Legen kommt gleich das Anzweifeln (die Frage testen die Bonus-Tests unten).
+        var created = rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(Bonus: false));
         Assert.True(created.Ok, created.Error);
         var guest = rooms.Join("guest", created.Room!.Code, "Ben");
         Assert.True(guest.Ok, guest.Error);
@@ -700,7 +701,7 @@ public class RoomManagerTests
     [Fact]
     public void Target_WinEndsGame()
     {
-        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(Target: 5));
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(Target: 5, Bonus: false));
         Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
         // Karten 1…20, Jahre steigen mit der Nummer, gezogen wird von hinten: Ganz vorn ist immer richtig.
         Assert.True(_rooms.Start("host", _ => GameTests.Deck(20)).Ok);
@@ -750,7 +751,7 @@ public class RoomManagerTests
     [Fact]
     public void Sweep_NoDeadlineWhenTurnTimeIsOff()
     {
-        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(TurnSeconds: 0));
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(TurnSeconds: 0, Bonus: false));
         Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
         Assert.Null(_rooms.Start("host", Deck).Room!.Game!.Deadline);
 
@@ -805,6 +806,30 @@ public class RoomManagerTests
     }
 
     [Fact]
+    public void AnswerBonus_PlayerAtTurn_HostOnlyWithoutBonus()
+    {
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings());
+        Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
+        Assert.True(_rooms.Join("third", created.Room!.Code, "Cleo").Ok);
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        Assert.Equal(RoomErrors.WrongPhase, _rooms.AnswerBonus("host", false).ErrorCode);
+
+        // Reihenfolge Anna (Spielleitung), Ben, Cleo.
+        Assert.Equal(GamePhases.Bonus, _rooms.Place("host", 0).Room!.Game!.Phase);
+        Assert.Equal(RoomErrors.WrongPhase, _rooms.Pass("guest").ErrorCode);
+        Assert.Equal(GamePhases.Challenge, _rooms.AnswerBonus("host", false).Room!.Game!.Phase);
+        _rooms.ResolveChallenges("host");
+        _rooms.Next("host");
+
+        // Ben ist am Zug: Cleo darf nicht antworten, die Spielleitung nur „ohne Bonus weiter“.
+        _rooms.Place("guest", 0);
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.AnswerBonus("third", false).ErrorCode);
+        Assert.Equal(RoomErrors.NotYourTurn, _rooms.AnswerBonus("host", true).ErrorCode);
+        var skipped = _rooms.AnswerBonus("host", false).Room!.Game!;
+        Assert.Equal((GamePhases.Challenge, (string?)null), (skipped.Phase, skipped.Bonus));
+    }
+
+    [Fact]
     public void EndAnnouncement_PlayerAtTurnOrHost()
     {
         var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings());
@@ -815,19 +840,20 @@ public class RoomManagerTests
 
         // Reihenfolge Anna (Spielleitung), Ben, Cleo. Ben sagt an und beendet selbst, bei Cleo beendet Anna.
         _rooms.Place("host", 0);
+        _rooms.AnswerBonus("host", false);
         _rooms.ResolveChallenges("host");
         _rooms.Next("host");
 
-        Assert.Equal(GamePhases.Guess, _rooms.ClaimBonus("guest").Room!.Game!.Phase);
-        Assert.Equal(RoomErrors.AlreadyDecided, _rooms.ClaimBonus("guest").ErrorCode);
         _rooms.Place("guest", 0);
+        Assert.Equal(BonusStates.Claimed, _rooms.AnswerBonus("guest", true).Room!.Game!.Bonus);
+        Assert.Equal(RoomErrors.WrongPhase, _rooms.AnswerBonus("guest", true).ErrorCode);
         Assert.Equal(GamePhases.Announce, _rooms.ResolveChallenges("host").Room!.Game!.Phase);
         Assert.Equal(RoomErrors.NotYourTurn, _rooms.EndAnnouncement("third").ErrorCode);
         Assert.Equal(GamePhases.Reveal, _rooms.EndAnnouncement("guest").Room!.Game!.Phase);
         _rooms.Next("guest");
 
-        _rooms.ClaimBonus("third");
         _rooms.Place("third", 0);
+        _rooms.AnswerBonus("third", true);
         _rooms.ResolveChallenges("host");
         Assert.Equal(RoomErrors.NotYourTurn, _rooms.EndAnnouncement("guest").ErrorCode);
         Assert.True(_rooms.EndAnnouncement("host").Ok);   // Spielleitung darf auch
@@ -843,11 +869,10 @@ public class RoomManagerTests
 
         Assert.Equal(RoomErrors.NotYourTurn, _rooms.SkipSong("guest").ErrorCode);
         Assert.Equal(RoomErrors.NotYourTurn, _rooms.BuyCard("guest").ErrorCode);
-        Assert.Equal(RoomErrors.NotYourTurn, _rooms.ClaimBonus("guest").ErrorCode);
 
         Assert.True(_rooms.SkipSong("host").Ok);
-        Assert.Equal(BonusStates.Claimed, _rooms.ClaimBonus("host").Room!.Game!.Bonus);
-        Assert.Equal(GamePhases.Announce, _rooms.BuyCard("host").Room!.Game!.Phase);
+        Assert.Equal(GamePhases.Bonus, _rooms.BuyCard("host").Room!.Game!.Phase);
+        Assert.Equal(GamePhases.Announce, _rooms.AnswerBonus("host", true).Room!.Game!.Phase);
         Assert.Equal(RoomErrors.NotYourTurn, _rooms.EndAnnouncement("guest").ErrorCode);
         var bought = _rooms.EndAnnouncement("host").Room!.Game!;
         Assert.Equal(RevealOutcomes.Bought, bought.Reveal!.Outcome);

@@ -79,7 +79,9 @@ const el = {
   gameNext: $("#gameNext"), gameNextHint: $("#gameNextHint"),
   gameOver: $("#gameOver"), gameResult: $("#gameResult"), gameLobby: $("#gameLobby"), gameThinking: $("#gameThinking"),
   gameChips: $("#gameChips"), gameChipsText: $("#gameChipsText"), gameSkipSong: $("#gameSkipSong"), gameBuy: $("#gameBuy"),
-  gameBonus: $("#gameBonus"), gameBonusNote: $("#gameBonusNote"), gameBonusConfirm: $("#gameBonusConfirm"),
+  gameBonusAsk: $("#gameBonusAsk"), gameBonusAskText: $("#gameBonusAskText"), gameBonusAskHint: $("#gameBonusAskHint"),
+  gameBonusAskRow: $("#gameBonusAskRow"), gameBonusKnow: $("#gameBonusKnow"), gameBonusUnknown: $("#gameBonusUnknown"),
+  gameBonusSkip: $("#gameBonusSkip"), gameBonusNote: $("#gameBonusNote"), gameBonusConfirm: $("#gameBonusConfirm"),
   gameBonusYes: $("#gameBonusYes"), gameBonusNo: $("#gameBonusNo"), gameBonusQuestion: $("#gameBonusQuestion"),
   gameChallenge: $("#gameChallenge"), gameChallengeText: $("#gameChallengeText"), gameChallengeList: $("#gameChallengeList"),
   gameChallengeBtn: $("#gameChallengeBtn"), gamePass: $("#gamePass"), gameChallengeWait: $("#gameChallengeWait"),
@@ -685,8 +687,9 @@ function bindEvents() {
     "Song überspringen? Das kostet einen Chip, und du bekommst eine neue Karte."));
   el.gameBuy.addEventListener("click", () => gameCommand("BuyCard",
     "Karte kaufen? Das kostet drei Chips, und die Karte kommt ohne Anzweifeln an die richtige Stelle."));
-  el.gameBonus.addEventListener("click", () => gameCommand("ClaimBonus",
-    `${roomBonusText(online.room)} ansagen? Das machst du nach dem Legen, direkt vor dem Auflösen.`));
+  el.gameBonusKnow.addEventListener("click", () => gameCommand("AnswerBonus", null, true));
+  el.gameBonusUnknown.addEventListener("click", () => gameCommand("AnswerBonus", null, false));
+  el.gameBonusSkip.addEventListener("click", () => gameCommand("AnswerBonus", "Ohne Bonus weitermachen?", false));
   el.gameAnnounceDone.addEventListener("click", () => gameCommand("EndAnnouncement"));
   el.gameBonusYes.addEventListener("click", () => gameCommand("ConfirmBonus", null, true));
   el.gameBonusNo.addEventListener("click", () => gameCommand("ConfirmBonus", null, false));
@@ -1252,7 +1255,7 @@ async function loadCard(slug, number) {
 
 // Einzelspiel: Der Song startet nach dem Laden von selbst (User-Wunsch 2026-10-19), sobald dieses Gerät seit dem
 // Laden der Seite einmal getippt hat (unlockAudio, wie im Raum). Verweigert der Browser den Start, bleibt es bei
-// „Bereit … abspielen“, und bis zum Neuladen wird es nicht mehr versucht.
+// „Bereit … abspielen“, und bis zum nächsten Tipp wird es nicht mehr versucht.
 function autoStartSolo(myLoad) {
   const p = player();
   if (inGame() || !p || !autoplayHere() || myLoad !== state.loadToken) return;
@@ -1798,7 +1801,7 @@ const online = {
   readySeq: null,    // Ziehung, deren Song fertig vorbereitet ist
   audioUnlocked: false,  // Ton per Tipp freigeschaltet (unlockAudio), gilt bis zum Neuladen
   musicUnlocked: false,  // MusicKits deferPlayback im Tipp aufgerufen
-  autoplayRefused: false,  // seit dem Laden einmal ein Start ohne Tipp verweigert
+  autoplayRefused: false,  // seit dem letzten Tipp einen Start ohne Tipp verweigert
   playbackKey: null, // zuletzt umgesetzter Abspielstand (Rooms.playbackKey)
   pendingPlay: false,  // Spieler am Zug hat Play getippt; PlaySong geht raus, sobald sein Ton läuft
   songEnded: false,  // Song ist auf diesem Gerät zu Ende gelaufen
@@ -1954,6 +1957,15 @@ function reportFullSongs() {
 // für eigene Musikdateien schaltet filePlayer.unlock frei (SPEC 18.6); dafür braucht es MusicKit nicht. Kommt MusicKit
 // erst nach dem ersten Tipp, holt der nächste Tipp deferPlayback nach.
 function unlockAudio() {
+  // Hat das Gerät seit dem letzten Tipp einen Start ohne Tipp verweigert (iPhone nach dem Neuladen oder nach der
+  // Rückkehr aus dem Hintergrund), schaltet dieser Tipp neu frei und es versucht es wieder (User-Befund 2026-10-20:
+  // vorher blieb das bis zum Neuladen so, und am Zug startete der Song nie mehr von selbst).
+  if (online.autoplayRefused) {
+    online.autoplayRefused = false;
+    online.audioUnlocked = false;
+    online.musicUnlocked = false;
+    filePlayer.unlocked = false;
+  }
   filePlayer.unlock();
   if (state.music && !online.musicUnlocked) {
     online.musicUnlocked = true;
@@ -1972,9 +1984,9 @@ function unlockAudio() {
   }
 }
 
-// Startet dieses Gerät gerade Ton ohne Tipp? unlocked: so tun, als wäre schon getippt (hilft ein Tipp?).
-function autoplayHere(unlocked = online.audioUnlocked) {
-  return Rooms.canAutoplay({ unlocked, refusedNow: online.autoplayRefused });
+// Startet dieses Gerät gerade Ton ohne Tipp? Sonst hilft ein Tipp (unlockAudio).
+function autoplayHere() {
+  return Rooms.canAutoplay({ unlocked: online.audioUnlocked, refusedNow: online.autoplayRefused });
 }
 
 // Dem Raum melden, ob dieses Gerät Ton ohne Tipp startet. Kann es der Spieler am Zug nicht, startet er den Song mit
@@ -2226,14 +2238,15 @@ function renderGame(room, me, isHost) {
   syncPlayback();
   renderPlace(room, me);
   renderChips(room, me);
+  renderBonusAsk(room, me);
   renderAnnounce(room, me);
   renderChallenge(room, me);
   renderGameReveal(room, me);
   updateDeadline();
 }
 
-// Chips des Spielers am Zug (SPEC 17.6): Song überspringen, Karte kaufen, Bonus ansagen. Der Hinweis zum Bonus
-// steht für alle darunter.
+// Chips des Spielers am Zug (SPEC 17.6): Song überspringen, Karte kaufen. Der Hinweis zum Bonus steht für alle
+// darunter.
 function renderChips(room, me) {
   const chips = Rooms.chipActions(room, me);
   el.gameChips.hidden = !chips.show;
@@ -2242,16 +2255,22 @@ function renderChips(room, me) {
   el.gameSkipSong.disabled = !chips.skip.ok;
   el.gameBuy.hidden = !chips.buy.show;
   el.gameBuy.disabled = !chips.buy.ok;
-  el.gameBonus.hidden = !chips.bonus.show;
-  el.gameBonus.disabled = !chips.bonus.ok;
-  const what = roomBonusText(room);
-  el.gameBonus.textContent = chips.bonus.claimed ? `Angesagt: ${what}` : `Ich kenne ${what}`;
-  const bonus = Rooms.bonusState(room, me, what);
+  const bonus = Rooms.bonusState(room, me, roomBonusText(room));
   // Die Frage an die Spielleitung steht bei den Knöpfen unter Titel und Interpret, der Hinweis sonst über dem Legen.
   el.gameBonusNote.hidden = !bonus.text || bonus.confirm;
   el.gameBonusNote.textContent = bonus.text;
   el.gameBonusConfirm.hidden = !bonus.confirm;
   el.gameBonusQuestion.textContent = bonus.confirm ? bonus.text : "";
+}
+
+// Bonus-Frage nach dem Legen bzw. Kaufen: Ja/Nein für den Spieler am Zug, „Ohne Bonus weiter“ für die Spielleitung.
+function renderBonusAsk(room, me) {
+  const ask = Rooms.bonusAsk(room, me, roomBonusText(room));
+  el.gameBonusAsk.hidden = !ask.show;
+  el.gameBonusAskText.textContent = ask.text;
+  el.gameBonusAskHint.textContent = ask.hint;
+  el.gameBonusAskRow.hidden = !ask.answer;
+  el.gameBonusSkip.hidden = !ask.skip;
 }
 
 // Ansage für den Bonus (Titel und Interpret bzw. bonusText der Edition): eigener Schritt, bis der Spieler am Zug oder
@@ -2538,7 +2557,7 @@ function syncPlayback() {
   el.gameListen.hidden = true;
   const music = player();
   const me = online.seat.playerId;
-  const unlockHelps = !autoplayHere() && autoplayHere(true);
+  const unlockHelps = !autoplayHere();
   const offer = Rooms.listenOffer(online.room, me, { unlockHelps });
   if (!pb || !pb.playing) {
     if (music.isPlaying) music.pause().catch(() => {});
@@ -2548,8 +2567,8 @@ function syncPlayback() {
   }
   // Läuft schon an etwa der richtigen Stelle (etwa beim Spieler am Zug, der selbst gestartet hat): nichts tun.
   if (music.isPlaying && Math.abs(music.currentPlaybackTime - sharedSeconds()) < 1.5) return;
-  // Startet dieses Gerät erst nach einem Tipp (iPhone nach dem Neuladen ohne Tipp), gar nicht erst versuchen: Ein
-  // verweigerter Versuch merkte sich sonst „verweigert“ bis zum Neuladen, und auch der Tipp schaltete nicht mehr frei.
+  // Startet dieses Gerät erst nach einem Tipp (iPhone nach dem Neuladen ohne Tipp, oder es hat seit dem letzten Tipp
+  // schon einmal verweigert), gar nicht erst versuchen: Der Tipp auf „Mithören“ bzw. Play schaltet frei.
   // Andere Geräte versuchen es wie bisher; verweigern sie, kommt „Mithören“ über refusedStart.
   if (unlockHelps) {
     if (offer) offerListen(offer);
@@ -2614,7 +2633,7 @@ function playFileAt(seconds) {
 
 function refusedStart() {
   console.info("Ohrenzeuge: Kein Ton ohne Tipp, zeige „Mithören“.");
-  // Bis zum Neuladen merken: Ist dieses Gerät am Zug, wartet der Song dann auf sein Play.
+  // Bis zum nächsten Tipp merken (unlockAudio): Ist dieses Gerät bis dahin am Zug, wartet der Song auf sein Play.
   if (!online.autoplayRefused) {
     online.autoplayRefused = true;
     reportAutoplay();

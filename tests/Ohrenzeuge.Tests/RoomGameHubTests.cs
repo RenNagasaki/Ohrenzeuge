@@ -74,7 +74,7 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
     {
         await using var anna = await Device.ConnectAsync(factory);
         await using var ben = await Device.ConnectAsync(factory);
-        var settings = new { target = 5, turnSeconds = 60 };
+        var settings = new { target = 5, turnSeconds = 60, bonus = false };
         var created = await Do(anna, "CreateRoom", new { name = "Anna", editions = new[] { RoomGameFactory.Edition }, settings });
         var annaId = created.HostId;
         await Do(ben, "JoinRoom", created.Code, "Ben");
@@ -213,18 +213,20 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         var room = await Do(anna, "StartGame");
         Assert.All(room.Game!.Timelines, t => Assert.Equal(3, t.Chips));
 
-        // Zug 1: Anna überspringt den Song (1 Chip; ein angesagter Bonus verfällt mit der Karte), sagt den Bonus an
-        // und legt falsch. Ben zweifelt richtig an, Cleo will dieselbe Lücke (vergeben) und tippt „Kein Zweifel“.
+        // Zug 1: Anna überspringt den Song (1 Chip) und legt falsch. Das Spiel fragt sie, ob sie Titel und Interpret
+        // kennt: ja. Ben zweifelt richtig an, Cleo will dieselbe Lücke (vergeben) und tippt „Kein Zweifel“.
         // Die Karte geht an Ben.
-        Assert.Equal(GamePhases.Guess, (await Do(anna, "ClaimBonus")).Game!.Phase);
+        Assert.Equal(RoomErrors.WrongPhase, (await anna.Invoke("AnswerBonus", true)).ErrorCode);
         Assert.Equal(RoomErrors.WrongPhase, (await anna.Invoke("EndAnnouncement")).ErrorCode);
         var seq = room.Game.Draw!.Seq;
         room = await Do(anna, "SkipSong");
         Assert.Equal((seq + 1, annaId, 2), (room.Game!.Draw!.Seq, room.Game.Turn, Chips(room, annaId)));
-        Assert.Null(room.Game.Bonus);
-        await Do(anna, "ClaimBonus");
         room = await Do(anna, "PlaceCard", Gap(room, right: false));
-        Assert.Equal(GamePhases.Challenge, room.Game!.Phase);
+        Assert.Equal((GamePhases.Bonus, null), (room.Game!.Phase, room.Game.Deadline));
+        Assert.Equal(RoomErrors.WrongPhase, (await ben.Invoke("ChallengeCard", 0)).ErrorCode);
+        Assert.Equal(RoomErrors.NotYourTurn, (await ben.Invoke("AnswerBonus", false)).ErrorCode);
+        room = await Do(anna, "AnswerBonus", true);
+        Assert.Equal((GamePhases.Challenge, BonusStates.Claimed), (room.Game!.Phase, room.Game.Bonus));
         Assert.Equal(RoomErrors.OwnCard, (await anna.Invoke("ChallengeCard", 0)).ErrorCode);
         var drawn = room.Game.Draw!.Card;
         await Do(ben, "ChallengeCard", 0);
@@ -250,7 +252,8 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
         room = await Do(anna, "NextTurn");
         Assert.Equal(RoomErrors.NoChips, (await ben.Invoke("BuyCard")).ErrorCode);
         seq = room.Game!.Draw!.Seq;
-        room = await Do(ben, "PlaceCard", Gap(room, right: true));
+        await Do(ben, "PlaceCard", Gap(room, right: true));
+        room = await Do(ben, "AnswerBonus", false);
         await Do(anna, "PassChallenge");
         factory.Time.Now = DateTimeOffset.FromUnixTimeMilliseconds(room.Game!.Deadline!.Value) + TimeSpan.FromSeconds(1);
         var resolved = (await cleo.NextUpdate(r => r.Game?.Reveal?.Seq == seq)).Game!;
@@ -258,12 +261,14 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
 
         // Zug 3: Cleo kauft die Karte für 3 Chips.
         room = await Do(ben, "NextTurn");
-        room = await Do(cleo, "BuyCard");
+        Assert.Equal(GamePhases.Bonus, (await Do(cleo, "BuyCard")).Game!.Phase);
+        room = await Do(cleo, "AnswerBonus", false);
         Assert.Equal((RevealOutcomes.Bought, cleoId, 0), (room.Game!.Reveal!.Outcome, room.Game.Reveal.TakenBy, Chips(room, cleoId)));
 
         // Zug 4: Anna legt, die Spielleiterin löst auf, ohne auf die anderen zu warten.
         room = await Do(cleo, "NextTurn");
-        room = await Do(anna, "PlaceCard", Gap(room, right: true));
+        await Do(anna, "PlaceCard", Gap(room, right: true));
+        room = await Do(anna, "AnswerBonus", false);
         Assert.Equal(RoomErrors.NotHost, (await ben.Invoke("ResolveChallenges")).ErrorCode);
         room = await Do(anna, "ResolveChallenges");
         Assert.Equal(RevealOutcomes.Correct, room.Game!.Reveal!.Outcome);
@@ -276,6 +281,8 @@ public class RoomGameHubTests(RoomGameFactory factory) : IClassFixture<RoomGameF
             lock (device.Raw) messages.AddRange(device.Raw);
         Assert.Contains(messages, m => m.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.Object
             && g.GetProperty("phase").GetString() == GamePhases.Challenge);
+        Assert.Contains(messages, m => m.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.Object
+            && g.GetProperty("phase").GetString() == GamePhases.Bonus);
         foreach (var message in messages)
             Spoilers.AssertNone(message, RoomGameFactory.TitleOf, RoomGameFactory.ArtistOf);
 

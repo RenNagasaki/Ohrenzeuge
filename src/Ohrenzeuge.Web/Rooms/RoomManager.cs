@@ -67,7 +67,7 @@ public interface IRoomManager
     RoomResult BuyCard(string connectionId);
 
     /// <summary>Nur der Spieler am Zug, vor dem Auflösen: „Ich kenne Titel und Interpret“.</summary>
-    RoomResult ClaimBonus(string connectionId);
+    RoomResult AnswerBonus(string connectionId, bool knows);
 
     /// <summary>Spieler am Zug oder Spielleiter, während der Ansage: fertig, jetzt wird aufgelöst.</summary>
     RoomResult EndAnnouncement(string connectionId);
@@ -355,8 +355,16 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     public RoomResult BuyCard(string connectionId) =>
         GameAction(connectionId, null, (_, player, game) => game.BuyCard(player.Id));
 
-    public RoomResult ClaimBonus(string connectionId) =>
-        GameAction(connectionId, null, (_, player, game) => game.ClaimBonus(player.Id));
+    // Ja/Nein nur der Spieler am Zug; der Spielleiter kann ohne Bonus weitermachen (etwa wenn der nicht reagiert).
+    public RoomResult AnswerBonus(string connectionId, bool knows) =>
+        GameAction(connectionId, null, (room, player, game) =>
+        {
+            if (game.Phase != GamePhases.Bonus)
+                return RoomErrors.WrongPhase;
+            if (game.Turn != player.Id && !(room.Host == player && !knows))
+                return RoomErrors.NotYourTurn;
+            return game.AnswerBonus(knows);
+        });
 
     public RoomResult EndAnnouncement(string connectionId) =>
         GameAction(connectionId, null, (room, player, game) =>
@@ -422,6 +430,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     private static string GameError(string code, Game game) => code switch
     {
         RoomErrors.NotYourTurn when game.Phase == GamePhases.Reveal => "Weiter geht es mit dem nächsten Spieler oder dem Spielleiter.",
+        RoomErrors.NotYourTurn when game.Phase == GamePhases.Bonus => "Die Frage beantwortet der Spieler am Zug.",
         RoomErrors.NotYourTurn when game.Phase == GamePhases.Announce => "Weiter geht es, wenn der Spieler am Zug oder der Spielleiter die Ansage beendet.",
         RoomErrors.NotYourTurn => "Du bist nicht am Zug.",
         RoomErrors.InvalidGap => "Diese Lücke gibt es in der Zeitleiste nicht.",
@@ -436,6 +445,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         _ => game.Phase switch
         {
             GamePhases.Guess => "Erst muss die Karte gelegt werden.",
+            GamePhases.Bonus => "Die Karte liegt schon; gleich wird angezweifelt.",
             GamePhases.Challenge => "Die Karte liegt schon; gerade wird angezweifelt.",
             GamePhases.Reveal => "Die Karte ist schon aufgelöst.",
             _ => "Das Spiel ist vorbei.",

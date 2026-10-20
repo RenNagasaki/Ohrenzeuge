@@ -167,6 +167,16 @@
         </button>
       </div>
       <p class="game-thinking" id="gameThinking" aria-live="polite" hidden></p>
+      <!-- Bonus-Frage: nach dem Legen bzw. Kaufen, vor dem Anzweifeln; Ja/Nein nur der Spieler am Zug. -->
+      <section class="game-announce" id="gameBonusAsk" aria-labelledby="gameBonusAskText" hidden>
+        <p id="gameBonusAskText" class="game-announce-text" aria-live="polite"></p>
+        <p id="gameBonusAskHint" class="game-announce-hint"></p>
+        <div class="game-chips-row" id="gameBonusAskRow">
+          <button id="gameBonusKnow" class="btn btn-primary" type="button">Ja</button>
+          <button id="gameBonusUnknown" class="btn btn-quiet" type="button">Nein</button>
+        </div>
+        <button id="gameBonusSkip" class="btn btn-quiet btn-wide" type="button" hidden>Ohne Bonus weiter</button>
+      </section>
       <!-- Ansage (Bonus): eigener Schritt vor dem Auflösen, ohne Frist; weiter mit dem Spieler am Zug oder dem Spielleiter. -->
       <section class="game-announce" id="gameAnnounce" aria-labelledby="gameAnnounceText" hidden>
         <p id="gameAnnounceText" class="game-announce-text" aria-live="polite"></p>
@@ -180,14 +190,13 @@
         <button id="gamePlaceBtn" class="btn btn-primary btn-wide" type="button" disabled>Erst eine Lücke wählen</button>
         <p id="gamePlaceInfo" class="room-status" aria-live="polite"></p>
       </section>
-      <!-- Chips (10e): nur der Spieler am Zug. Überspringen und Kaufen vor dem Legen, Bonus bis zum Auflösen. -->
+      <!-- Chips (10e): nur der Spieler am Zug, vor dem Legen. Den Bonus fragt das Spiel nach dem Legen ab (#gameBonusAsk). -->
       <section class="game-chips" id="gameChips" aria-labelledby="gameChipsText" hidden>
         <p id="gameChipsText" class="game-chips-text"></p>
         <div class="game-chips-row">
           <button id="gameSkipSong" class="btn btn-quiet" type="button">Song überspringen (1 Chip)</button>
           <button id="gameBuy" class="btn btn-quiet" type="button">Karte kaufen (3 Chips)</button>
         </div>
-        <button id="gameBonus" class="btn btn-quiet btn-wide" type="button">Ich kenne Titel und Interpret</button>
       </section>
       <p class="game-bonus-note" id="gameBonusNote" aria-live="polite" hidden></p>
       <!-- Anzweifeln (10e): nach dem Legen, bis alle entschieden haben, der Spielleiter auflöst oder die Frist um ist. -->

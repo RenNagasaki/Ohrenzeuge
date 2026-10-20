@@ -51,9 +51,10 @@ public sealed record GameRules(
 /// ruft nur unter seinem Lock auf), Zeit über <see cref="TimeProvider"/>, Zufall über <see cref="IGameRandom"/>, damit
 /// sich alles mit xUnit festnageln lässt.
 /// <para>
-/// Ein Zug: <see cref="GamePhases.Guess"/> (Song läuft, der Spieler am Zug legt) → <see cref="GamePhases.Challenge"/>
+/// Ein Zug: <see cref="GamePhases.Guess"/> (Song läuft, der Spieler am Zug legt) → <see cref="GamePhases.Bonus"/>
+/// (nur mit der Bonus-Regel: das Spiel fragt ihn, ob er Titel und Interpret kennt) → <see cref="GamePhases.Challenge"/>
 /// (gelegt; die anderen zweifeln an oder tippen „Kein Zweifel“) → <see cref="GamePhases.Reveal"/> (aufgelöst, der Song
-/// läuft weiter) → <see cref="NextTurn"/>. Hat der Spieler am Zug den Bonus angesagt, kommt vor dem Auflösen
+/// läuft weiter) → <see cref="NextTurn"/>. Hat er mit „Ja“ geantwortet, kommt vor dem Auflösen
 /// <see cref="GamePhases.Announce"/>: Er sagt Titel und Interpret an, bis er oder der Spielleiter
 /// <see cref="EndAnnouncement"/> tippt. Kaufen und eine abgelaufene Zugfrist lösen ohne Anzweifeln auf. Das Spiel
 /// endet in <see cref="GamePhases.Over"/>. Methoden mit Rückgabe <c>string?</c> liefern eine Kennung aus
@@ -83,6 +84,7 @@ public sealed class Game
     private DateTimeOffset? _challengeEndsAt;  // nur in Challenge mit Frist
     private string? _bonus;
     private Action? _afterAnnouncement;        // nur in Announce: das aufgeschobene Auflösen
+    private Action? _afterBonus;               // nur in Bonus: weiter nach der Antwort (Anzweifeln bzw. Kauf auflösen)
     private readonly Func<string, bool> _autoStart;    // Startet der Song für diesen Spieler am Zug von selbst?
     private bool _playing;                     // Abspielstand der aktuellen Karte für alle Geräte
     private DateTimeOffset _playStart;         // wenn _playing: Zeitpunkt der Position 0
@@ -196,11 +198,30 @@ public sealed class Game
 
         _placedGap = gap;
         _selection = null;
+        AskBonus(OpenChallenge);
+        return null;
+    }
+
+    // Anzweifeln öffnen; die Frist läuft ab jetzt (nach der Bonus-Frage).
+    private void OpenChallenge()
+    {
         _phase = GamePhases.Challenge;
         _challengeEndsAt = _rules.ChallengeTime > TimeSpan.Zero ? _time.GetUtcNow() + _rules.ChallengeTime : null;
         if (AllDecided())   // niemand sonst mehr im Spiel
             ResolveChallenges();
-        return null;
+    }
+
+    // Nach dem Legen bzw. Kaufen fragt das Spiel den Spieler am Zug, ob er Titel und Interpret kennt (User-Entscheidung
+    // 2026-10-20, ersetzt den Knopf „Ich kenne …“). Ohne Bonus-Regel geht es gleich weiter.
+    private void AskBonus(Action next)
+    {
+        if (!_rules.Bonus)
+        {
+            next();
+            return;
+        }
+        _afterBonus = next;
+        _phase = GamePhases.Bonus;
     }
 
     /// <summary>
@@ -311,32 +332,31 @@ public sealed class Game
         if (_chips[playerId] < GameRules.BuyCardCost)
             return RoomErrors.NoChips;
         _chips[playerId] -= GameRules.BuyCardCost;
-        Conclude(() =>
+        _selection = null;
+        AskBonus(() => Conclude(() =>
         {
             var gap = InsertSorted(_timelines[playerId], _current!.Card);
             Resolve(RevealOutcomes.Bought, gap, playerId, []);
             if (_timelines[playerId].Count >= _rules.Target)
                 Finish(GameEndReasons.Target, [playerId]);
-        });
+        }));
         return null;
     }
 
     /// <summary>
-    /// „Ich kenne Titel und Interpret“: der Spieler am Zug, vor dem Auflösen, einmal je Karte. Ändert am Legen nichts,
-    /// die Frist läuft weiter; angesagt wird erst in <see cref="GamePhases.Announce"/> direkt vor dem Auflösen
-    /// (User-Entscheidung 16.10.2026: eine Ansage mitten im Legen verlängerte die Bedenkzeit).
+    /// Antwort auf „Kennst du Titel und Interpret?“ in <see cref="GamePhases.Bonus"/> (wer antworten darf, prüft der
+    /// <see cref="RoomManager"/>). Ja: angesagt wird erst in <see cref="GamePhases.Announce"/> nach dem Anzweifeln,
+    /// direkt vor dem Auflösen (User-Entscheidung 16.10.2026: Titel und Interpret helfen sonst den Anzweiflern).
+    /// Danach geht es weiter wie ohne Frage.
     /// </summary>
-    public string? ClaimBonus(string playerId)
+    public string? AnswerBonus(bool knows)
     {
-        if (!_rules.Bonus)
-            return RoomErrors.RuleOff;
-        if (_phase is not (GamePhases.Guess or GamePhases.Challenge) || _current is null)
+        if (_phase != GamePhases.Bonus || _afterBonus is not { } next)
             return RoomErrors.WrongPhase;
-        if (playerId != Turn)
-            return RoomErrors.NotYourTurn;
-        if (_bonus is not null)
-            return RoomErrors.AlreadyDecided;
-        _bonus = BonusStates.Claimed;
+        _afterBonus = null;
+        if (knows)
+            _bonus = BonusStates.Claimed;
+        next();
         return null;
     }
 
@@ -497,7 +517,7 @@ public sealed class Game
                 ResolveChallenges();
             return;
         }
-        if (_phase is GamePhases.Guess or GamePhases.Challenge or GamePhases.Announce)
+        if (_phase is GamePhases.Guess or GamePhases.Bonus or GamePhases.Challenge or GamePhases.Announce)
         {
             foreach (var challenge in _challenges)
                 _chips[challenge.PlayerId] += GameRules.ChallengeCost;
@@ -536,7 +556,7 @@ public sealed class Game
                 : new PlaybackView(false, null, (long)_playPosition.TotalMilliseconds));
 
     // Gelegt, aber noch nicht aufgelöst: Die Ansage zeigt weiter, wo gelegt und angezweifelt wurde.
-    private bool AfterPlacing => _phase is GamePhases.Challenge or GamePhases.Announce;
+    private bool AfterPlacing => _phase is GamePhases.Bonus or GamePhases.Challenge or GamePhases.Announce;
 
     // Zeitleisten sind aufgedeckt (SPEC 17.4): Jahr, Titel und Interpret dürfen an alle. Die gelegte, noch nicht
     // aufgelöste Karte steht nicht darin, nur ihre Lücke (GameView.PlacedGap).
@@ -631,6 +651,7 @@ public sealed class Game
         _reveal = null;
         _bonus = null;
         _afterAnnouncement = null;
+        _afterBonus = null;
         // Die Position zählt ab Song-Anfang; mit Zufallsstück steht sie zum Startsignal an dessen Anfang.
         var clipStart = TimeSpan.FromMilliseconds(clip?.StartMs ?? 0);
         _playing = card is not null && _autoStart(player);

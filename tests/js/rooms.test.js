@@ -363,19 +363,36 @@ test("Einstellungen: Anzweifeln ohne Frist oder 10–30 s", () => {
   assert.equal(Rooms.chipText(0), "0 Chips");
 });
 
-test("chipActions: Überspringen und Kaufen vor dem Legen, Bonus bis zum Auflösen, nur für den Spieler am Zug", () => {
+test("chipActions: Überspringen und Kaufen nur vor dem Legen, nur für den Spieler am Zug", () => {
   const two = Rooms.chipActions(withChips({}), "b");
   assert.equal(two.text, "Du hast 2 Chips.");
-  assert.deepEqual([two.skip, two.buy, two.bonus], [{ show: true, ok: true }, { show: true, ok: false }, { show: true, ok: true, claimed: false }]);
+  assert.deepEqual([two.skip, two.buy], [{ show: true, ok: true }, { show: true, ok: false }]);
+  assert.equal(two.bonus, undefined);   // den Bonus fragt das Spiel nach dem Legen ab
   assert.equal(Rooms.chipActions(withChips({}, { a: 0, b: 3, c: 0 }), "b").buy.ok, true);
   assert.equal(Rooms.chipActions(withChips({}, { a: 0, b: 0, c: 0 }), "b").skip.ok, false);
   assert.equal(Rooms.chipActions(withChips({ settings: { buyCard: false } }), "b").buy.show, false);
-  assert.equal(Rooms.chipActions(withChips({ settings: { bonus: false } }), "b").bonus.show, false);
   assert.equal(Rooms.chipActions(withChips({}), "a").show, false);
-
-  const claimed = Rooms.chipActions(challenging({ bonus: "claimed" }), "b");
-  assert.deepEqual([claimed.skip.show, claimed.buy.show, claimed.bonus], [false, false, { show: true, ok: false, claimed: true }]);
+  assert.equal(Rooms.chipActions(challenging({}), "b").show, false);
+  assert.equal(Rooms.chipActions(withChips({ phase: "bonus", placedGap: 1 }), "b").show, false);
   assert.equal(Rooms.chipActions(withChips({ phase: "reveal" }), "b").show, false);
+});
+
+test("bonusAsk: nach dem Legen Ja/Nein für den Spieler am Zug, Spielleitung kann ohne Bonus weiter", () => {
+  const asking = withChips({ phase: "bonus", placedGap: 1 });
+  const ben = Rooms.bonusAsk(asking, "b");
+  assert.deepEqual([ben.show, ben.text, ben.answer, ben.skip], [true, "Kennst du Titel und Interpret?", true, false]);
+  assert.equal(ben.hint, "Bei Ja sagst du es nach dem Anzweifeln laut an. Stimmt es, gibt es einen Chip.");
+  const anna = Rooms.bonusAsk(asking, "a");
+  assert.deepEqual([anna.text, anna.answer, anna.skip], ["Kennt Ben Titel und Interpret?", false, true]);
+  const cleo = Rooms.bonusAsk(asking, "c");
+  assert.deepEqual([cleo.answer, cleo.skip, cleo.hint], [false, false, "Gleich geht es mit dem Anzweifeln weiter."]);
+  assert.equal(Rooms.bonusAsk(asking, "b", "Interpret und Film/Serie").text, "Kennst du Interpret und Film/Serie?");
+  assert.equal(Rooms.bonusAsk(withChips({}), "b").show, false);
+  assert.equal(Rooms.bonusAsk(challenging({}), "b").show, false);
+  // Anzweifeln und Countdown kommen erst nach der Antwort.
+  assert.equal(Rooms.challengeState(asking, "a").show, false);
+  assert.equal(Rooms.canChallenge(asking, "a"), false);
+  assert.equal(Rooms.deadlineState({ ...asking, settings: { turnSeconds: 60, challengeSeconds: 15 } }, "a", 0, 0), null);
 });
 
 test("challengeState: Text je Rolle, wer noch überlegt, wer auflösen darf", () => {
@@ -415,8 +432,8 @@ test("challengeSlots: gelegte und vergebene Lücken gesperrt, freie wählbar, nu
 
 test("bonusState: Hinweis vor dem Auflösen, Bestätigung nur für den Spielleiter", () => {
   assert.deepEqual(Rooms.bonusState(withChips({}), "a"), { text: "", confirm: false });
-  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "a").text, "Ben sagt vor dem Auflösen Titel und Interpret an.");
-  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "b").text, "Du sagst Titel und Interpret vor dem Auflösen an.");
+  assert.equal(Rooms.bonusState(challenging({ bonus: "claimed" }), "a").text, "Ben sagt nach dem Anzweifeln Titel und Interpret an.");
+  assert.equal(Rooms.bonusState(challenging({ bonus: "claimed" }), "b").text, "Du sagst Titel und Interpret nach dem Anzweifeln an.");
   assert.equal(Rooms.bonusState(withChips({ bonus: "claimed", phase: "announce" }), "a").text, "");
   const revealed = (bonus) => withChips({ phase: "reveal", bonus, reveal: { playerId: "b", outcome: "correct" } });
   assert.deepEqual(Rooms.bonusState(revealed("claimed"), "a"), { text: "Hat Ben Titel und Interpret richtig angesagt?", confirm: true });
@@ -448,7 +465,7 @@ test("Bonus je Edition: bonusTextFor, bonusLine und die Texte", () => {
   assert.ok(Rooms.settingsSummary(Rooms.DEFAULT_SETTINGS).includes("Bonus-Chip für Titel und Interpret"));
 
   const what = "Interpret und Film/Serie";
-  assert.equal(Rooms.bonusState(withChips({ bonus: "claimed" }), "b", what).text, "Du sagst Interpret und Film/Serie vor dem Auflösen an.");
+  assert.equal(Rooms.bonusState(challenging({ bonus: "claimed" }), "b", what).text, "Du sagst Interpret und Film/Serie nach dem Anzweifeln an.");
   const revealed = withChips({ phase: "reveal", bonus: "claimed", reveal: { playerId: "b", outcome: "correct" } });
   assert.equal(Rooms.bonusState(revealed, "a", what).text, "Hat Ben Interpret und Film/Serie richtig angesagt?");
   const announce = withChips({ phase: "announce", bonus: "claimed", placedGap: 1 });
@@ -531,7 +548,7 @@ test("listenOffer: „Mithören“ für Mitspieler ohne Autoplay", () => {
 
 test("announceState: Schritt vor dem Auflösen, beenden dürfen Spieler am Zug und Spielleitung", () => {
   const room = (changes) => withChips({ phase: "announce", bonus: "claimed", placedGap: 1, ...changes });
-  assert.equal(Rooms.announceState(withChips({ bonus: "claimed" }), "b").show, false);   // Legen läuft weiter
+  assert.equal(Rooms.announceState(challenging({ bonus: "claimed" }), "b").show, false);   // erst nach dem Anzweifeln
   const ben = Rooms.announceState(room({}), "b");
   assert.deepEqual([ben.show, ben.text, ben.canEnd, ben.button], [true, "Sag jetzt Titel und Interpret laut an.", true, "Ansage fertig"]);
   assert.equal(ben.hint, "Lass dir Zeit. Tippe „Ansage fertig“, dann wird aufgelöst.");

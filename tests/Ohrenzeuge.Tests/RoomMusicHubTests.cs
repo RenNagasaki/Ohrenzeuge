@@ -99,6 +99,7 @@ public class RoomMusicHubTests(RoomMusicFactory factory) : IClassFixture<RoomMus
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync("/" + draw.Audio + "/cover")).StatusCode);
 
         await Do(anna, "PlaceCard", 0);
+        await Do(anna, "AnswerBonus", false);
         var reveal = (await Do(ben, "PassChallenge")).Game!.Reveal!;
         Assert.True(reveal.File);
         Assert.Equal(("Zwei", draw.Audio + "/cover"), (reveal.Title, reveal.Cover));

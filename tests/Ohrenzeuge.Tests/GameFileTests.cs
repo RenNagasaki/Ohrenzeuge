@@ -34,7 +34,7 @@ public class GameFileTests
     // A zieht die drittletzte.
     private Game Start(IReadOnlyList<DeckCard> deck, bool clips = false, Func<string, bool>? autoStart = null, IGameRandom? random = null) =>
         Game.Start(["A", "B"], deck, _time, random ?? new ScriptedRandom(),
-            new GameRules(10, TimeSpan.Zero, Lead, FileClips: clips), autoStart);
+            new GameRules(10, TimeSpan.Zero, Lead, Bonus: false, FileClips: clips), autoStart);
 
     [Theory]
     [InlineData(200_000, 0, 5_000, 35_000)]          // frühester Start: nie die ersten 5 s

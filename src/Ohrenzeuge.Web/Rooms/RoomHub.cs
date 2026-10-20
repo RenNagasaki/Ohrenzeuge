@@ -127,8 +127,11 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// <summary>Spieler am Zug: Karte kaufen (3 Chips), sie kommt ohne Anzweifeln an die richtige Stelle.</summary>
     public Task<HubReply> BuyCard() => Publish(rooms.BuyCard(Context.ConnectionId));
 
-    /// <summary>Spieler am Zug: „Ich kenne Titel und Interpret“; der Spielleiter bestätigt nach dem Auflösen.</summary>
-    public Task<HubReply> ClaimBonus() => Publish(rooms.ClaimBonus(Context.ConnectionId));
+    /// <summary>
+    /// Spieler am Zug nach dem Legen bzw. Kaufen: „Kennst du Titel und Interpret?“ Ja/Nein; der Spielleiter kann mit
+    /// Nein weitermachen. Den Bonus bestätigt der Spielleiter nach dem Auflösen.
+    /// </summary>
+    public Task<HubReply> AnswerBonus(bool knows) => Publish(rooms.AnswerBonus(Context.ConnectionId, knows));
 
     /// <summary>Spieler am Zug oder Spielleiter: Ansage fertig, jetzt wird aufgelöst.</summary>
     public Task<HubReply> EndAnnouncement() => Publish(rooms.EndAnnouncement(Context.ConnectionId));

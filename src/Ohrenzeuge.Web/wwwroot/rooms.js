@@ -473,25 +473,42 @@
     };
   }
 
-  // Chip-Knöpfe des Spielers am Zug: vor dem Legen Song überspringen und Karte kaufen, bis zum Auflösen der Bonus.
+  // Chip-Knöpfe des Spielers am Zug, nur vor dem Legen: Song überspringen und Karte kaufen. Den Bonus fragt das Spiel
+  // nach dem Legen ab (bonusAsk).
   function chipActions(room, me) {
     const game = room.game;
     const s = room.settings || DEFAULT_SETTINGS;
-    const none = { show: false, chips: 0, text: "", skip: { show: false, ok: false }, buy: { show: false, ok: false }, bonus: { show: false, ok: false, claimed: false } };
-    if (!game || game.turn !== me || !game.draw || !(game.phase === "guess" || game.phase === "challenge")) return none;
+    const none = { show: false, chips: 0, text: "", skip: { show: false, ok: false }, buy: { show: false, ok: false } };
+    if (!game || game.turn !== me || !game.draw || game.phase !== "guess") return none;
     const chips = chipsOf(game, me);
-    const guess = game.phase === "guess";
     return {
       show: true, chips,
       text: `Du hast ${chipText(chips)}.`,
-      skip: { show: guess, ok: guess && chips >= COSTS.skipSong },
-      buy: { show: guess && !!s.buyCard, ok: guess && !!s.buyCard && chips >= COSTS.buyCard },
-      bonus: { show: !!s.bonus, ok: !!s.bonus && !game.bonus, claimed: game.bonus === "claimed" },
+      skip: { show: true, ok: chips >= COSTS.skipSong },
+      buy: { show: !!s.buyCard, ok: !!s.buyCard && chips >= COSTS.buyCard },
     };
   }
 
-  // Ansage (Schritt announce, User-Entscheidung 16.10.2026): nur nach „Ich kenne Titel und Interpret“ (bzw. dem
-  // bonusText der Edition), nach dem Legen und Anzweifeln, direkt vor dem Auflösen. Ohne Frist; weiter geht es, wenn
+  // Bonus-Frage (Schritt bonus, User-Entscheidung 2026-10-20, ersetzt den Knopf „Ich kenne …“): Nach dem Legen bzw.
+  // Kaufen fragt das Spiel den Spieler am Zug, ob er Titel und Interpret (bzw. den bonusText der Edition) kennt. Ja
+  // heißt: nach dem Anzweifeln ansagen. Ohne Frist; die Spielleitung kann ohne Bonus weitermachen.
+  function bonusAsk(room, me, what = DEFAULT_BONUS_TEXT) {
+    const game = room.game;
+    const none = { show: false, text: "", hint: "", answer: false, skip: false };
+    if (!game || game.phase !== "bonus") return none;
+    if (game.turn === me) {
+      return { show: true, text: `Kennst du ${what}?`,
+        hint: "Bei Ja sagst du es nach dem Anzweifeln laut an. Stimmt es, gibt es einen Chip.", answer: true, skip: false };
+    }
+    const host = room.hostId === me;
+    return { show: true, text: `Kennt ${playerName(room, game.turn)} ${what}?`,
+      hint: host ? "Gleich geht es mit dem Anzweifeln weiter. Kommt keine Antwort, mach ohne Bonus weiter."
+        : "Gleich geht es mit dem Anzweifeln weiter.",
+      answer: false, skip: host };
+  }
+
+  // Ansage (Schritt announce, User-Entscheidung 16.10.2026): nur nach „Ja“ auf die Bonus-Frage (Titel und Interpret
+  // bzw. bonusText der Edition), nach dem Anzweifeln, direkt vor dem Auflösen. Ohne Frist; weiter geht es, wenn
   // der Spieler am Zug oder der Spielleiter tippt.
   function announceState(room, me, what = DEFAULT_BONUS_TEXT) {
     const game = room.game;
@@ -518,7 +535,7 @@
       case "claimed":
         if (game.phase === "announce") return { text: "", confirm: false };   // steht groß in announceState
         if (game.phase !== "reveal") {
-          return { text: mine ? `Du sagst ${what} vor dem Auflösen an.` : `${name} sagt vor dem Auflösen ${what} an.`, confirm: false };
+          return { text: mine ? `Du sagst ${what} nach dem Anzweifeln an.` : `${name} sagt nach dem Anzweifeln ${what} an.`, confirm: false };
         }
         if (host) return { text: mine ? `Hast du ${what} richtig angesagt? Bestätige selbst.` : `Hat ${name} ${what} richtig angesagt?`, confirm: true };
         return { text: mine ? "Der Spielleiter bestätigt gleich deinen Bonus." : `Der Spielleiter bestätigt gleich den Bonus von ${name}.`, confirm: false };
@@ -624,7 +641,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
-    challengeSlots, challengeState, chipActions, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,
