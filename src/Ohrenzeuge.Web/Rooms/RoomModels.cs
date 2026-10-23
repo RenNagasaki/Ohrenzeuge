@@ -204,6 +204,7 @@ public static class RoomErrors
     public const string OnlyTurnPlays = "only-turn-plays";
     public const string LocalRoom = "local-room";
     public const string NotLocal = "not-local";
+    public const string ChipLimit = "chip-limit";
 }
 
 /// <summary>Warum ein Gerät seinen Platz oder den Raum verliert.</summary>

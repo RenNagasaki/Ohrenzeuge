@@ -144,9 +144,9 @@
       const own = (game.challenges || []).find((c) => c.playerId === id);
       const passed = (game.passed || []).includes(id);
       const chips = chipsOf(game, id);
-      const status = own ? "challenge" : passed ? "pass" : "open";
+      const status = own ? "challenge" : passed ? "pass" : chips < COSTS.challenge ? "none" : "open";
       const text = own ? `zweifelt an: ${gapLabel(line, own.gap)}` : passed ? "kein Zweifel"
-        : chips < COSTS.challenge ? "keine Chips" : "";
+        : status === "none" ? "keine Chips" : "";
       return { id, name: playerName(room, id), chips, status, text, selected: id === selected };
     });
   }
@@ -502,8 +502,10 @@
 
   const chipsOf = (game, id) => ((game.timelines || []).find((t) => t.playerId === id) || { chips: 0 }).chips || 0;
 
-  // Hat der Spieler beim Anzweifeln schon entschieden (angezweifelt oder „Kein Zweifel“)?
-  const decided = (game, id) => (game.passed || []).includes(id) || (game.challenges || []).some((c) => c.playerId === id);
+  // Muss der Spieler beim Anzweifeln nicht (mehr) entscheiden? Angezweifelt, „Kein Zweifel“ getippt oder ohne Chip
+  // (User-Entscheidung 2026-10-23: wer keinen Chip hat, muss nicht „Kein Zweifel“ tippen; wie Game.AllDecided).
+  const decided = (game, id) => (game.passed || []).includes(id) || (game.challenges || []).some((c) => c.playerId === id)
+    || chipsOf(game, id) < COSTS.challenge;
 
   // Darf ich gerade anzweifeln? Nicht meine Karte, noch nicht entschieden, mindestens ein Chip.
   function canChallenge(room, me) {
@@ -546,8 +548,8 @@
     let text;
     if (mine) text = `Du hast gelegt: ${where}. Jetzt dürfen die anderen anzweifeln.`;
     else if (own) text = `${name} hat gelegt: ${where}. Du zweifelst an: ${gapLabel(line, own.gap)}.`;
-    else if (decided(game, me)) text = `${name} hat gelegt: ${where}. Du zweifelst nicht.`;
     else if (!game.order.includes(me)) text = `${name} hat gelegt: ${where}.`;
+    else if ((game.passed || []).includes(me)) text = `${name} hat gelegt: ${where}. Du zweifelst nicht.`;
     else if (chipsOf(game, me) < COSTS.challenge) text = `${name} hat gelegt: ${where}. Du hast keine Chips zum Anzweifeln.`;
     else text = `${name} hat gelegt: ${where}. Zweifelst du? Wähle eine andere Lücke (${chipText(COSTS.challenge)}).`;
     const open = game.order.filter((id) => id !== game.turn && !decided(game, id));
@@ -558,6 +560,17 @@
       resolve: room.hostId === me,
       waiting: open.length ? `Noch unentschieden: ${names(room, open)}.` : "",
     };
+  }
+
+  // „−“/„+“ neben den Chips eines Spielers (User-Wunsch 2026-10-23): Die Spielleitung gibt oder nimmt jederzeit bis
+  // zum Spielende Chips, etwa nach einer Fehlbedienung oder für eigene Sonderregeln; 0 bis Höchstmaß wie Game.AdjustChips.
+  function chipAdjust(room, me, playerId) {
+    const game = room && room.game;
+    const none = { show: false, minus: false, plus: false };
+    if (!game || game.phase === "over" || room.hostId !== me || !game.order.includes(playerId)) return none;
+    const chips = chipsOf(game, playerId);
+    const max = (room.settings || DEFAULT_SETTINGS).maxChips;
+    return { show: true, minus: chips > 0, plus: chips < max };
   }
 
   // Chip-Knöpfe des Spielers am Zug, nur vor dem Legen: Song überspringen und Karte kaufen. Den Bonus fragt das Spiel
@@ -752,11 +765,12 @@
   function chipRules(s, bonusTexts) {
     const items = [
       `Jeder hat zu Beginn ${chipText(s.startChips)}, höchstens ${chipText(s.maxChips)}.`,
-      `Anzweifeln (${chipText(COSTS.challenge)}): Nach dem Legen wählen die anderen eine andere Lücke. Liegt der Spieler am Zug falsch, bekommt der erste Anzweifler mit richtiger Lücke die Karte.`,
+      `Anzweifeln (${chipText(COSTS.challenge)}): Nach dem Legen wählen die anderen eine andere Lücke. Liegt der Spieler am Zug falsch, bekommt der erste Anzweifler mit richtiger Lücke die Karte. Wer keinen Chip hat, muss nicht entscheiden.`,
       `Song überspringen (${chipText(COSTS.skipSong)}): Der Spieler am Zug bekommt eine neue Karte, der Zug bleibt.`,
     ];
     if (s.buyCard) items.push(`Karte kaufen (${chipText(COSTS.buyCard)}): Die Karte kommt ohne Anzweifeln an die richtige Stelle.`);
     if (s.bonus) items.push(`${bonusLine(bonusTexts)}: Nach dem Legen fragt das Spiel, ob du es weißt; bei Ja sagst du es nach dem Anzweifeln an, stimmt es, gibt es einen Chip.`);
+    items.push("Die Spielleitung kann jederzeit Chips geben oder nehmen, etwa nach einem Fehltipp oder für eigene Sonderregeln.");
     return items;
   }
 
@@ -823,7 +837,7 @@
 
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, DEFAULT_LOCAL_SETTINGS, MIN_PLAYERS, MAX_PLAYERS, readLocalNames, isLocal,
-    localView, localDeciders, nextDecider, appleInPlay, rulesSections, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, canChallenge,
+    localView, localDeciders, nextDecider, appleInPlay, rulesSections, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, chipAdjust, canChallenge,
     challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, soundHere, hostAudioNote, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,

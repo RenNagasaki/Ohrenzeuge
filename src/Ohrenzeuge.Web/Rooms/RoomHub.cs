@@ -191,6 +191,9 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// <summary>Spielleiter: Bonus bestätigen (+1 Chip) oder ablehnen.</summary>
     public Task<HubReply> ConfirmBonus(bool confirmed) => Publish(rooms.ConfirmBonus(Context.ConnectionId, confirmed));
 
+    /// <summary>Spielleiter: einem Spieler Chips geben (<paramref name="delta"/> &gt; 0) oder nehmen, jederzeit im Spiel.</summary>
+    public Task<HubReply> AdjustChips(string? playerId, int delta) => Publish(rooms.AdjustChips(Context.ConnectionId, playerId, delta));
+
     public Task<HubReply> SkipTurn() => Publish(rooms.Skip(Context.ConnectionId));
 
     public Task<HubReply> EndGame() => Publish(rooms.End(Context.ConnectionId));

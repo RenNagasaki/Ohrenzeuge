@@ -2173,6 +2173,8 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
     name.appendChild(list);
   }
   li.appendChild(name);
+  const adjust = Rooms.chipAdjust(room, me, player.id);
+  if (adjust.show) li.appendChild(chipStepper(player, adjust));
   if (player.isHost && !local) {
     const tag = document.createElement("span");
     tag.className = "room-tag";
@@ -2190,6 +2192,23 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
     li.appendChild(kick);
   }
   return li;
+}
+
+// „−“/„+“ für die Spielleitung: Chips jederzeit geben oder nehmen (Fehlbedienung, eigene Sonderregeln).
+function chipStepper(player, adjust) {
+  const box = document.createElement("span");
+  box.className = "chip-stepper";
+  for (const [delta, label, ok, aria] of [[-1, "−", adjust.minus, "einen Chip nehmen"], [1, "+", adjust.plus, "einen Chip geben"]]) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-quiet";
+    btn.textContent = label;
+    btn.disabled = !ok;
+    btn.setAttribute("aria-label", `${player.name} ${aria}`);
+    btn.addEventListener("click", () => gameCommand("AdjustChips", null, player.id, delta));
+    box.appendChild(btn);
+  }
+  return box;
 }
 
 async function kickPlayer(player) {

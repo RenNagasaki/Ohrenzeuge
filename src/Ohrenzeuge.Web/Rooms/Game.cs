@@ -187,7 +187,7 @@ public sealed class Game
     /// <summary>
     /// Der Spieler am Zug legt die verdeckte Karte in Lücke <paramref name="gap"/> seiner Zeitleiste (0 = vor der
     /// ersten Karte, Anzahl = nach der letzten). Aufgelöst wird noch nicht: Erst dürfen die anderen anzweifeln
-    /// (<see cref="GamePhases.Challenge"/>; User-Entscheidung 15.10.2026: der Schritt kommt immer, auch ohne Chips).
+    /// (<see cref="GamePhases.Challenge"/>; nur wer einen Chip hat, muss entscheiden).
     /// </summary>
     public string? Place(string playerId, int gap)
     {
@@ -207,7 +207,7 @@ public sealed class Game
     {
         _phase = GamePhases.Challenge;
         _challengeEndsAt = _rules.ChallengeTime > TimeSpan.Zero ? _time.GetUtcNow() + _rules.ChallengeTime : null;
-        if (AllDecided())   // niemand sonst mehr im Spiel
+        if (AllDecided())   // niemand sonst mehr im Spiel oder keiner hat einen Chip
             ResolveChallenges();
     }
 
@@ -435,6 +435,26 @@ public sealed class Game
     }
 
     /// <summary>
+    /// Der Spielleiter gibt einem Spieler Chips oder nimmt welche weg (User-Wunsch 2026-10-23: Fehlbedienung
+    /// ausgleichen, eigene Sonderregeln), jederzeit bis zum Spielende, nie unter 0 und nie über das Höchstmaß. Wer
+    /// beim Anzweifeln dadurch keinen Chip mehr hat, muss nicht mehr entscheiden; wer einen bekommt, darf noch.
+    /// </summary>
+    public string? AdjustChips(string playerId, int delta)
+    {
+        if (_phase == GamePhases.Over)
+            return RoomErrors.WrongPhase;
+        if (!_chips.TryGetValue(playerId, out var chips))
+            return RoomErrors.UnknownPlayer;
+        var target = chips + delta;
+        if (delta == 0 || target < 0 || target > _rules.MaxChips)
+            return RoomErrors.ChipLimit;
+        _chips[playerId] = target;
+        if (_phase == GamePhases.Challenge && AllDecided())
+            ResolveChallenges();
+        return null;
+    }
+
+    /// <summary>
     /// Frist abgelaufen. Zugfrist: Die Karte ist weg, aufgelöst wird trotzdem (ohne Anzweifeln, gelegt ist ja nichts).
     /// Frist zum Anzweifeln: auflösen. <c>true</c>, wenn sich etwas geändert hat.
     /// </summary>
@@ -601,9 +621,12 @@ public sealed class Game
         return null;
     }
 
-    // Alle außer dem Spieler am Zug haben angezweifelt oder „Kein Zweifel“ getippt.
+    // Alle außer dem Spieler am Zug haben angezweifelt oder „Kein Zweifel“ getippt. Wer keinen Chip hat, muss nicht
+    // entscheiden (User-Entscheidung 2026-10-23, ersetzt „der Schritt kommt immer“); haben alle anderen keine Chips,
+    // wird gleich aufgelöst.
     private bool AllDecided() =>
-        _order.Where(p => p != Turn).All(p => _passed.Contains(p) || _challenges.Any(c => c.PlayerId == p));
+        _order.Where(p => p != Turn).All(p => _passed.Contains(p) || _challenges.Any(c => c.PlayerId == p)
+            || _chips[p] < GameRules.ChallengeCost);
 
     // Erst hier gehen Jahr, Titel und Interpret der gezogenen Karte an die Geräte (SPEC 17.5).
     private void Resolve(string outcome, int? gap, string? takenBy, IReadOnlyList<ChallengeResultView> challenges)

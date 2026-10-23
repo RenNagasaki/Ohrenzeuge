@@ -312,6 +312,8 @@ kbd {
 .room-player-name small { display: block; font-weight: 400; font-size: 14px; color: var(--rose); }
 .room-player.is-away .room-player-name { opacity: .55; }
 .room-player .link { margin: 0; }
+.chip-stepper { display: flex; gap: 6px; }
+.chip-stepper .btn { min-width: 44px; min-height: 44px; padding: 0 10px; font-size: 20px; font-weight: 700; }
 .room-tag {
   font-size: 13px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
   border: 1.5px solid var(--gold); color: var(--gold); white-space: nowrap;

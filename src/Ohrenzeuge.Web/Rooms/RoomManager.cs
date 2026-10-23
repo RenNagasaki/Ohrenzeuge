@@ -94,6 +94,9 @@ public interface IRoomManager
     /// <summary>Nur der Spielleiter, nach dem Auflösen: Bonus bestätigen oder ablehnen.</summary>
     RoomResult ConfirmBonus(string connectionId, bool confirmed);
 
+    /// <summary>Nur der Spielleiter, jederzeit im Spiel: Chips geben oder nehmen.</summary>
+    RoomResult AdjustChips(string connectionId, string? playerId, int delta);
+
     /// <summary>Nach dem Auflösen: Der nächste Spieler oder der Spielleiter startet den nächsten Zug.</summary>
     RoomResult Next(string connectionId);
 
@@ -489,6 +492,10 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     public RoomResult ConfirmBonus(string connectionId, bool confirmed) =>
         GameAction(connectionId, "Nur der Spielleiter kann den Bonus bestätigen.", (_, _, game) => game.ConfirmBonus(confirmed));
 
+    public RoomResult AdjustChips(string connectionId, string? playerId, int delta) =>
+        GameAction(connectionId, "Nur der Spielleiter kann Chips vergeben.", (_, _, game) =>
+            playerId is null ? RoomErrors.UnknownPlayer : game.AdjustChips(playerId, delta));
+
     public RoomResult Next(string connectionId) =>
         GameAction(connectionId, null, (room, player, game) =>
         {
@@ -547,6 +554,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         RoomErrors.NotYourTurn => "Du bist nicht am Zug.",
         RoomErrors.InvalidGap => "Diese Lücke gibt es in der Zeitleiste nicht.",
         RoomErrors.NoChips => "Dafür hast du nicht genug Chips.",
+        RoomErrors.ChipLimit => "So viele Chips gehen nicht (0 bis zum Höchstmaß).",
         RoomErrors.GapTaken => "Diese Lücke ist schon vergeben. Bitte eine andere wählen.",
         RoomErrors.AlreadyDecided => "Du hast dich schon entschieden.",
         RoomErrors.OwnCard => "Deine eigene Karte kannst du nicht anzweifeln.",

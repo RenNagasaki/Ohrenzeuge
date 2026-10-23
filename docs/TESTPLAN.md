@@ -149,7 +149,8 @@ Raum mit 3 Chips zu Beginn, Frist zum Anzweifeln 15 s, „Karte kaufen“ und Bo
 
 - [ ] Nach dem Legen sehen alle die Zeitleiste des Spielers am Zug mit „… hat hier gelegt“, der Countdown zeigt „zum Anzweifeln“. Wer nicht am Zug ist, wählt eine freie Lücke und tippt „Anzweifeln: … (1 Chip)“ oder „Kein Zweifel“. Darunter „Noch unentschieden: …“.
 - [ ] Zwei Spieler wollen dieselbe Lücke → nur der Erste bekommt sie, der Zweite liest „Diese Lücke ist schon vergeben …“; bei allen steht „… zweifelt hier an“. Der Chip ist sofort weg.
-- [ ] Wer keine Chips hat, kann nur „Kein Zweifel“.
+- [ ] Wer keine Chips hat, sieht beim Anzweifeln keine Knöpfe („Du hast keine Chips zum Anzweifeln.“) und steht nicht unter „Noch unentschieden“. Haben alle anderen keine Chips, kommt nach dem Legen gleich die Auflösung.
+- [ ] Spielleiter: In der Spielerliste stehen neben jedem Spieler „−“ und „+“ (bei den anderen nicht). Ein Tipp ändert die Chips bei allen; bei 0 ist „−“ gesperrt, beim Höchstmaß „+“. Geht in jeder Phase bis zum Spielende, auch beim Anzweifeln: Gibt der Spielleiter einem Spieler ohne Chips einen, kann der noch anzweifeln.
 - [ ] Haben alle entschieden → sofort Auflösung. Spielleiter „Jetzt auflösen“ → ebenso, wer noch nicht entschieden hat, zweifelt nicht mehr. Frist ablaufen lassen → ebenso.
 - [ ] Falsch gelegt, der Anzweifler lag richtig → die Karte geht in **seine** Zeitleiste (dort hervorgehoben), die Auflösung nennt ihn. Richtig gelegt → die Anzweifler haben ihren Chip verloren.
 - [ ] „Song überspringen (1 Chip)“ → neue Karte, derselbe Spieler, die Zugfrist startet mit dem neuen Ton neu.
@@ -248,7 +249,7 @@ Ein iPhone (oder PC) mit Apple Music, Namen A, B, C.
 - [ ] Zwei gleiche Namen oder nur ein Name → Hinweis, nichts startet.
 - [ ] „Spiel starten“ → das Spiel läuft sofort, kein Raumcode, kein QR-Code. Oben „B ist dran.“; der Song startet von selbst (der Tipp auf „Spiel starten“ genügt), die Zugfrist läuft ab dem Ton.
 - [ ] Der Spieler am Zug legt wie im Online-Spiel; Bonus-Frage „Kennst du …?“ ohne „Ohne Bonus weiter“.
-- [ ] Anzweifeln: je anderem Spieler eine Zeile mit Chips. „Kein Zweifel“ bei der ersten → der nächste ist gewählt; „Anzweifeln“ zeigt die Lücken für diesen Spieler, „Anzweifeln: …“ schickt ab. Haben alle entschieden, wird aufgelöst; „Jetzt auflösen“ geht jederzeit.
+- [ ] Anzweifeln: je anderem Spieler eine Zeile mit Chips. „Kein Zweifel“ bei der ersten → der nächste ist gewählt; „Anzweifeln“ zeigt die Lücken für diesen Spieler, „Anzweifeln: …“ schickt ab. Haben alle entschieden, wird aufgelöst; „Jetzt auflösen“ geht jederzeit. Zeilen von Spielern ohne Chips zeigen „keine Chips“ ohne Knöpfe und werden übersprungen. „−“/„+“ in der Spielerliste ändern die Chips.
 - [ ] Nach „Ja“ auf die Bonus-Frage: „Hat B … richtig angesagt? Entscheidet gemeinsam.“ mit Bestätigen/Ablehnen.
 - [ ] „Nächster Zug“ → „C ist dran.“ In der Spielerliste kein „Spielleitung“, kein „nur Vorschau“ bei B und C; „Entfernen“ nur bei B und C.
 - [ ] Seite neu laden mitten im Zug → das Spiel ist wieder da, am selben Stand.

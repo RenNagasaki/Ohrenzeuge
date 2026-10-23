@@ -413,7 +413,9 @@ test("challengeState: Text je Rolle, wer noch überlegt, wer auflösen darf", ()
 
   const broke = challenging({}, { a: 2, b: 2, c: 0 });
   assert.equal(Rooms.challengeState(broke, "c").text, "Ben hat gelegt: nach 1985. Du hast keine Chips zum Anzweifeln.");
-  assert.deepEqual([Rooms.challengeState(broke, "c").can, Rooms.challengeState(broke, "c").canPass], [false, true]);
+  // Ohne Chip muss Cleo nicht „Kein Zweifel“ tippen und steht nicht unter „Noch unentschieden“ (2026-10-23).
+  assert.deepEqual([Rooms.challengeState(broke, "c").can, Rooms.challengeState(broke, "c").canPass], [false, false]);
+  assert.equal(Rooms.challengeState(broke, "a").waiting, "Noch unentschieden: Anna.");
   assert.equal(Rooms.challengeState(withChips({}), "a").show, false);
 });
 
@@ -661,7 +663,9 @@ test("Mehrere an einem Gerät (SPEC 20.2): Namen, Ansicht, Anzweifeln reihum", (
   assert.deepEqual(Rooms.localDeciders(decided, null).map((r) => r.text), ["zweifelt an: vor 1985", ""]);
   assert.equal(Rooms.nextDecider(decided, "c"), "a");
   assert.equal(Rooms.nextDecider(local({ challenges: [{ playerId: "c", gap: 0 }], passed: ["a"] }), "a"), null);
-  assert.equal(Rooms.localDeciders(local({}, { a: 0, b: 2, c: 2 }), null)[1].text, "keine Chips");
+  const broke = Rooms.localDeciders(local({}, { a: 0, b: 2, c: 2 }), null)[1];
+  assert.deepEqual([broke.status, broke.text], ["none", "keine Chips"]);
+  assert.equal(Rooms.nextDecider(local({}, { a: 0, b: 2, c: 2 }), "a"), "c");
 
   // Nur das Gerät hat Ton; Ben und Cleo melden nie etwas und stehen nicht als „nur Vorschau“ da.
   assert.equal(Rooms.soundHere(local(), "a"), true);
@@ -700,4 +704,18 @@ test("SPEC 20.5: Apple-Music-Hinweise nur, wo Apple mitspielt; Regeln je Raum od
   const ownMusic = Rooms.rulesSections(room, { apple: false }).find((s) => s.title === "Ton").items.join(" ");
   assert.match(ownMusic, /eigenen Musikdateien/);
   assert.doesNotMatch(ownMusic, /Apple/);
+});
+
+test("chipAdjust: nur die Spielleitung, jederzeit bis zum Spielende, 0 bis Höchstmaß", () => {
+  const room = withChips({ phase: "guess", settings: { maxChips: 3 } }, { a: 0, b: 3, c: 2 });
+  const host = room.hostId;
+  const guest = room.game.order.find((id) => id !== host);
+  assert.deepEqual(Rooms.chipAdjust(room, host, "a"), { show: true, minus: false, plus: true });
+  assert.deepEqual(Rooms.chipAdjust(room, host, "b"), { show: true, minus: true, plus: false });
+  assert.deepEqual(Rooms.chipAdjust(room, host, "c"), { show: true, minus: true, plus: true });
+  assert.equal(Rooms.chipAdjust(room, guest, "c").show, false);
+  assert.equal(Rooms.chipAdjust(room, host, "x").show, false);
+  assert.equal(Rooms.chipAdjust(challenging(), host, "c").show, true);
+  assert.equal(Rooms.chipAdjust(withChips({ phase: "over" }), host, "c").show, false);
+  assert.equal(Rooms.chipAdjust({ ...room, game: null }, host, "c").show, false);
 });

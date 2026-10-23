@@ -584,15 +584,59 @@ public class GameTests
     }
 
     [Fact]
-    public void Challenge_WithoutChips_OnlyPass()
+    public void Challenge_NobodyElseHasChips_ResolvesRightAway()
     {
+        // Wer keinen Chip hat, muss nicht „Kein Zweifel“ tippen (User-Entscheidung 2026-10-23).
         var game = StartChips(startChips: 0);
         game.Place("A", 1);
 
-        Assert.Equal(RoomErrors.NoChips, game.Challenge("B", 0));
+        Assert.Equal(GamePhases.Reveal, game.Phase);
+        Assert.Empty(game.View().Reveal!.Challenges);
+    }
+
+    [Fact]
+    public void Challenge_OnlyPlayersWithChipsDecide()
+    {
+        var game = StartChips(startChips: 1);
+        Assert.Null(game.AdjustChips("C", -1));
+        game.Place("A", 1);
+
+        Assert.Equal(GamePhases.Challenge, game.Phase);
+        Assert.Equal(RoomErrors.NoChips, game.Challenge("C", 0));
         Assert.Null(game.Pass("B"));
-        Assert.Equal(GamePhases.Challenge, game.Phase);   // der Schritt kommt immer, auch ohne Chips
-        Assert.Null(game.Pass("C"));
+        Assert.Equal(GamePhases.Reveal, game.Phase);
+    }
+
+    [Fact]
+    public void AdjustChips_WithinZeroAndMax()
+    {
+        var game = StartChips(startChips: 2, maxChips: 3);
+
+        Assert.Null(game.AdjustChips("B", 1));
+        Assert.Equal(3, Chips(game, "B"));
+        Assert.Equal(RoomErrors.ChipLimit, game.AdjustChips("B", 1));
+        Assert.Null(game.AdjustChips("B", -3));
+        Assert.Equal(0, Chips(game, "B"));
+        Assert.Equal(RoomErrors.ChipLimit, game.AdjustChips("B", -1));
+        Assert.Equal(RoomErrors.ChipLimit, game.AdjustChips("B", 0));
+        Assert.Equal(RoomErrors.UnknownPlayer, game.AdjustChips("X", 1));
+
+        Assert.Null(game.End());
+        Assert.Equal(RoomErrors.WrongPhase, game.AdjustChips("A", -1));
+    }
+
+    [Fact]
+    public void AdjustChips_DuringChallenge_ChangesWhoMustDecide()
+    {
+        var game = StartChips(startChips: 1);
+        Assert.Null(game.AdjustChips("C", -1));
+        game.Place("A", 1);
+
+        Assert.Null(game.AdjustChips("C", 1));   // C darf jetzt noch anzweifeln
+        Assert.Null(game.Pass("B"));
+        Assert.Equal(GamePhases.Challenge, game.Phase);
+
+        Assert.Null(game.AdjustChips("C", -1));  // der letzte Unentschiedene ohne Chip: auflösen
         Assert.Equal(GamePhases.Reveal, game.Phase);
     }
 

@@ -487,6 +487,19 @@ public class RoomManagerTests
     }
 
     [Fact]
+    public void AdjustChips_OnlyHost_AnyPhase()
+    {
+        var (_, guest) = RoomWithTwo(_rooms);
+        Assert.Equal(RoomErrors.NotPlaying, _rooms.AdjustChips("host", guest.PlayerId, 1).ErrorCode);
+        _rooms.Start("host", Deck);
+
+        Assert.Equal(RoomErrors.NotHost, _rooms.AdjustChips("guest", guest.PlayerId, 1).ErrorCode);
+        Assert.Equal(RoomErrors.UnknownPlayer, _rooms.AdjustChips("host", null, 1).ErrorCode);
+        var room = _rooms.AdjustChips("host", guest.PlayerId, 1).Room!;
+        Assert.Equal(3, room.Game!.Timelines.Single(t => t.PlayerId == guest.PlayerId).Chips);
+    }
+
+    [Fact]
     public void Discard_OnlyHostSamePlayerNewCard()
     {
         RoomWithTwo(_rooms);
