@@ -3,9 +3,22 @@ namespace Ohrenzeuge.Web.Rooms;
 /// <summary>
 /// Ein Platz im Raum, wie ihn alle sehen. Die Id ist nicht geheim (Entfernen, Anzeige). <c>FullSongs</c>: Das Gerät hat
 /// gemeldet, dass es bei Apple Music angemeldet ist und ganze Songs spielen kann. <c>Autoplay</c>: Das Gerät startet
-/// Ton ohne Tipp (nach dem ersten Tipp seit dem Laden, bis zur ersten Verweigerung).
+/// Ton ohne Tipp (nach dem ersten Tipp seit dem Laden, bis zur ersten Verweigerung). <c>Color</c>: Farbe des Spielers aus
+/// <see cref="PlayerColors.All"/>, im Raum eindeutig (User-Wunsch 2026-10-28, in der Lobby wählbar).
 /// </summary>
-public sealed record PlayerView(string Id, string Name, bool Connected, bool IsHost, bool FullSongs, bool Autoplay = false);
+public sealed record PlayerView(string Id, string Name, bool Connected, bool IsHost, bool FullSongs, bool Autoplay = false,
+    string Color = "");
+
+/// <summary>Farben der Spieler (wie <c>OzRooms.PLAYER_COLORS</c>): so viele wie Plätze, gut lesbar auf dunklem Grund.</summary>
+public static class PlayerColors
+{
+    public static readonly IReadOnlyList<string> All =
+        ["#F87171", "#60A5FA", "#FBBF24", "#34D399", "#C084FC", "#F472B6", "#22D3EE", "#FB923C"];
+
+    /// <summary>Farbe aus der Liste (ohne Groß/klein), sonst <c>null</c>.</summary>
+    public static string? Find(string? color) =>
+        All.FirstOrDefault(c => string.Equals(c, color?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
 
 /// <summary>
 /// Stand eines Raums für alle Geräte im Raum. Enthält nie Wiederbeitritts-Schlüssel. <c>State</c> ist
@@ -41,8 +54,11 @@ public static class RoomKinds
     public const string Local = "local";
 }
 
-/// <summary>Aufgedeckte Karte einer Zeitleiste (SPEC 17.4): Jahr, Titel und Interpret sind kein Geheimnis.</summary>
-public sealed record TimelineCardView(string Edition, int Number, int Year, string Title, string Artist);
+/// <summary>
+/// Aufgedeckte Karte einer Zeitleiste (SPEC 17.4): Jahr, Titel und Interpret sind kein Geheimnis; <c>Work</c> = Film,
+/// Serie oder Spiel der Karte (ohne Werk <c>null</c>).
+/// </summary>
+public sealed record TimelineCardView(string Edition, int Number, int Year, string Title, string Artist, string? Work = null);
 
 /// <summary>Zeitleiste eines Spielers, aufsteigend nach Jahr; die erste Karte war seine Startkarte. Dazu seine Chips (10e).</summary>
 public sealed record TimelineView(string PlayerId, IReadOnlyList<TimelineCardView> Cards, int Chips);
@@ -207,6 +223,8 @@ public static class RoomErrors
     public const string NotLocal = "not-local";
     public const string ChipLimit = "chip-limit";
     public const string SongEnded = "song-ended";
+    public const string InvalidColor = "invalid-color";
+    public const string ColorTaken = "color-taken";
 }
 
 /// <summary>Warum ein Gerät seinen Platz oder den Raum verliert.</summary>

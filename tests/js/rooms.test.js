@@ -232,10 +232,12 @@ test("gapLabel und timelineSlots: Lücken vor, zwischen und nach den Karten", ()
   assert.deepEqual(slots.map((s) => (s.kind === "gap" ? `|${s.gap}` : s.card.year)), ["|0", 1975, "|1", 1983, "|2"]);
   assert.equal(slots[2].label, "zwischen 1975 und 1983");
 
-  const watching = Rooms.timelineSlots(timeline, { pending: 1 });
-  assert.deepEqual(watching.map((s) => (s.kind === "pending" ? `?${s.gap}` : s.card.year)), [1975, "?1", 1983]);
+  const watching = Rooms.timelineSlots(timeline, { marks: [{ gap: 1, kind: "pending", text: "Ben überlegt hier" }] });
+  assert.deepEqual(watching.map((s) => (s.kind === "mark" ? `?${s.gap}` : s.card.year)), [1975, "?1", 1983]);
   assert.equal(watching[1].label, "zwischen 1975 und 1983");
-  assert.deepEqual(Rooms.timelineSlots(timeline, { pending: 2 }).map((s) => s.kind), ["card", "card", "pending"]);
+  assert.equal(watching[1].text, "Ben überlegt hier");
+  assert.deepEqual(Rooms.timelineSlots(timeline, { marks: [{ gap: 2 }, { gap: 0 }] }).map((s) => s.kind), ["mark", "card", "card", "mark"]);
+  assert.equal(Rooms.timelineSlots(timeline, { gaps: true, marks: [{ gap: 1 }] }).some((s) => s.kind === "mark"), false);
 
   const plain = Rooms.timelineSlots(timeline, { fresh: { edition: "x", number: 2 } });
   assert.deepEqual(plain.map((s) => [s.kind, s.fresh]), [["card", false], ["card", true]]);
@@ -770,4 +772,68 @@ test("chipAdjust: nur die Spielleitung, jederzeit bis zum Spielende, 0 bis Höch
   assert.equal(Rooms.chipAdjust(challenging(), host, "c").show, true);
   assert.equal(Rooms.chipAdjust(withChips({ phase: "over" }), host, "c").show, false);
   assert.equal(Rooms.chipAdjust({ ...room, game: null }, host, "c").show, false);
+});
+
+test("cardText: Werk vor Titel und Interpret, ohne Werk nur der Song", () => {
+  assert.equal(Rooms.cardText({ title: "Clubbed to Death", artist: "Rob Dougan", work: "Matrix" }), "Matrix: Clubbed to Death – Rob Dougan");
+  assert.equal(Rooms.cardText({ title: "T", artist: "A", work: null }), "T – A");
+  assert.equal(Rooms.songText({ title: "T", artist: "A", work: "W" }), "T – A");
+});
+
+const colored = (changes) => {
+  const room = challenging(changes);
+  room.players = room.players.map((p, i) => ({ ...p, color: Rooms.PLAYER_COLORS[i] }));
+  return room;
+};
+
+test("lineMarks: Überlegen, gelegte Lücke und Anzweifler in der Zeitleiste des Spielers am Zug, in Spielerfarbe", () => {
+  const room = colored({ placedGap: 1, challenges: [{ playerId: "a", gap: 0 }] });
+  const color = (id) => room.players.find((p) => p.id === id).color;
+  assert.deepEqual(Rooms.lineMarks(room, "b", "c"), [
+    { gap: 1, by: "b", kind: "placed", color: color("b"), text: "Ben hat hier gelegt" },
+    { gap: 0, by: "a", kind: "challenge", color: color("a"), text: "Anna zweifelt hier an" },
+  ]);
+  assert.deepEqual(Rooms.lineMarks(room, "b", "b").map((m) => m.text), ["Du hast hier gelegt", "Anna zweifelt hier an"]);
+  assert.deepEqual(Rooms.lineMarks(room, "b", "a").map((m) => m.text), ["Ben hat hier gelegt", "Du zweifelst hier an"]);
+  assert.deepEqual(Rooms.lineMarks(room, "a", "c"), []);   // nicht am Zug
+  // Bonus-Frage und Ansage: weiter sichtbar; nach dem Auflösen weg.
+  assert.equal(Rooms.lineMarks(colored({ phase: "announce" }), "b", "c").length, 1);
+  assert.equal(Rooms.lineMarks(colored({ phase: "bonus" }), "b", "c").length, 1);
+  assert.deepEqual(Rooms.lineMarks(colored({ phase: "reveal" }), "b", "c"), []);
+  assert.deepEqual(Rooms.lineMarks(colored({ phase: "bonus", placedGap: null }), "b", "c"), []);   // gekauft
+  // Beim Überlegen nur für die Zuschauer.
+  const thinking = colored({ phase: "guess", selection: 0, placedGap: null });
+  assert.deepEqual(Rooms.lineMarks(thinking, "b", "a").map((m) => [m.kind, m.gap, m.text]), [["pending", 0, "Ben überlegt hier"]]);
+  assert.deepEqual(Rooms.lineMarks(thinking, "b", "b"), []);
+});
+
+test("challengeSlots: Farbe dessen, der gelegt bzw. angezweifelt hat", () => {
+  const room = colored({ placedGap: 1, challenges: [{ playerId: "c", gap: 0 }] });
+  const slots = Rooms.challengeSlots(room, "a");
+  assert.equal(slots[0].color, Rooms.playerColor(room, "c"));
+  assert.equal(slots[2].color, Rooms.playerColor(room, "b"));
+  assert.equal(Rooms.playerColor(room, "x"), null);
+});
+
+test("colorChoices: nur in der Lobby, eigene markiert, fremde vergeben", () => {
+  const room = { ...lobby, players: [{ id: "a", name: "Anna", color: "#60A5FA" }, { id: "b", name: "Ben", color: "#F87171" }] };
+  const choices = Rooms.colorChoices(room, "a");
+  assert.equal(choices.length, Rooms.PLAYER_COLORS.length);
+  assert.deepEqual(choices.slice(0, 3), [
+    { color: "#F87171", mine: false, taken: true }, { color: "#60A5FA", mine: true, taken: false }, { color: "#FBBF24", mine: false, taken: false },
+  ]);
+  assert.deepEqual(Rooms.colorChoices(playing, "a"), []);
+  assert.deepEqual(Rooms.colorChoices({ ...room, kind: "local" }, "a"), []);
+  assert.deepEqual(Rooms.colorChoices(room, "fremd"), []);
+});
+
+test("announceLamp: grau bis „Ja“, leuchtet bei angesagtem oder bestätigtem Bonus", () => {
+  assert.deepEqual(Rooms.announceLamp(withChips({})), { show: true, on: false, label: "Ben hat keine Ansage angemeldet" });
+  assert.deepEqual(Rooms.announceLamp(challenging({ bonus: "claimed" })), { show: true, on: true, label: "Ben will ansagen" });
+  assert.equal(Rooms.announceLamp(withChips({ phase: "reveal", bonus: "confirmed", reveal: { playerId: "b" } })).on, true);
+  assert.equal(Rooms.announceLamp(withChips({ phase: "reveal", bonus: "rejected", reveal: { playerId: "b" } })).on, false);
+  assert.equal(Rooms.announceLamp(withChips({ settings: { bonus: false } })).show, false);
+  assert.equal(Rooms.announceLamp(withChips({ phase: "over" })).show, false);
+  assert.equal(Rooms.announceLamp(withChips({ draw: null })).show, false);
+  assert.equal(Rooms.announceLamp(lobby).show, false);
 });

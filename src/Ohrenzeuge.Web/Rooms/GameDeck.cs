@@ -10,9 +10,10 @@ namespace Ohrenzeuge.Web.Rooms;
 /// <c>Year</c> ist das Spieljahr (<see cref="Card.PlayYear"/>). <c>File</c>: Die Karte läuft über die eigene Datei
 /// (SPEC 18.2), <c>AppleId</c> ist dann nur noch der Rückfall für fehlende Songdetails beim Auflösen.
 /// </summary>
-/// <c>Work</c>: Schlüssel des Werks (<see cref="WorkRef.KeyFor(Card)"/>), ohne Werk <c>null</c>.
+/// <c>Work</c>: Schlüssel des Werks (<see cref="WorkRef.KeyFor(Card)"/>), ohne Werk <c>null</c>. <c>WorkName</c>: Name des
+/// Werks für die aufgedeckte Zeitleiste (Film, Serie, Spiel).
 public sealed record DeckCard(string Edition, int Number, string? AppleId, int Year, string Title, string Artist, DeckFile? File = null,
-    string? Work = null);
+    string? Work = null, string? WorkName = null);
 
 /// <summary>Eigene Musikdatei einer Karte im Stapel: Dauer (fürs Zufallsstück), Album und Jahr aus den Tags, Cover vorhanden.</summary>
 public sealed record DeckFile(int DurationMs, string? Album, int? ReleaseYear, bool HasCover);
@@ -44,11 +45,11 @@ public static class GameDeck
                         continue;
                     var file = new DeckFile(track.DurationMs, track.Album, track.ReleaseYear,
                         covers?.Find(edition.Slug, card.Number) is not null);
-                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, file, WorkOf(card)));
+                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, file, WorkOf(card), card.Work));
                 }
                 else if (appleId is not null && seen.Add("apple:" + appleId))
                 {
-                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, Work: WorkOf(card)));
+                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, Work: WorkOf(card), WorkName: card.Work));
                 }
             }
         }

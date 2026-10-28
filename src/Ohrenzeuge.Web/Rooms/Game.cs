@@ -606,7 +606,7 @@ public sealed class Game
     // Zeitleisten sind aufgedeckt (SPEC 17.4): Jahr, Titel und Interpret dürfen an alle. Die gelegte, noch nicht
     // aufgelöste Karte steht nicht darin, nur ihre Lücke (GameView.PlacedGap).
     private TimelineView Timeline(string playerId) => new(playerId,
-        _timelines[playerId].Select(c => new TimelineCardView(c.Edition, c.Number, c.Year, c.Title, c.Artist)).ToArray(),
+        _timelines[playerId].Select(c => new TimelineCardView(c.Edition, c.Number, c.Year, c.Title, c.Artist, c.WorkName)).ToArray(),
         _chips.GetValueOrDefault(playerId));
 
     // Passt die Karte in Lücke gap? Die linke Nachbarkarte darf nicht später, die rechte nicht früher sein; ein

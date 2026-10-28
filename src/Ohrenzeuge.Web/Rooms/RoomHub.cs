@@ -206,6 +206,9 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// <summary>Startet dieses Gerät Ton ohne Tipp? Kann eins es nicht, startet der Spieler am Zug jeden Song.</summary>
     public Task<HubReply> SetAutoplay(bool autoplay) => Publish(rooms.SetAutoplay(Context.ConnectionId, autoplay));
 
+    /// <summary>Eigene Farbe wählen (Lobby); jede Farbe hat im Raum höchstens einer.</summary>
+    public Task<HubReply> SetColor(string? color) => Publish(rooms.SetColor(Context.ConnectionId, color));
+
     /// <summary>Nur der Spieler am Zug: Song für alle ab <paramref name="position"/> ms starten.</summary>
     public Task<HubReply> PlaySong(long position) => Publish(rooms.PlaySong(Context.ConnectionId, position));
 

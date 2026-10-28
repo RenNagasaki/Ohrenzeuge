@@ -91,7 +91,7 @@ const el = {
   gameChallengeBtn: $("#gameChallengeBtn"), gamePass: $("#gamePass"), gameChallengeWait: $("#gameChallengeWait"),
   gameResolve: $("#gameResolve"), gameChallengeInfo: $("#gameChallengeInfo"),
   gameAnnounce: $("#gameAnnounce"), gameAnnounceText: $("#gameAnnounceText"), gameAnnounceHint: $("#gameAnnounceHint"),
-  gameAnnounceDone: $("#gameAnnounceDone"),
+  gameAnnounceDone: $("#gameAnnounceDone"), gameAnnounceLamp: $("#gameAnnounceLamp"),
   favBtn: $("#favBtn"), revFav: $("#revFav"),
   favLoginDialog: $("#favLoginDialog"), favLoginForm: $("#favLoginForm"), favName: $("#favName"), favPin: $("#favPin"),
   favLoginInfo: $("#favLoginInfo"), favLoginBtn: $("#favLoginBtn"),
@@ -2151,32 +2151,54 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
   li.classList.toggle("is-away", !player.connected);
   li.classList.toggle("is-turn", isTurn);
   li.classList.toggle("is-winner", isWinner);
+  if (player.color) li.style.setProperty("--pc", player.color);
   const name = document.createElement("span");
   name.className = "room-player-name";
-  name.textContent = player.name;
+  // Kopfzeile: Farbpunkt und Name, rechts die Chips mit „−“/„+“ der Spielleitung.
+  const head = document.createElement("span");
+  head.className = "room-player-head";
+  const dot = document.createElement("span");
+  dot.className = "player-dot";
+  dot.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.className = "room-player-label";
+  label.textContent = player.name;
+  head.append(dot, label);
+  if (timeline) {
+    const chips = document.createElement("span");
+    chips.className = "room-player-chips";
+    const count = document.createElement("span");
+    count.textContent = Rooms.chipText(Rooms.chipsOf(room.game, player.id));
+    chips.appendChild(count);
+    const adjust = Rooms.chipAdjust(room, me, player.id);
+    if (adjust.show) chips.appendChild(chipStepper(player, adjust));
+    head.appendChild(chips);
+  }
+  name.appendChild(head);
   const notes = [
     isMe && "Du", isWinner && "gewonnen", isTurn && "am Zug", timeline && `${timeline.length} von ${room.settings.target} Karten`,
-    timeline && Rooms.chipText(Rooms.chipsOf(room.game, player.id)), !player.fullSongs && roomApple(room) && (local ? player.isHost : Rooms.soundHere(room, player.id)) && "nur Vorschau", !player.connected && "getrennt",
+    !player.fullSongs && roomApple(room) && (local ? player.isHost : Rooms.soundHere(room, player.id)) && "nur Vorschau", !player.connected && "getrennt",
   ].filter(Boolean);
   if (notes.length) {
     const small = document.createElement("small");
     small.textContent = notes.join(" · ");
     name.appendChild(small);
   }
-  // Zeitleiste (aufgedeckt, aufsteigend nach Jahr); die gerade richtig gelegte Karte ist hervorgehoben.
+  const colors = isMe ? Rooms.colorChoices(room, me) : [];
+  if (colors.length) name.appendChild(colorPicker(colors));
+  // Zeitleiste (aufgedeckt, aufsteigend nach Jahr); die gerade richtig gelegte Karte ist hervorgehoben. Bis zum
+  // Auflösen stehen darin auch die gewählte bzw. gelegte Lücke und die Anzweifler, je in deren Farbe.
   if (timeline) {
     const reveal = room.game.reveal;
     const fresh = reveal && reveal.takenBy === player.id ? { edition: reveal.edition, number: reveal.card } : null;
     const list = document.createElement("ol");
     list.className = "timeline";
-    const pending = room.game.turn === player.id ? Rooms.pendingGap(room, me) : null;
-    list.append(...Rooms.timelineSlots(timeline, { fresh, pending }).map((slot) =>
-      slot.kind === "pending" ? pendingItem(player.name) : timelineItem(slot)));
+    const marks = Rooms.lineMarks(room, player.id, me);
+    list.append(...Rooms.timelineSlots(timeline, { fresh, marks }).map((slot) =>
+      slot.kind === "mark" ? markItem(slot) : timelineItem(slot)));
     name.appendChild(list);
   }
   li.appendChild(name);
-  const adjust = Rooms.chipAdjust(room, me, player.id);
-  if (adjust.show) li.appendChild(chipStepper(player, adjust));
   if (player.isHost && !local) {
     const tag = document.createElement("span");
     tag.className = "room-tag";
@@ -2194,6 +2216,26 @@ function roomPlayerItem({ player, timeline, isTurn, isWinner }, room, me, iAmHos
     li.appendChild(kick);
   }
   return li;
+}
+
+// Farbwahl in der eigenen Zeile der Lobby: vergebene Farben gesperrt, die eigene gedrückt.
+function colorPicker(choices) {
+  const box = document.createElement("span");
+  box.className = "color-picker";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Deine Farbe");
+  for (const choice of choices) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "color-choice";
+    btn.style.setProperty("--pc", choice.color);
+    btn.disabled = choice.taken;
+    btn.setAttribute("aria-pressed", String(choice.mine));
+    btn.setAttribute("aria-label", choice.taken ? "Farbe vergeben" : choice.mine ? "Deine Farbe" : "Diese Farbe wählen");
+    if (!choice.mine && !choice.taken) btn.addEventListener("click", () => gameCommand("SetColor", null, choice.color));
+    box.appendChild(btn);
+  }
+  return box;
 }
 
 // „−“/„+“ für die Spielleitung: Chips jederzeit geben oder nehmen (Fehlbedienung, eigene Sonderregeln).
@@ -2309,6 +2351,7 @@ function renderGame(room, me, isHost) {
   renderChips(room, me);
   renderBonusAsk(room, me);
   renderAnnounce(room, me);
+  renderAnnounceLamp(room);
   renderChallenge(room, me);
   renderGameReveal(room, me);
   updateDeadline();
@@ -2353,6 +2396,15 @@ function renderAnnounce(room, me) {
   el.gameAnnounceDone.textContent = announce.button;
 }
 
+// Leuchte „Ansage“ auf dem Ticket: Editionsfarbe nach „Ja“ auf die Bonus-Frage, sonst ausgegraut.
+function renderAnnounceLamp(room) {
+  const lamp = Rooms.announceLamp(room);
+  el.gameAnnounceLamp.hidden = !lamp.show;
+  el.gameAnnounceLamp.classList.toggle("is-on", lamp.on);
+  el.gameAnnounceLamp.title = lamp.label;
+  el.gameAnnounceLamp.setAttribute("aria-label", lamp.label);
+}
+
 // Anzweifeln (SPEC 17.4, 10e): Zeitleiste des Spielers am Zug mit seiner gelegten Lücke, vergebenen Lücken und
 // (für mich, wenn ich darf) freien Lücken zum Wählen. Wie beim Legen erst wählen, dann abschicken.
 function renderChallenge(room, viewMe) {
@@ -2386,6 +2438,7 @@ function renderChallenge(room, viewMe) {
     const li = document.createElement("li");
     if (slot.state !== "free") {
       li.className = "tl-mark" + (slot.state === "taken" ? " is-taken" : "");
+      if (slot.color) li.style.setProperty("--pc", slot.color);
       li.textContent = slot.state === "placed" ? `${slot.byName} hat hier gelegt` : `${slot.byName} zweifelt hier an`;
       return li;
     }
@@ -2463,7 +2516,7 @@ async function challengeCard() {
   }
 }
 
-// Eine Karte der Zeitleiste: Jahr groß, dahinter Titel und Interpret.
+// Eine Karte der Zeitleiste: Jahr groß, dahinter Titel und Interpret, bei Film, Serie oder Spiel das Werk darüber.
 function timelineItem(slot) {
   const li = document.createElement("li");
   li.className = "tl-card";
@@ -2471,7 +2524,13 @@ function timelineItem(slot) {
   const year = document.createElement("b");
   year.textContent = slot.card.year;
   const text = document.createElement("span");
-  text.textContent = Rooms.cardText(slot.card);
+  if (slot.card.work) {
+    const work = document.createElement("strong");
+    work.className = "tl-work";
+    work.textContent = slot.card.work;
+    text.appendChild(work);
+  }
+  text.append(Rooms.songText(slot.card));
   li.append(year, text);
   // Aufgedeckte Karten bekommen ein Herz (SPEC 19.2), auch in fremden Zeitleisten.
   if (slot.card.edition && slot.card.number) {
@@ -2481,11 +2540,13 @@ function timelineItem(slot) {
   return li;
 }
 
-// Markierung in der Zeitleiste des Spielers am Zug: Hier überlegt er gerade (noch nicht gelegt).
-function pendingItem(name) {
+// Markierung in der Zeitleiste des Spielers am Zug (Rooms.lineMarks): Hier überlegt er, hat er gelegt oder zweifelt
+// jemand an; in der Farbe dessen, der sie gesetzt hat.
+function markItem(slot) {
   const li = document.createElement("li");
-  li.className = "tl-pending";
-  li.textContent = `${name} überlegt hier`;
+  li.className = slot.type === "pending" ? "tl-pending" : "tl-mark" + (slot.type === "challenge" ? " is-taken" : "");
+  if (slot.color) li.style.setProperty("--pc", slot.color);
+  li.textContent = slot.text;
   return li;
 }
 

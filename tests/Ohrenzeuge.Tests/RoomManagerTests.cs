@@ -167,6 +167,46 @@ public class RoomManagerTests
     }
 
     [Fact]
+    public void Join_GivesEachPlayerAFreeColor()
+    {
+        var (code, _) = NewRoom();
+        for (var i = 2; i <= 8; i++)
+            _rooms.Join($"c{i}", code, $"Spieler {i}");
+
+        var colors = _rooms.SetAutoplay("host", true).Room!.Players.Select(p => p.Color).ToArray();
+
+        Assert.Equal(PlayerColors.All, colors);
+    }
+
+    [Fact]
+    public void SetColor_ChoosesFreeColorAndRefusesTakenOrUnknown()
+    {
+        var (code, _) = NewRoom();
+        _rooms.Join("ben", code, "Ben");
+        var free = PlayerColors.All[5];
+
+        var chosen = _rooms.SetColor("ben", free.ToLowerInvariant());
+
+        Assert.True(chosen.Ok, chosen.Error);
+        Assert.Equal(free, chosen.Room!.Players[1].Color);
+        Assert.Equal(RoomErrors.ColorTaken, _rooms.SetColor("host", free).ErrorCode);
+        Assert.Equal(RoomErrors.InvalidColor, _rooms.SetColor("host", "#000000").ErrorCode);
+        Assert.Null(_rooms.SetColor("ben", free).Room);   // unverändert: kein neuer Stand
+        Assert.Equal(RoomErrors.NotInRoom, _rooms.SetColor("fremd", free).ErrorCode);
+    }
+
+    [Fact]
+    public void Join_AfterColorChange_TakesFirstFreeColor()
+    {
+        var (code, _) = NewRoom();
+        _rooms.SetColor("host", PlayerColors.All[1]);
+
+        var ben = _rooms.Join("ben", code, "Ben").Room!.Players[1];
+
+        Assert.Equal(PlayerColors.All[0], ben.Color);
+    }
+
+    [Fact]
     public void Join_AtMostEightPlayers()
     {
         var (code, _) = NewRoom();

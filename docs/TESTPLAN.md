@@ -271,3 +271,11 @@ Ein iPhone (oder PC) mit Apple Music, Namen A, B, C.
 - [ ] Neuer Raum mit „Song noch einmal hören“ aus: Lobby-Regelzeile „Jeder Song läuft vor dem Auflösen nur einmal“. Kein „Von vorn“; Pause und weiter gehen. Nach dem Ende kein Play, Text „Der Song ist zu Ende. Noch einmal hören ist in diesem Raum aus.“, kein „Mithören“. Nach dem Auflösen sind Play und „Von vorn“ wieder da.
 - [ ] Dasselbe bei „Mehrere an diesem Gerät“.
 - [ ] Raum mit kino-serie und „Ein Song je Film, Serie oder Spiel“: Regelzeile „Je Film, Serie oder Spiel nur ein Song“. Im Spiel kommt kein Werk zweimal vor (etwa Herr der Ringe oder ein Musical mit zwei Karten); „Neue Runde“ bzw. nächstes Spiel kann den anderen Song des Werks bringen.
+
+## 25. Zeitleiste, Spielerfarben, Ansage-Leuchte
+
+- [ ] Lobby mit A, B, C: Jeder hat eine andere Farbe (Punkt und Rand in der Spielerliste). In der eigenen Zeile Farbkreise: die eigene markiert, fremde gesperrt. Antippen einer freien Farbe → bei allen sofort umgefärbt.
+- [ ] Spiel mit kino-serie (oder Videospiele): Aufgedeckte Karten in den Zeitleisten zeigen das Werk fett über „Titel – Interpret“.
+- [ ] B wählt eine Lücke → bei A und C in Bs Zeitleiste „B überlegt hier“ in Bs Farbe. B legt → „B hat hier gelegt“ bleibt in der Bonus-Frage, beim Anzweifeln und bei der Ansage stehen; A zweifelt an → „A zweifelt hier an“ in As Farbe in Bs Zeitleiste (bei B: „Du hast hier gelegt“, bei A: „Du zweifelst hier an“). Nach dem Auflösen sind die Markierungen weg.
+- [ ] Spielleiter: Chips und „−“/„+“ stehen oben in der Kopfzeile jedes Spielers neben dem Namen.
+- [ ] Mit Bonus-Regel: „Ansage“ im Ticket ist grau. B sagt „Nein“ → bleibt grau. Nächster Zug, „Ja“ → leuchtet in der Editionsfarbe bis zum nächsten Zug. Raum ohne Bonus-Regel: keine Leuchte.

@@ -1094,6 +1094,19 @@ public class GameTests
     }
 
     [Fact]
+    public void Timeline_ShowsWorkName()
+    {
+        var deck = Deck(10).Select(c => c.Number == 10 ? c with { WorkName = "Star Wars" } : c).ToArray();
+        deck[8] = deck[8] with { WorkName = null };
+
+        var view = Start(["A", "B"], deck).View();
+
+        // Ohne Vorgaben ziehen die Startkarten von hinten: A bekommt 10, B 9.
+        Assert.Equal("Star Wars", view.Timelines[0].Cards[0].Work);
+        Assert.Null(view.Timelines[1].Cards[0].Work);
+    }
+
+    [Fact]
     public void Playback_NoneWhenOver()
     {
         var game = Start(["A", "B"]);

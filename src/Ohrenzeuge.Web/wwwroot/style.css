@@ -120,6 +120,17 @@ body[data-state="playing"][data-audible] .eq i { animation: eq 900ms ease-in-out
 .eq i:nth-child(4) { animation-delay: -150ms; }
 .eq i:nth-child(5) { animation-delay: -450ms; }
 @keyframes eq { from { height: 8px; } to { height: 54px; } }
+/* Leuchte „Ansage“ im Spiel-Ticket: ausgegraut, nach „Ja“ auf die Bonus-Frage in der Editionsfarbe */
+.ticket-stub-game { flex-direction: column; gap: 14px; }
+.ticket-lamp {
+  padding: 5px 6px; border-radius: 8px; font-size: 12px; font-weight: 700; letter-spacing: .02em;
+  border: 2px dashed rgba(43,20,16,.3); color: rgba(43,20,16,.38); background: transparent;
+  transition: background-color .3s, color .3s, box-shadow .3s;
+}
+.ticket-lamp.is-on {
+  border: 2px solid var(--edition); background: var(--edition); color: var(--ink);
+  box-shadow: 0 0 14px 3px var(--edition);
+}
 
 /* Steuerung */
 .controls { display: flex; align-items: center; justify-content: center; gap: 26px; }
@@ -309,6 +320,19 @@ kbd {
   padding: 6px 12px; border-radius: 12px; background: rgba(241,227,200,.06);
 }
 .room-player-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+/* Spielerfarbe (--pc, User-Wunsch 2026-10-28): Rand der Zeile, Punkt vor dem Namen, Markierungen in Zeitleisten */
+.room-player { border-left: 4px solid var(--pc, transparent); }
+.room-player-head { display: flex; align-items: center; gap: 8px; }
+.room-player-label { flex: 1; min-width: 0; }
+.player-dot { flex: none; width: 12px; height: 12px; border-radius: 999px; background: var(--pc, var(--accent)); }
+.room-player-chips { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 14px; color: var(--rose); }
+.color-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.color-choice {
+  width: 34px; height: 34px; padding: 0; border-radius: 999px; cursor: pointer;
+  background: var(--pc); border: 3px solid transparent;
+}
+.color-choice[aria-pressed="true"] { border-color: var(--ticket); box-shadow: 0 0 0 2px var(--velvet-deep) inset; cursor: default; }
+.color-choice:disabled { opacity: .2; cursor: default; }
 .room-player-name small { display: block; font-weight: 400; font-size: 14px; color: var(--rose); }
 .room-player.is-away .room-player-name { opacity: .55; }
 .room-player .link { margin: 0; }
@@ -380,8 +404,8 @@ kbd {
 .timeline-place .tl-card { font-size: 16px; padding: 0 4px; }
 .game-thinking { margin: 0; text-align: center; font-size: 17px; color: var(--rose); }
 .tl-pending {
-  padding: 4px 10px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--accent);
-  border: 2px dashed var(--accent);
+  padding: 4px 10px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--pc, var(--accent));
+  border: 2px dashed var(--pc, var(--accent));
 }
 .tl-gap button {
   width: 100%; min-height: 44px; padding: 6px 12px; border-radius: 10px; cursor: pointer;
@@ -396,11 +420,12 @@ kbd {
 .game-challenge-text { margin: 0; font-size: 19px; font-weight: 700; color: var(--ticket); }
 .tl-mark {
   padding: 6px 12px; border-radius: 10px; font-size: 15px; font-weight: 700;
-  border: 2px solid var(--accent); color: var(--accent);
+  border: 2px solid var(--pc, var(--accent)); color: var(--pc, var(--accent));
 }
-.tl-mark.is-taken { border-style: dashed; color: var(--rose); border-color: var(--rose); }
+.tl-mark.is-taken { border-style: dashed; color: var(--pc, var(--rose)); border-color: var(--pc, var(--rose)); }
+.timeline:not(.timeline-place) .tl-mark { padding: 4px 10px; border-radius: 8px; font-size: 14px; }
 .tl-gap button:disabled { cursor: default; opacity: .45; }
-.room-player-chips { white-space: nowrap; }
+.tl-work { display: block; font-weight: 700; }
 .room-editions li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
 .room-rules-head { margin-top: 18px; }
 .room-rules li { font-size: 15px; }

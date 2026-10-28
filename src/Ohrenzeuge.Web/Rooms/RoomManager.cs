@@ -118,6 +118,9 @@ public interface IRoomManager
     /// <summary>Gerät meldet, ob es Ton ohne Tipp startet (Autoplay).</summary>
     RoomResult SetAutoplay(string connectionId, bool autoplay);
 
+    /// <summary>Eigene Farbe wählen (<see cref="PlayerColors.All"/>); eine Farbe, die ein anderer hat, ist vergeben.</summary>
+    RoomResult SetColor(string connectionId, string? color);
+
     /// <summary>Nur der Spieler am Zug: Song für alle starten bzw. anhalten.</summary>
     RoomResult PlaySong(string connectionId, long positionMs);
 
@@ -177,11 +180,12 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         public Game? Game { get; set; }
     }
 
-    private sealed class Player(string id, string name, byte[] key)
+    private sealed class Player(string id, string name, byte[] key, string color)
     {
         public string Id { get; } = id;
         public string Name { get; } = name;
         public byte[] Key { get; } = key;
+        public string Color { get; set; } = color;
         public string? ConnectionId { get; set; }
         public DateTimeOffset? DisconnectedAt { get; set; }
 
@@ -247,7 +251,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
             var device = Seat(room, connectionId, displayNames[0]);
             room.Host = device;
             foreach (var name in displayNames.Skip(1))
-                room.Players.Add(new Player(NewPlayerId(room), name, RandomNumberGenerator.GetBytes(16)));
+                room.Players.Add(new Player(NewPlayerId(room), name, RandomNumberGenerator.GetBytes(16), FreeColor(room)));
             return Success(room, device);
         }
     }
@@ -616,6 +620,25 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         }
     }
 
+    public RoomResult SetColor(string connectionId, string? color)
+    {
+        lock (_gate)
+        {
+            if (!_connections.TryGetValue(connectionId, out var seat))
+                return NotInRoom();
+            var (room, player) = seat;
+            if (PlayerColors.Find(color) is not { } chosen)
+                return RoomResult.Fail(RoomErrors.InvalidColor, "Diese Farbe gibt es nicht.");
+            if (player.Color == chosen)
+                return new RoomResult();
+            if (room.Players.Any(p => p != player && p.Color == chosen))
+                return RoomResult.Fail(RoomErrors.ColorTaken, "Diese Farbe hat schon jemand anderes.");
+            player.Color = chosen;
+            room.LastActivity = time.GetUtcNow();
+            return new RoomResult(Room: View(room));
+        }
+    }
+
     // Song startet von selbst, wenn der Raum es will und das Gerät des Spielers am Zug Autoplay kann (User-Entscheidung
     // 16.10.2026). Andere Geräte ohne Autoplay steigen per „Mithören“ ein; kann es der Spieler am Zug nicht (iPhone
     // ohne Tipp seit dem Laden), startet er den Song mit Play für alle. Ohne Spieler am Zug (Lobby): nur die Einstellung.
@@ -718,12 +741,16 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
 
     private Player Seat(Room room, string connectionId, string name)
     {
-        var player = new Player(NewPlayerId(room), name, RandomNumberGenerator.GetBytes(16)) { ConnectionId = connectionId };
+        var player = new Player(NewPlayerId(room), name, RandomNumberGenerator.GetBytes(16), FreeColor(room)) { ConnectionId = connectionId };
         room.Players.Add(player);
         room.LastActivity = time.GetUtcNow();
         _connections[connectionId] = (room, player);
         return player;
     }
+
+    // Erste Farbe, die im Raum noch keiner hat (es gibt so viele Farben wie Plätze).
+    private static string FreeColor(Room room) =>
+        PlayerColors.All.FirstOrDefault(c => room.Players.All(p => p.Color != c)) ?? PlayerColors.All[0];
 
     private void RemovePlayer(Room room, Player player)
     {
@@ -816,7 +843,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         room.Editions,
         room.Settings,
         room.Players.Select(p => new PlayerView(p.Id, p.Name, (room.Local ? room.Host : p)?.ConnectionId is not null, p == room.Host,
-            p.FullSongs, p.Autoplay)).ToArray(),
+            p.FullSongs, p.Autoplay, p.Color)).ToArray(),
         MinPlayers,
         MaxPlayers,
         time.GetUtcNow().ToUnixTimeMilliseconds(),

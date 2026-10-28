@@ -157,8 +157,10 @@
           <span class="ticket-no" id="gameCardNo">––––</span>
           <span class="ticket-status" id="gameStatus" aria-live="polite"></span>
         </div>
-        <div class="ticket-stub" aria-hidden="true">
-          <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
+        <!-- Leuchte „Ansage“: in der Editionsfarbe nach „Ja“ auf die Bonus-Frage, sonst ausgegraut (nur Anzeige). -->
+        <div class="ticket-stub ticket-stub-game">
+          <span class="ticket-lamp" id="gameAnnounceLamp" role="img" hidden>Ansage</span>
+          <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         </div>
       </div>
       <button id="gameListen" class="btn btn-primary btn-wide game-listen" type="button" hidden>Mithören</button>

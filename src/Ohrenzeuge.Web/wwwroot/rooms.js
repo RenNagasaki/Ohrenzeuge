@@ -43,6 +43,9 @@
   const AUTOPLAY_TIMEOUT_MS = 6000;
   const STOPPED = -1;   // lastSeq, nachdem „stop“ umgesetzt ist (Stapel leer)
 
+  // Spielerfarben wie PlayerColors.All im Backend (User-Wunsch 2026-10-28): je Platz eine, in der Lobby wählbar.
+  const PLAYER_COLORS = Object.freeze(["#F87171", "#60A5FA", "#FBBF24", "#34D399", "#C084FC", "#F472B6", "#22D3EE", "#FB923C"]);
+
   // Kosten in Chips wie GameRules im Backend (SPEC 17.6).
   const COSTS = Object.freeze({ challenge: 1, skipSong: 1, buyCard: 3, bonus: 1 });
 
@@ -434,12 +437,14 @@
   }
 
   // Karten und (zum Legen) Lücken im Wechsel: Lücke 0, Karte 0, Lücke 1, …, Lücke n.
-  // fresh = { edition, number } markiert die gerade richtig gelegte Karte. pending = Lücke, an der der Spieler am Zug
-  // gerade überlegt (für die Zuschauer, ohne Lücken-Knöpfe).
-  function timelineSlots(cards, { gaps = false, fresh = null, pending = null } = {}) {
+  // fresh = { edition, number } markiert die gerade richtig gelegte Karte. marks = Markierungen aus lineMarks (wo der
+  // Spieler am Zug überlegt bzw. gelegt hat, wo angezweifelt wird), nur ohne Lücken-Knöpfe; deren kind steht in type.
+  function timelineSlots(cards, { gaps = false, fresh = null, marks = [] } = {}) {
     const slots = [];
     const gap = (i) => slots.push({ kind: "gap", gap: i, label: gapLabel(cards, i) });
-    const mark = (i) => { if (!gaps && pending === i) slots.push({ kind: "pending", gap: i, label: gapLabel(cards, i) }); };
+    const mark = (i) => {
+      if (!gaps) marks.filter((m) => m.gap === i).forEach((m) => slots.push({ ...m, kind: "mark", type: m.kind, label: gapLabel(cards, i) }));
+    };
     cards.forEach((card, i) => {
       if (gaps) gap(i);
       mark(i);
@@ -455,6 +460,51 @@
   function pendingGap(room, me) {
     const game = room.game;
     return game && game.phase === "guess" && game.turn !== me && Number.isInteger(game.selection) ? game.selection : null;
+  }
+
+  // Farbe eines Spielers (null = unbekannt, die Oberfläche nimmt dann die Akzentfarbe).
+  const playerColor = (room, id) => (room.players.find((p) => p.id === id) || {}).color || null;
+
+  // Markierungen in der Zeitleiste des Spielers playerId (Spielerliste), jeweils in der Farbe dessen, der sie gesetzt
+  // hat (User-Wunsch 2026-10-28): beim Überlegen die gewählte Lücke (für die Zuschauer), nach dem Legen bis zum
+  // Auflösen seine Lücke und die Lücken der Anzweifler. kind: "pending" | "placed" | "challenge".
+  function lineMarks(room, playerId, me) {
+    const game = room.game;
+    if (!game || game.turn !== playerId) return [];
+    const local = isLocal(room);
+    const mark = (gap, by, kind, own, other) =>
+      ({ gap, by, kind, color: playerColor(room, by), text: !local && by === me ? own : `${playerName(room, by)} ${other}` });
+    if (game.phase === "guess") {
+      const gap = pendingGap(room, me);
+      return gap === null ? [] : [mark(gap, playerId, "pending", "Du überlegst hier", "überlegt hier")];
+    }
+    if (!["bonus", "challenge", "announce"].includes(game.phase) || !Number.isInteger(game.placedGap)) return [];
+    return [
+      mark(game.placedGap, playerId, "placed", "Du hast hier gelegt", "hat hier gelegt"),
+      ...(game.challenges || []).map((c) => mark(c.gap, c.playerId, "challenge", "Du zweifelst hier an", "zweifelt hier an")),
+    ];
+  }
+
+  // Farbwahl in der Lobby (nicht an einem Gerät): alle Farben, meine markiert, die der anderen vergeben.
+  function colorChoices(room, me) {
+    if (!room || room.state !== "lobby" || isLocal(room)) return [];
+    const mine = room.players.find((p) => p.id === me);
+    if (!mine) return [];
+    return PLAYER_COLORS.map((color) => ({
+      color, mine: mine.color === color, taken: room.players.some((p) => p.id !== me && p.color === color),
+    }));
+  }
+
+  // Leuchte „Ansage“ auf dem Ticket (User-Wunsch 2026-10-28): leuchtet in der Editionsfarbe, sobald der Spieler am Zug
+  // auf die Bonus-Frage „Ja“ gesagt hat (bis zum Ende des Zugs, auch bestätigt); vorher, bei „Nein“ oder abgelehntem
+  // Bonus ausgegraut. Nur mit Bonus-Regel und gezogener Karte.
+  function announceLamp(room) {
+    const game = room && room.game;
+    const s = (room && room.settings) || DEFAULT_SETTINGS;
+    if (!game || !s.bonus || !game.draw || game.phase === "over") return { show: false, on: false, label: "" };
+    const on = game.bonus === "claimed" || game.bonus === "confirmed";
+    const name = playerName(room, game.reveal ? game.reveal.playerId : game.turn);
+    return { show: true, on, label: on ? `${name} will ansagen` : `${name} hat keine Ansage angemeldet` };
   }
 
   // Zeile für die Zuschauer: Wo überlegt der Spieler am Zug gerade?
@@ -563,7 +613,7 @@
       const state = gap === game.placedGap ? "placed" : taken.has(gap) ? "taken" : "free";
       const by = state === "placed" ? game.turn : taken.get(gap) || null;
       slots.push({
-        kind: "gap", gap, label: gapLabel(cards, gap), state, by, byName: by ? playerName(room, by) : "",
+        kind: "gap", gap, label: gapLabel(cards, gap), state, by, byName: by ? playerName(room, by) : "", color: by ? playerColor(room, by) : null,
         selectable: can && state === "free", picked: can && state === "free" && picked === gap,
       });
       if (gap < cards.length) slots.push({ kind: "card", card: cards[gap], fresh: false });
@@ -868,8 +918,10 @@
     ];
   }
 
-  // Karte der Zeitleiste neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4).
-  const cardText = (card) => `${card.title} – ${card.artist}`;
+  // Karte der Zeitleiste neben dem Jahr: „Titel – Interpret“ (aufgedeckt, SPEC 17.4), bei Film, Serie oder Spiel mit
+  // dem Werk davor (User-Wunsch 2026-10-28).
+  const songText = (card) => `${card.title} – ${card.artist}`;
+  const cardText = (card) => (card.work ? `${card.work}: ${songText(card)}` : songText(card));
 
   // Gespeicherter Platz aus localStorage; nur mit gültigem Code und Schlüssel.
   function validSeat(stored) {
@@ -884,7 +936,8 @@
     challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, soundHere, hostAudioNote, listenOffer, playControl, playbackText, canReplay, replayBlocked, restartControl, reportsEnd, endedHint, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
-    DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,
+    DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText, songText,
+    PLAYER_COLORS, playerColor, lineMarks, colorChoices, announceLamp,
     usePreview, playbackNote, nextPlayer, gapLabel, timelineSlots, canPlace, remainingSeconds, remainingText, deadlineState, shouldReportHeard, revealText,
     nextState, resultText,
   };
