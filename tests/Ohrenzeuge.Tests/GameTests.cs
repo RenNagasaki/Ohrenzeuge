@@ -1010,6 +1010,89 @@ public class GameTests
         Assert.True(game.View().Playback!.Playing);
     }
 
+    // ---------- Noch einmal hören und Ein Song je Werk (User-Wunsch 28.10.2026) ----------
+
+    private Game StartPlayback(bool replay) =>
+        Game.Start(["A", "B"], Deck(10), _time, new ScriptedRandom(), new GameRules(10, TimeSpan.Zero, Lead, Bonus: false, Replay: replay), _ => false);
+
+    [Fact]
+    public void SongEnded_StopsAtStart_ReplayAllowedByDefault()
+    {
+        var game = StartPlayback(replay: true);
+        var seq = game.View().Draw!.Seq;
+        Assert.Null(game.PlaySong("A", 0));
+
+        Assert.False(game.SongEnded("B", seq));        // nur für den Spieler am Zug
+        Assert.False(game.SongEnded("A", seq + 1));    // veraltete Ziehung
+        Assert.True(game.SongEnded("A", seq));
+        Assert.Equal(new PlaybackView(false, null, 0, Ended: true), game.View().Playback);
+        Assert.False(game.SongEnded("A", seq));        // nur einmal
+
+        Assert.Null(game.PlaySong("A", 0));            // Neustart erlaubt, „zu Ende“ ist damit vorbei
+        Assert.True(game.View().Playback!.Playing);
+        Assert.Null(game.PauseSong("A", 3_000));
+        Assert.False(game.View().Playback!.Ended);
+    }
+
+    [Fact]
+    public void SongEnded_WithoutReplay_BlocksPlayUntilReveal()
+    {
+        var game = StartPlayback(replay: false);
+        var seq = game.View().Draw!.Seq;
+        Assert.Null(game.PlaySong("A", 0));
+        Assert.Null(game.PauseSong("A", 5_000));
+        Assert.Null(game.PlaySong("A", 5_000));        // Pause und weiter geht
+        Assert.True(game.SongEnded("A", seq));
+
+        Assert.Equal(RoomErrors.SongEnded, game.PlaySong("A", 0));
+        Assert.False(game.View().Playback!.Playing);
+
+        // Nach dem Auflösen ist das Geheimnis gelüftet: Der Song darf wieder laufen.
+        Placed(game, "A", 0);
+        Assert.Null(game.PlaySong("A", 0));
+
+        // Der nächste Zug beginnt ohne „zu Ende“.
+        game.NextTurn();
+        Assert.False(game.View().Playback!.Ended);
+        Assert.Null(game.PlaySong("B", 0));
+    }
+
+    [Fact]
+    public void SongEnded_WithClip_StandsAtClipStart()
+    {
+        var file = new DeckFile(200_000, null, null, false);
+        var deck = Deck(4).Select(c => c with { File = file }).ToArray();
+        var game = Game.Start(["A", "B"], deck, _time, new ScriptedRandom(), new GameRules(10, TimeSpan.Zero, Lead, Bonus: false, FileClips: true));
+        var draw = game.View().Draw!;
+        Assert.True(game.SongEnded(draw.PlayerId, draw.Seq));
+        Assert.Equal(draw.Clip!.StartMs, game.View().Playback!.Position);
+    }
+
+    [Fact]
+    public void OnePerWork_KeepsOneRandomCardPerWork()
+    {
+        DeckCard Card(int n, string? work) => new("ed", n, $"id{n}", 1990 + n, $"T{n}", $"B{n}", Work: work);
+        var deck = new[] { Card(1, "film-a-1990"), Card(2, null), Card(3, "film-a-1990"), Card(4, "serie-b-2000"), Card(5, "film-a-1990"), Card(6, null) };
+
+        // Werk A: drei Karten, gewürfelt wird Index 1 (Karte 3); Werk B: nur eine.
+        var kept = GameDeck.OnePerWork(deck, new ScriptedRandom(1, 0));
+
+        Assert.Equal([2, 3, 4, 6], kept.Select(c => c.Number));
+    }
+
+    [Fact]
+    public void Deck_CarriesWorkKey_AcrossEditions()
+    {
+        var a = new Card(1, "T1", "A", 1977, "Star Wars", "Film", 1977, false, "100");
+        var b = new Card(1, "T2", "A", 1977, "Star Wars", "Film", 1977, false, "200");
+        var c = new Card(2, "T3", "A", 1980, null, null, null, false, "300");
+        var deck = GameDeck.Build([new Edition("eins", "E1", "Eins", null, "#123456", [a, c]), new Edition("zwei", "E2", "Zwei", null, "#123456", [b])],
+            new FixedOverrides(new()));
+
+        Assert.Equal(["film-star-wars-1977", null, "film-star-wars-1977"], deck.Select(d => d.Work));
+        Assert.Equal(2, GameDeck.OnePerWork(deck, new ScriptedRandom()).Count);
+    }
+
     [Fact]
     public void Playback_NoneWhenOver()
     {

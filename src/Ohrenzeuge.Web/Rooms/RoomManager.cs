@@ -123,6 +123,9 @@ public interface IRoomManager
 
     RoomResult PauseSong(string connectionId, long positionMs);
 
+    /// <summary>Song der Ziehung <paramref name="seq"/> ist beim Gerät mit Ton für den Spieler am Zug zu Ende.</summary>
+    RoomResult SongEnded(string connectionId, int seq);
+
     /// <summary>Verbindung weg; der Platz bleibt für den Wiederbeitritt. Liefert den neuen Stand oder <c>null</c>.</summary>
     RoomView? Disconnected(string connectionId);
 
@@ -401,6 +404,8 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
             if (room.Players.Count < MinPlayers)
                 return RoomResult.Fail(RoomErrors.NotEnoughPlayers, $"Zum Starten braucht es mindestens {MinPlayers} Spieler.");
             var deck = deckFor(room.Editions, room.Files);
+            if (room.Settings.OnePerWork)
+                deck = GameDeck.OnePerWork(deck, random);
             if (deck.Count < Game.CardsNeeded(room.Players.Count))
                 return RoomResult.Fail(RoomErrors.NotEnoughCards,
                     $"Die Editionen haben zu wenige spielbare Karten ({deck.Count}). Erst im Einzelspiel „Karten vorbereiten“ ausführen.");
@@ -561,6 +566,7 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
         RoomErrors.RuleOff => "Das ist in diesem Raum ausgeschaltet.",
         RoomErrors.NoBonus => "Es gibt keinen Bonus zu bestätigen.",
         RoomErrors.OnlyTurnPlays => "Nur der Spieler am Zug startet und pausiert den Song.",
+        RoomErrors.SongEnded => "Der Song ist zu Ende. Noch einmal hören ist in diesem Raum aus.",
         RoomErrors.UnknownPlayer => "Du spielst in dieser Runde nicht mit.",
         _ => game.Phase switch
         {
@@ -582,6 +588,19 @@ public sealed class RoomManager(TimeProvider time, IOptions<RoomOptions> options
     public RoomResult PauseSong(string connectionId, long positionMs) =>
         GameAction(connectionId, null, (room, player, game) =>
             game.PauseSong(room.Settings.HostAudio && room.Host == player ? game.Turn ?? player.Id : player.Id, positionMs));
+
+    // Wie Heard: Bei Ton nur beim Spielleiter zählt nur sein Gerät (für den Spieler am Zug), sonst das des Spielers am Zug.
+    public RoomResult SongEnded(string connectionId, int seq)
+    {
+        var changed = false;
+        var result = GameAction(connectionId, null, (room, player, game) =>
+        {
+            var endedFor = !room.Settings.HostAudio ? player.Id : room.Host == player ? game.Turn : null;
+            changed = endedFor is not null && game.SongEnded(endedFor, seq);
+            return null;
+        });
+        return result.Ok && !changed ? result with { Room = null } : result;
+    }
 
     public RoomResult SetAutoplay(string connectionId, bool autoplay)
     {

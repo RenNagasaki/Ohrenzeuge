@@ -4,6 +4,9 @@ namespace Ohrenzeuge.Web.Rooms;
 /// Spielregeln eines Raums mit den Standards aus SPEC 17.6. <c>AutoPlay</c> werten seit 10c die Geräte aus,
 /// <c>Target</c> und <c>TurnSeconds</c> nutzt das Spiel seit 10d (<see cref="GameRules"/>), die Chip-Regeln seit 10e.
 /// <c>HostAudio</c>: Nur das Gerät des Spielleiters spielt den Ton, alle sitzen zusammen (SPEC 20.1).
+/// <c>Replay</c>: Ein zu Ende gelaufener Song darf vor dem Auflösen noch einmal laufen, und es gibt „Von vorn“
+/// (Standard, User-Wunsch 28.10.2026). <c>OnePerWork</c>: Je Werk (Film, Serie, Spiel) kommt in einem Spiel nur einer
+/// seiner Songs in den Stapel, per Zufall (<see cref="GameDeck.OnePerWork"/>).
 /// <c>AlwaysPreview</c>: Alle hören nur die 30-Sekunden-Vorschau, auch wenn alle angemeldet sind (schwerer). <c>TurnSeconds</c> = 0 heißt „keine Zugfrist“, sonst frei zwischen <see cref="MinTurnSeconds"/> und <see cref="MaxTurnSeconds"/>. <c>ChallengeSeconds</c> = 0 heißt „Anzweifeln ohne Frist“ (User 15.10.2026): Der Schritt endet, wenn alle entschieden haben oder der Spielleiter auflöst.
 /// </summary>
 public sealed record RoomSettings(
@@ -16,7 +19,9 @@ public sealed record RoomSettings(
     bool Bonus = true,
     bool AutoPlay = true,
     bool AlwaysPreview = false,
-    bool HostAudio = false)
+    bool HostAudio = false,
+    bool Replay = true,
+    bool OnePerWork = false)
 {
     public const int MinTurnSeconds = 15;
     public const int MaxTurnSeconds = 600;

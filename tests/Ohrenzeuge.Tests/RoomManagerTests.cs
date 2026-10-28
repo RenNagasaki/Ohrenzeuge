@@ -657,6 +657,42 @@ public class RoomManagerTests
 
     // ---------- Mehrere an einem Gerät (SPEC 20.2) ----------
 
+    // ---------- Noch einmal hören und Ein Song je Werk (User-Wunsch 28.10.2026) ----------
+
+    [Fact]
+    public void SongEnded_CountsFromTurnDevice_OrHostWithHostAudio()
+    {
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(Bonus: false, AutoPlay: false, Replay: false));
+        Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
+        var draw = _rooms.Start("host", Deck).Room!.Game!.Draw!;   // Anna ist am Zug
+        Assert.Null(_rooms.SongEnded("guest", draw.Seq).Room);    // Bens Gerät zählt nicht
+        Assert.True(_rooms.SongEnded("host", draw.Seq).Room!.Game!.Playback!.Ended);
+        Assert.Equal(RoomErrors.SongEnded, _rooms.PlaySong("host", 0).ErrorCode);
+    }
+
+    [Fact]
+    public void SongEnded_HostAudio_HostDeviceEndsForTurnPlayer()
+    {
+        RoomWithHostAudio();
+        Assert.True(_rooms.Start("host", Deck).Ok);
+        var draw = _rooms.Skip("host").Room!.Game!.Draw!;   // Ben ist am Zug, Ton bei Anna
+        Assert.Null(_rooms.SongEnded("guest", draw.Seq).Room);
+        Assert.True(_rooms.SongEnded("host", draw.Seq).Room!.Game!.Playback!.Ended);
+        Assert.Null(_rooms.PlaySong("guest", 0).Error);   // Standard: noch einmal hören erlaubt
+    }
+
+    [Fact]
+    public void Start_OnePerWork_FiltersDeck()
+    {
+        var created = _rooms.Create("host", "10.0.0.1", "Anna", Editions, new RoomSettings(Bonus: false, OnePerWork: true));
+        Assert.True(_rooms.Join("guest", created.Room!.Code, "Ben").Ok);
+        // Zehn Karten eines Werks und zwei ohne: übrig bleiben drei, genug für zwei Spieler.
+        IReadOnlyList<DeckCard> OneWork(IReadOnlyList<string> _) =>
+            [.. GameTests.Deck(10).Select(c => c with { Work = "film-x-1999" }), .. GameTests.Deck(12).Skip(10)];
+        var game = _rooms.Start("host", OneWork).Room!.Game!;
+        Assert.Equal(0, game.CardsLeft);   // 3 Karten: 2 Startkarten + 1 gezogene
+    }
+
     private RoomView LocalRoom(RoomSettings? settings = null)
     {
         var created = _rooms.CreateLocal("device", "10.0.0.1", ["Anna", "Ben", "Cleo"], Editions, settings ?? new RoomSettings(Bonus: false));

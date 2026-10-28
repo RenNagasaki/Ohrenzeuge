@@ -75,7 +75,7 @@ const el = {
   roomStart: $("#roomStart"), roomLobbyParts: document.querySelectorAll(".room-lobby"),
   roomPlayParts: document.querySelectorAll(".room-play"),
   gameTurn: $("#gameTurn"), gameEdition: $("#gameEdition"), gameCardNo: $("#gameCardNo"), gameStatus: $("#gameStatus"),
-  gameListen: $("#gameListen"), gamePlay: $("#gamePlay"), gameDiscard: $("#gameDiscard"),
+  gameListen: $("#gameListen"), gamePlay: $("#gamePlay"), gameRestart: $("#gameRestart"), gameDiscard: $("#gameDiscard"),
   gameConn: $("#gameConn"), gameSkip: $("#gameSkip"), gameEnd: $("#gameEnd"), gameDeadline: $("#gameDeadline"),
   gameDeadlineTime: $("#gameDeadlineTime"), gameDeadlineLabel: $("#gameDeadlineLabel"), gameDeadlineBar: $("#gameDeadlineBar"),
   gamePlace: $("#gamePlace"), gamePlaceList: $("#gamePlaceList"), gamePlaceBtn: $("#gamePlaceBtn"), gamePlaceInfo: $("#gamePlaceInfo"),
@@ -267,7 +267,7 @@ function readyText() {
 
 function enableControls(on) {
   if (inGame()) {
-    el.gamePlay.disabled = !on;
+    el.gamePlay.disabled = el.gameRestart.disabled = !on;
     return;
   }
   el.play.disabled = !on;
@@ -682,6 +682,7 @@ function bindEvents() {
   el.roomLeave.addEventListener("click", leaveRoom);
   el.roomStart.addEventListener("click", startGame);
   el.gamePlay.addEventListener("click", toggleGamePlay);
+  el.gameRestart.addEventListener("click", restartGameSong);
   el.gameListen.addEventListener("click", listen);
   el.gameDiscard.addEventListener("click", () => gameCommand("DiscardCard",
     "Karte verwerfen? Der Song endet auf allen Geräten, und derselbe Spieler bekommt eine neue Karte."));
@@ -1405,12 +1406,11 @@ function onPlaybackChange() {
     let again = "Noch einmal abspielen oder auflösen.";
     if (inGame()) {
       online.songEnded = true;
-      again = Rooms.playControl(online.room, viewer()) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
-      // Ton nur beim Spielleiter: Die Geräte ohne Ton erfahren so, dass der Song zu Ende ist; Play beginnt von vorn.
-      const room = online.room;
-      if (room.settings.hostAudio && room.hostId === online.seat.playerId && room.game && room.game.draw) {
-        gameCommand("PauseSong", null, Rooms.clipStartMs(room.game.draw));
-      }
+      const { room, me } = roomView();
+      again = Rooms.endedHint(room, me);
+      // Das Gerät, dessen Ton zählt, meldet das Ende: Alle anderen zeigen „zu Ende“, Play beginnt von vorn bzw. ist
+      // mit der Regel „Song nur einmal“ bis zum Auflösen gesperrt. Eine veraltete Meldung ignoriert der Server.
+      if (Rooms.reportsEnd(room, me)) invokeRoom("SongEnded", room.game.draw.seq).catch(() => {});
     }
     const label = previewLabel();
     const over = label === "30-Sekunden-Stück" ? "Stück zu Ende" : label ? "Vorschau zu Ende" : "Zu Ende";
@@ -1843,6 +1843,8 @@ const SETTING_SWITCHES = [
   ["bonus", "Bonus-Chip für Titel und Interpret (bzw. was die Edition vorgibt)"],
   ["autoPlay", "Song startet von selbst (wenn das Gerät des Spielers am Zug bzw. bei „Ton nur bei mir“ deins das kann, ein iPhone erst nach einem Tipp; sonst per Play)"],
   ["alwaysPreview", "Nur 30-Sekunden-Vorschau, auch mit Apple Music (schwerer); eigene Musikdateien spielen ein zufälliges 30-Sekunden-Stück"],
+  ["replay", "Song noch einmal hören: jederzeit „Von vorn“ und Neustart nach dem Ende (aus: jeder Song läuft vor dem Auflösen nur einmal)"],
+  ["onePerWork", "Ein Song je Film, Serie oder Spiel (bei mehreren Songs eines Werks per Zufall einer je Spiel)"],
 ];
 
 function inRoom() { return !el.roomStage.hidden; }
@@ -2301,6 +2303,7 @@ function renderGame(room, me, isHost) {
   el.gameThinking.textContent = thinking;
   syncGameDraw();
   el.gamePlay.hidden = !Rooms.playControl(room, me);
+  el.gameRestart.hidden = !Rooms.restartControl(room, me);
   syncPlayback();
   renderPlace(room, me);
   renderChips(room, me);
@@ -2696,6 +2699,11 @@ function syncPlayback() {
   online.songEnded = false;
   // Läuft schon an etwa der richtigen Stelle (etwa beim Spieler am Zug, der selbst gestartet hat): nichts tun.
   if (music.isPlaying && Math.abs(music.currentPlaybackTime - sharedSeconds()) < 1.5) return;
+  // Läuft, aber woanders („Von vorn“ des Spielers am Zug): nur springen.
+  if (music.isPlaying) {
+    Promise.resolve(music.seekToTime(sharedSeconds())).catch(() => {});
+    return;
+  }
   // Startet dieses Gerät erst nach einem Tipp (iPhone nach dem Neuladen ohne Tipp, oder es hat seit dem letzten Tipp
   // schon einmal verweigert), gar nicht erst versuchen: Der Tipp auf „Mithören“ bzw. Play schaltet frei.
   // Andere Geräte versuchen es wie bisher; verweigern sie, kommt „Mithören“ über refusedStart.
@@ -2832,7 +2840,33 @@ function toggleGamePlay() {
   }
   // Nach dem Ende von vorn (beim Zufallsstück: von dessen Anfang), sonst an der Stelle, an der der Song für alle
   // steht bzw. läuft.
-  const from = online.songEnded ? Rooms.clipStartMs(game.draw) / 1000 : sharedSeconds();
+  playOwnFrom(music, online.songEnded || game.playback.ended ? Rooms.clipStartMs(game.draw) / 1000 : sharedSeconds());
+}
+
+// „Von vorn“ im Raum (User-Wunsch 28.10.2026): für alle an den Anfang (beim Zufallsstück an dessen Anfang), auch
+// mitten im Song. Läuft der eigene Ton schon, springt er und meldet sofort; sonst wie Play.
+function restartGameSong() {
+  const game = online.room && online.room.game;
+  if (!game || !game.draw || !game.playback) return;
+  const from = Rooms.clipStartMs(game.draw);
+  if (online.silent) {
+    gameCommand("PlaySong", null, from);
+    return;
+  }
+  const music = player();
+  if (!music || !state.source) return;
+  if (music.isPlaying && state.audible) {
+    online.pendingPlay = false;
+    Promise.resolve(music.seekToTime(from / 1000)).catch(() => {});
+    gameCommand("PlaySong", null, from);
+    return;
+  }
+  playOwnFrom(music, from / 1000);
+}
+
+// Eigenen Ton ab einer Stelle starten; PlaySong geht erst mit hörbarem Ton raus (onPlaybackTime, pendingPlay).
+// Im Tipp-Handler ohne await davor aufrufen (iOS).
+function playOwnFrom(music, from) {
   online.songEnded = false;
   online.pendingPlay = true;
   if (music === filePlayer) {

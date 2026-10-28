@@ -1,6 +1,7 @@
 using Ohrenzeuge.Web.Audio;
 using Ohrenzeuge.Web.Editions;
 using Ohrenzeuge.Web.Overrides;
+using Ohrenzeuge.Web.WorkImages;
 
 namespace Ohrenzeuge.Web.Rooms;
 
@@ -9,7 +10,9 @@ namespace Ohrenzeuge.Web.Rooms;
 /// <c>Year</c> ist das Spieljahr (<see cref="Card.PlayYear"/>). <c>File</c>: Die Karte läuft über die eigene Datei
 /// (SPEC 18.2), <c>AppleId</c> ist dann nur noch der Rückfall für fehlende Songdetails beim Auflösen.
 /// </summary>
-public sealed record DeckCard(string Edition, int Number, string? AppleId, int Year, string Title, string Artist, DeckFile? File = null);
+/// <c>Work</c>: Schlüssel des Werks (<see cref="WorkRef.KeyFor(Card)"/>), ohne Werk <c>null</c>.
+public sealed record DeckCard(string Edition, int Number, string? AppleId, int Year, string Title, string Artist, DeckFile? File = null,
+    string? Work = null);
 
 /// <summary>Eigene Musikdatei einer Karte im Stapel: Dauer (fürs Zufallsstück), Album und Jahr aus den Tags, Cover vorhanden.</summary>
 public sealed record DeckFile(int DurationMs, string? Album, int? ReleaseYear, bool HasCover);
@@ -41,15 +44,29 @@ public static class GameDeck
                         continue;
                     var file = new DeckFile(track.DurationMs, track.Album, track.ReleaseYear,
                         covers?.Find(edition.Slug, card.Number) is not null);
-                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, file));
+                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, file, WorkOf(card)));
                 }
                 else if (appleId is not null && seen.Add("apple:" + appleId))
                 {
-                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist));
+                    deck.Add(new DeckCard(edition.Slug, card.Number, appleId, card.PlayYear, card.Title, card.Artist, Work: WorkOf(card)));
                 }
             }
         }
         return deck;
+    }
+
+    private static string? WorkOf(Card card) => card.Work is null ? null : WorkRef.KeyFor(card);
+
+    /// <summary>
+    /// Raumregel „Ein Song je Werk“: Von den Karten desselben Werks (auch über Editionen hinweg) bleibt eine per Zufall,
+    /// in jedem Spiel neu gewürfelt. Karten ohne Werk bleiben alle, die Reihenfolge bleibt.
+    /// </summary>
+    public static IReadOnlyList<DeckCard> OnePerWork(IReadOnlyList<DeckCard> deck, IGameRandom random)
+    {
+        var keep = deck.Where(c => c.Work is not null).GroupBy(c => c.Work)
+            .Select(g => g.ElementAt(random.Next(g.Count())))
+            .ToHashSet();
+        return deck.Where(c => c.Work is null || keep.Contains(c)).ToArray();
     }
 
     /// <summary>Spielbare Karten einer Edition im Raum, wie <see cref="Build"/> sie zählt (ohne Doppelte über Editionen).</summary>

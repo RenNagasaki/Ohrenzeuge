@@ -13,7 +13,8 @@ public sealed record GameRules(
     int MaxChips = 5,
     bool BuyCard = true,
     bool Bonus = true,
-    bool FileClips = false)
+    bool FileClips = false,
+    bool Replay = true)
 {
     public const int ChallengeCost = 1;
     public const int SkipSongCost = 1;
@@ -24,11 +25,14 @@ public sealed record GameRules(
     public const int ClipMs = 30_000;
     public const int ClipMarginMs = 5_000;
 
-    /// <summary><c>FileClips</c>: Regel „Nur 30-Sekunden-Vorschau“ – Datei-Karten spielen ein Zufallsstück (SPEC 18.6).</summary>
+    /// <summary>
+    /// <c>FileClips</c>: Regel „Nur 30-Sekunden-Vorschau“ – Datei-Karten spielen ein Zufallsstück (SPEC 18.6).
+    /// <c>Replay</c>: Ein zu Ende gelaufener Song darf vor dem Auflösen noch einmal starten.
+    /// </summary>
     public static GameRules From(RoomSettings settings, RoomOptions options) =>
         new(settings.Target, TimeSpan.FromSeconds(settings.TurnSeconds), options.PlayLead,
             TimeSpan.FromSeconds(settings.ChallengeSeconds), settings.StartChips, settings.MaxChips, settings.BuyCard, settings.Bonus,
-            settings.AlwaysPreview);
+            settings.AlwaysPreview, settings.Replay);
 
     /// <summary>
     /// Zufälliges 30-Sekunden-Stück, nie in den ersten und letzten 5 s: Start gleichverteilt in [5 s, Dauer − 35 s].
@@ -89,6 +93,7 @@ public sealed class Game
     private bool _playing;                     // Abspielstand der aktuellen Karte für alle Geräte
     private DateTimeOffset _playStart;         // wenn _playing: Zeitpunkt der Position 0
     private TimeSpan _playPosition;            // wenn angehalten: Position
+    private bool _ended;                       // Song (bzw. Zufallsstück) dieser Ziehung ist zu Ende gelaufen
 
     // Token: Zufallswert der Datei-Adresse dieser Ziehung (SPEC 18.6), Clip: das Zufallsstück; beide null bei Apple-Karten.
     private sealed record Drawn(DeckCard Card, string PlayerId, int Seq, DateTimeOffset StartsAt, string? Token, ClipView? Clip);
@@ -396,6 +401,9 @@ public sealed class Game
     {
         if (PlaybackError(playerId) is { } error)
             return error;
+        if (_ended && !_rules.Replay && _reveal is null)
+            return RoomErrors.SongEnded;
+        _ended = false;
         _playing = true;
         _playStart = _time.GetUtcNow() + (delayed ? _rules.PlayLead : TimeSpan.Zero) - TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
         return null;
@@ -409,6 +417,21 @@ public sealed class Game
         _playing = false;
         _playPosition = TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
         return null;
+    }
+
+    /// <summary>
+    /// Das Gerät, das den Ton für den Spieler am Zug spielt, meldet das Ende der Ziehung <paramref name="seq"/>: Der
+    /// Song steht für alle wieder am Anfang (bzw. am Anfang des Zufallsstücks). Ohne <see cref="GameRules.Replay"/>
+    /// startet ihn danach bis zum Auflösen niemand mehr. Veraltete Ziehung oder schon gemeldet: <c>false</c>.
+    /// </summary>
+    public bool SongEnded(string playerId, int seq)
+    {
+        if (PlaybackError(playerId) is not null || _current!.Seq != seq || _ended)
+            return false;
+        _ended = true;
+        _playing = false;
+        _playPosition = TimeSpan.FromMilliseconds(_current.Clip?.StartMs ?? 0);
+        return true;
     }
 
     private string? PlaybackError(string playerId)
@@ -575,7 +598,7 @@ public sealed class Game
             ? null
             : _playing
                 ? new PlaybackView(true, _playStart.ToUnixTimeMilliseconds(), 0)
-                : new PlaybackView(false, null, (long)_playPosition.TotalMilliseconds));
+                : new PlaybackView(false, null, (long)_playPosition.TotalMilliseconds, _ended));
 
     // Gelegt, aber noch nicht aufgelöst: Die Ansage zeigt weiter, wo gelegt und angezweifelt wurde.
     private bool AfterPlacing => _phase is GamePhases.Bonus or GamePhases.Challenge or GamePhases.Announce;
@@ -682,6 +705,7 @@ public sealed class Game
         _playing = card is not null && _autoStart(player);
         _playStart = (_current?.StartsAt ?? default) - clipStart;
         _playPosition = clipStart;
+        _ended = false;
         ClearChallenge();
         if (card is null)
         {

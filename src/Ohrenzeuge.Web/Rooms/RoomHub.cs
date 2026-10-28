@@ -212,6 +212,9 @@ public sealed class RoomHub(IRoomManager rooms, IJoinAttemptLimiter limiter, IEd
     /// <summary>Nur der Spieler am Zug: Song für alle bei <paramref name="position"/> ms anhalten.</summary>
     public Task<HubReply> PauseSong(long position) => Publish(rooms.PauseSong(Context.ConnectionId, position));
 
+    /// <summary>Song der Ziehung <paramref name="seq"/> ist auf diesem Gerät zu Ende gelaufen (Raumregel „Noch einmal hören“).</summary>
+    public Task<HubReply> SongEnded(int seq) => Publish(rooms.SongEnded(Context.ConnectionId, seq));
+
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         if (rooms.Disconnected(Context.ConnectionId) is { } room)

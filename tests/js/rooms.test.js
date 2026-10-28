@@ -534,6 +534,58 @@ test("Wiedergabe: Stelle für alle, Autoplay, Knopf nur für den Spieler am Zug"
   assert.equal(Rooms.playbackText(room({ playing: true, startsAt: 1, position: 0 }), "a"), "");
 });
 
+test("Song noch einmal hören (User-Wunsch 28.10.2026): Von vorn, Ende, Regel aus", () => {
+  const room = (playback, settings = {}, changes = {}) => ({
+    ...withGame({ playback, ...changes }), settings: { ...Rooms.DEFAULT_SETTINGS, ...settings },
+  });
+  const ended = { playing: false, startsAt: null, position: 0, ended: true };
+  const running = { playing: true, startsAt: 1, position: 0 };
+  assert.equal(Rooms.DEFAULT_SETTINGS.replay, true);
+  assert.equal(Rooms.DEFAULT_SETTINGS.onePerWork, false);
+
+  // Standard: „Von vorn“ jederzeit für den Spieler am Zug, nach dem Ende Play von vorn.
+  assert.equal(Rooms.restartControl(room(running), "b"), true);
+  assert.equal(Rooms.restartControl(room(running), "a"), false);
+  assert.equal(Rooms.playControl(room(ended), "b"), true);
+  assert.equal(Rooms.playbackText(room(ended), "b"), "Der Song ist zu Ende. Tippe auf Play, dann hören alle ihn noch einmal.");
+  assert.equal(Rooms.playbackText(room(ended), "a"), "Der Song ist zu Ende.");
+  assert.equal(Rooms.endedHint(room(ended), "b"), "Tippe auf Play, dann hören alle ihn noch einmal.");
+
+  // Regel aus: kein „Von vorn“, nach dem Ende kein Play und kein „Mithören“ bis zum Auflösen.
+  const once = { replay: false };
+  assert.equal(Rooms.restartControl(room(running, once), "b"), false);
+  assert.equal(Rooms.playControl(room(running, once), "b"), true);   // Pause geht
+  assert.equal(Rooms.replayBlocked(room(ended, once)), true);
+  assert.equal(Rooms.playControl(room(ended, once), "b"), false);
+  assert.equal(Rooms.listenOffer(room(ended, once), "a", { unlockHelps: true }), "");
+  assert.equal(Rooms.playbackText(room(ended, once), "a"), "Der Song ist zu Ende. Noch einmal hören ist in diesem Raum aus.");
+  assert.equal(Rooms.endedHint(room(ended, once), "b"), "Noch einmal hören ist in diesem Raum aus.");
+  assert.equal(Rooms.endedHint(room(ended, once), "a"), "");
+  // Nach dem Auflösen ist das Geheimnis gelüftet.
+  assert.equal(Rooms.playControl(room(ended, once, { phase: "reveal" }), "b"), true);
+  assert.equal(Rooms.restartControl(room(running, once, { phase: "reveal" }), "b"), true);
+
+  // Wer das Ende meldet: Spieler am Zug, bei Ton nur beim Spielleiter dessen Gerät.
+  assert.equal(Rooms.reportsEnd(room(ended), "b"), true);
+  assert.equal(Rooms.reportsEnd(room(ended), "a"), false);
+  assert.equal(Rooms.reportsEnd(room(ended, { hostAudio: true }), "a"), true);
+  assert.equal(Rooms.reportsEnd(room(ended, { hostAudio: true }), "b"), false);
+  assert.equal(Rooms.playbackText(room(ended, { hostAudio: true }), "c"), "Der Song ist zu Ende.");
+});
+
+test("Regeln: Song nur einmal und Ein Song je Werk", () => {
+  const s = Rooms.readSettings({ replay: false, onePerWork: true });
+  assert.equal(s.replay, false);
+  assert.equal(s.onePerWork, true);
+  const lines = Rooms.settingsSummary(s, []);
+  assert.ok(lines.includes("Jeder Song läuft vor dem Auflösen nur einmal"));
+  assert.ok(lines.includes("Je Film, Serie oder Spiel nur ein Song"));
+  assert.ok(!Rooms.settingsSummary(Rooms.DEFAULT_SETTINGS, []).some((l) => /nur einmal|Je Film/.test(l)));
+  const items = Rooms.rulesSections({ ...playing, settings: s }).flatMap((x) => x.items);
+  assert.ok(items.some((i) => i.startsWith("Je Film, Serie oder Spiel kommt nur einer")));
+  assert.ok(items.some((i) => i.startsWith("Jeder Song läuft vor dem Auflösen nur einmal")));
+});
+
 test("Ton nur beim Spielleiter (SPEC 20.1): Steuerung, Texte, Mithören, Frist", () => {
   const hostAudio = (playback, changes = {}) => ({
     ...withGame({ playback, ...changes }), settings: { ...Rooms.DEFAULT_SETTINGS, hostAudio: true },

@@ -262,3 +262,12 @@ Ein iPhone (oder PC) mit Apple Music, Namen A, B, C.
 - [ ] Im Raum (Lobby und Spiel): „Regeln dieser Runde“ mit der Spielart, Ziel, Fristen und nur den eingeschalteten Chip-Regeln.
 - [ ] Spielleiter in der Lobby: „Regeln und Editionen ändern“ → Dialog vorbelegt, Ziel und Zugfrist ändern, „Übernehmen“ → alle sehen die neue Regelzeile. Mitspieler haben den Knopf nicht; während des Spiels fehlt er. Nach „Zurück in die Lobby“ ist er wieder da, das nächste Spiel nutzt die neuen Regeln.
 - [ ] Raum mit Musik-Code und einer Edition, deren Karten alle eine Datei haben: In der Spielerliste kein „nur Vorschau“ (auch bei Spielern ohne Apple Music), Hinweis „Alle hören ganze Songs aus den eigenen Musikdateien.“; in „Regeln“ unter „Ton“ kein Apple Music.
+
+## 24. Song noch einmal hören, Ein Song je Werk
+
+- [ ] Eröffnen → „Regeln anpassen“: Häkchen „Song noch einmal hören …“ (an) und „Ein Song je Film, Serie oder Spiel …“ (aus).
+- [ ] Standard, B am Zug: Neben Play steht „Von vorn“ (nur bei B; bei Ton nur beim Spielleiter auch bei A). Mitten im Song tippen → bei allen springt der Song an den Anfang (beim Zufallsstück an dessen Anfang).
+- [ ] Song läuft bei B zu Ende → bei allen „Der Song ist zu Ende.“, B zusätzlich „Tippe auf Play …“; Play spielt für alle von vorn.
+- [ ] Neuer Raum mit „Song noch einmal hören“ aus: Lobby-Regelzeile „Jeder Song läuft vor dem Auflösen nur einmal“. Kein „Von vorn“; Pause und weiter gehen. Nach dem Ende kein Play, Text „Der Song ist zu Ende. Noch einmal hören ist in diesem Raum aus.“, kein „Mithören“. Nach dem Auflösen sind Play und „Von vorn“ wieder da.
+- [ ] Dasselbe bei „Mehrere an diesem Gerät“.
+- [ ] Raum mit kino-serie und „Ein Song je Film, Serie oder Spiel“: Regelzeile „Je Film, Serie oder Spiel nur ein Song“. Im Spiel kommt kein Werk zweimal vor (etwa Herr der Ringe oder ein Musical mit zwei Karten); „Neue Runde“ bzw. nächstes Spiel kann den anderen Song des Werks bringen.

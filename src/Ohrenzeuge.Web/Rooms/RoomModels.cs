@@ -122,9 +122,10 @@ public sealed record GameView(
 /// <summary>
 /// Abspielstand der gezogenen Karte für alle Geräte (User-Entscheidung 16.10.2026: nur der Spieler am Zug startet und
 /// pausiert). <c>Playing</c>: Der Song läuft seit <c>StartsAt</c> (Unix-ms Serverzeit, Position 0; kann in der Zukunft
-/// liegen = Startsignal). Sonst steht er bei <c>Position</c> (ms); vor dem ersten Start 0. Keine Songdaten.
+/// liegen = Startsignal). Sonst steht er bei <c>Position</c> (ms); vor dem ersten Start 0. <c>Ended</c>: Er ist zu
+/// Ende gelaufen (<see cref="Game.SongEnded"/>), bis zum nächsten Start. Keine Songdaten.
 /// </summary>
-public sealed record PlaybackView(bool Playing, long? StartsAt, long Position);
+public sealed record PlaybackView(bool Playing, long? StartsAt, long Position, bool Ended = false);
 
 public static class GamePhases
 {
@@ -205,6 +206,7 @@ public static class RoomErrors
     public const string LocalRoom = "local-room";
     public const string NotLocal = "not-local";
     public const string ChipLimit = "chip-limit";
+    public const string SongEnded = "song-ended";
 }
 
 /// <summary>Warum ein Gerät seinen Platz oder den Raum verliert.</summary>

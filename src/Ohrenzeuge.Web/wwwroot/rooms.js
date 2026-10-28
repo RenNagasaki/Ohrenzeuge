@@ -13,7 +13,7 @@
   // Standards aus SPEC 17.6; Schlüssel wie RoomSettings im Backend (camelCase über SignalR).
   const DEFAULT_SETTINGS = Object.freeze({
     target: 10, turnSeconds: 90, challengeSeconds: 15, startChips: 2, maxChips: 5,
-    buyCard: true, bonus: true, autoPlay: true, alwaysPreview: false, hostAudio: false,
+    buyCard: true, bonus: true, autoPlay: true, alwaysPreview: false, hostAudio: false, replay: true, onePerWork: false,
   });
 
   // Mehrere an einem Gerät (SPEC 20.2): Anzweifeln standardmäßig ohne Frist, nacheinander am Gerät dauert länger.
@@ -99,7 +99,7 @@
     const turn = turnSecondsFrom(values && values.turnSeconds);
     if (values && values.turnLimit === false) result.turnSeconds = 0;
     else if (turn !== null) result.turnSeconds = turn;
-    for (const key of ["buyCard", "bonus", "autoPlay", "alwaysPreview", "hostAudio"]) {
+    for (const key of ["buyCard", "bonus", "autoPlay", "alwaysPreview", "hostAudio", "replay", "onePerWork"]) {
       if (values && typeof values[key] === "boolean") result[key] = values[key];
     }
     return result;
@@ -195,6 +195,8 @@
       lines.push(s.autoPlay ? "Song startet von selbst, wenn das Gerät des Spielers am Zug das kann" : "Der Spieler am Zug startet jeden Song");
     }
     if (s.alwaysPreview) lines.push("Nur 30-Sekunden-Vorschau");
+    if (s.replay === false) lines.push("Jeder Song läuft vor dem Auflösen nur einmal");
+    if (s.onePerWork) lines.push("Je Film, Serie oder Spiel nur ein Song");
     return lines;
   }
 
@@ -303,7 +305,7 @@
   function listenOffer(room, me, { unlockHelps = false } = {}) {
     const game = room && room.game;
     const pb = game && game.playback;
-    if (!pb || !unlockHelps || game.phase === "over" || !game.draw || game.turn === me || !soundHere(room, me)) return "";
+    if (!pb || !unlockHelps || game.phase === "over" || !game.draw || game.turn === me || !soundHere(room, me) || replayBlocked(room)) return "";
     if (pb.playing) return "Der Song läuft. Tippe auf „Mithören“, dann hörst du mit.";
     return `${playbackText(room, me)} Tippe vorher auf „Mithören“, sonst bleibt es bei dir still.`;
   }
@@ -315,10 +317,35 @@
   const soundHere = (room, me) => !soundAtHost(room) || room.hostId === me;
 
   // Play/Pause im Raum: nur der Spieler am Zug, solange es eine Karte gibt. Auch der Spielleiter nicht, außer bei Ton
-  // nur beim Spielleiter (dort steuern beide, SPEC 20.1).
+  // nur beim Spielleiter (dort steuern beide, SPEC 20.1). Ist der Song zu Ende und Noch-einmal-hören aus, gar nicht.
   function playControl(room, me) {
     const game = room.game;
-    return !!(game && game.phase !== "over" && game.draw && game.playback && (game.turn === me || (hostAudio(room) && room.hostId === me)));
+    return !!(game && game.phase !== "over" && game.draw && game.playback && !replayBlocked(room)
+      && (game.turn === me || (hostAudio(room) && room.hostId === me)));
+  }
+
+  // Raumregel „Song nach dem Ende noch einmal hören“ (Standard an, User-Wunsch 28.10.2026). Nach dem Auflösen gilt sie
+  // nicht mehr, dann ist das Geheimnis gelüftet.
+  const canReplay = (room) => !(room.settings && room.settings.replay === false) || (!!room.game && room.game.phase === "reveal");
+
+  // Song ist zu Ende (game.playback.ended) und darf nicht noch einmal laufen.
+  const replayBlocked = (room) => !!(room.game && room.game.playback && room.game.playback.ended) && !canReplay(room);
+
+  // Knopf „Von vorn“: wer Play/Pause hat, solange noch einmal hören erlaubt ist.
+  const restartControl = (room, me) => playControl(room, me) && canReplay(room);
+
+  // Meldet dieses Gerät das Ende des Songs (Hub SongEnded)? Das Gerät, dessen Ton für den Spieler am Zug zählt: bei Ton
+  // nur beim Spielleiter seins, sonst das des Spielers am Zug (an einem Gerät also das Gerät selbst, localView).
+  function reportsEnd(room, me) {
+    const game = room && room.game;
+    if (!game || !game.draw) return false;
+    return hostAudio(room) ? room.hostId === me : game.turn === me;
+  }
+
+  // Zusatz zu „Zu Ende.“ auf dem Gerät, dessen Song gerade ausgelaufen ist.
+  function endedHint(room, me) {
+    if (!canReplay(room)) return room.game && room.game.turn === me ? "Noch einmal hören ist in diesem Raum aus." : "";
+    return playControl(room, me) ? "Tippe auf Play, dann hören alle ihn noch einmal." : "";
   }
 
   // Zeile, solange der Song für alle steht.
@@ -330,6 +357,7 @@
     if (hostAudio(room)) return hostAudioText(room, me, pb, name);
     if (pb.playing) return "";
     const mine = game.turn === me;
+    if (pb.ended) return endedText(room, mine);
     if (pb.position > 0) return mine ? "Pausiert. Tippe auf Play, dann geht es für alle weiter." : `${name} hat pausiert.`;
     return mine ? "Tippe auf Play, dann hören alle den Song." : `${name} startet gleich den Song.`;
   }
@@ -340,10 +368,17 @@
     const at = here ? "" : ` bei ${playerName(room, room.hostId)}`;
     if (pb.playing) return here ? "" : `Der Song läuft${at}.`;
     const control = playControl(room, me);
+    if (pb.ended) return endedText(room, control);
     if (pb.position > 0) return control ? `Pausiert. Tippe auf Play, dann geht es${at} weiter.` : "Der Song ist pausiert.";
     if (!control) return `${turnName} startet gleich den Song.`;
     if (!here) return `Tippe auf Play, dann startet der Song${at}.`;
     return room.game.turn === me ? "Tippe auf Play, dann hören alle den Song." : `Tippe auf Play oder warte, bis ${turnName} startet.`;
+  }
+
+  // Song zu Ende: control = dieses Gerät darf ihn noch einmal starten.
+  function endedText(room, control) {
+    if (!canReplay(room)) return "Der Song ist zu Ende. Noch einmal hören ist in diesem Raum aus.";
+    return control ? "Der Song ist zu Ende. Tippe auf Play, dann hören alle ihn noch einmal." : "Der Song ist zu Ende.";
   }
 
   const playerName = (room, id) => (room.players.find((p) => p.id === id) || { name: "Ein Spieler" }).name;
@@ -784,7 +819,7 @@
         ] },
         { title: "Online mit anderen", items: [
           "Einer eröffnet einen Raum, die anderen treten per Code, Link oder QR-Code bei (2 bis 8 Spieler).",
-          "Jeder hört den Song auf seinem eigenen Gerät; der Spieler am Zug startet und pausiert ihn für alle.",
+          "Jeder hört den Song auf seinem eigenen Gerät; der Spieler am Zug startet und pausiert ihn für alle und kann ihn jederzeit von vorn starten.",
           "Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen; dann hören alle die Vorschau.",
         ] },
         { title: "Ton nur beim Spielleiter", items: [
@@ -796,6 +831,10 @@
           "Beim Anzweifeln entscheidet jeder andere Spieler nacheinander am Gerät.",
         ] },
         { title: "Zeitleiste", items: [...TIMELINE_RULES, `Wer zuerst die Zielzahl erreicht (Standard ${s.target} Karten, die Startkarte zählt mit), gewinnt.`] },
+        { title: "Wählbar beim Eröffnen", items: [
+          "Song nur einmal: Ist er zu Ende, läuft er bis zum Auflösen nicht noch einmal, und „Von vorn“ gibt es nicht (Standard: noch einmal hören erlaubt).",
+          "Ein Song je Film, Serie oder Spiel: Von mehreren Songs desselben Werks kommt in einem Spiel nur einer vor, per Zufall (Standard: aus).",
+        ] },
         { title: "Chips", items: chipRules(s, []) },
         { title: "Fristen", items: [
           `Zugfrist (Standard ${s.turnSeconds} s): Sie startet, sobald der Song läuft. Wer bis dahin nicht gelegt hat, verliert die Karte.`,
@@ -809,12 +848,16 @@
       : "Online: Jeder hört den Song auf seinem eigenen Gerät.";
     const sound = [
       s.autoPlay ? "Ein neuer Song startet von selbst, wenn das Gerät das kann (ein iPhone erst nach einem Tipp)." : "Jeder Song startet erst mit Play.",
+      s.replay === false
+        ? "Jeder Song läuft vor dem Auflösen nur einmal: kein „Von vorn“, nach dem Ende kein Neustart. Pause geht."
+        : "Wer Play hat, kann den Song jederzeit von vorn starten, auch nach dem Ende.",
     ];
     if (!apple) sound.push(s.alwaysPreview ? "Es läuft je Song ein zufälliges 30-Sekunden-Stück aus den eigenen Musikdateien." : "Es laufen ganze Songs aus den eigenen Musikdateien.");
     else if (s.alwaysPreview) sound.push("Es läuft nur die 30-Sekunden-Vorschau (bei eigenen Musikdateien ein zufälliges Stück).");
     else sound.push("Ganze Songs laufen nur mit Apple-Music-Abo; sonst hören alle die 30-Sekunden-Vorschau.");
     return [
-      { title: "Diese Runde", items: [mode, `Ziel: ${s.target} Karten in der Zeitleiste (die Startkarte zählt mit).`] },
+      { title: "Diese Runde", items: [mode, `Ziel: ${s.target} Karten in der Zeitleiste (die Startkarte zählt mit).`,
+        ...(s.onePerWork ? ["Je Film, Serie oder Spiel kommt nur einer seiner Songs vor (per Zufall)."] : [])] },
       { title: "Zeitleiste", items: TIMELINE_RULES },
       { title: "Fristen", items: [
         s.turnSeconds ? `Zugfrist: ${s.turnSeconds} s ab dem Moment, in dem der Song läuft. Danach ist die Karte weg.` : "Keine Zugfrist.",
@@ -838,7 +881,7 @@
   const api = {
     ALPHABET, CODE_LENGTH, MAX_NAME, DEFAULT_SETTINGS, DEFAULT_LOCAL_SETTINGS, MIN_PLAYERS, MAX_PLAYERS, readLocalNames, isLocal,
     localView, localDeciders, nextDecider, appleInPlay, rulesSections, SETTING_CHOICES, TURN_SECONDS, COSTS, chipText, chipsOf, chipAdjust, canChallenge,
-    challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, soundHere, hostAudioNote, listenOffer, playControl, playbackText, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
+    challengeSlots, challengeState, chipActions, bonusAsk, announceState, bonusTextFor, bonusLine, DEFAULT_BONUS_TEXT, playbackKey, playbackPosition, canAutoplay, soundHere, hostAudioNote, listenOffer, playControl, playbackText, canReplay, replayBlocked, restartControl, reportsEnd, endedHint, bonusState, turnSecondsFrom, pendingGap, thinkingText, LATE_MS, AUTOPLAY_TIMEOUT_MS, STOPPED,
     choiceLabel, parseRoomCode, isRoomPath, roomLink, normalizeName, readSettings, settingsSummary, lobbyStatus,
     playableLine, filesLine, clipStartMs, clipEnded, goneText, validSeat, clockOffset, CLOCK_SAMPLES, CLOCK_SYNC_MS, clockSample, addClockSample, bestOffset,
     DEADLINE_SOON, DEADLINE_URGENT, playPlan, turnText, startState, seatingOrder, cardText,
