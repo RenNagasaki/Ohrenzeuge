@@ -494,6 +494,8 @@ async function loadEditions() {
   showEdition(state.active.length === 1 ? state.editions.get(state.active[0]) : null);
   if (state.active.length > 1 && last) applyAccent(last.color);
   renderEditions();
+  // Der Raum-Dialog kann schon offen sein (langsames Netz beim Start): seine Editionsliste mitziehen.
+  if (el.roomDialog.open) renderCreateEditions();
 }
 
 /* ---------- Editionsauswahl ---------- */
@@ -3017,6 +3019,16 @@ function openRoomDialog(code, local = false) {
   if (code) {
     previewRoom();
     (el.roomName.value ? el.joinBtn : el.roomName).focus();
+  }
+  // Editionen noch nicht da (Start noch nicht fertig oder gescheitert): nachladen, loadEditions zeichnet die Liste.
+  if (state.editions.size === 0) {
+    setRoomInfo("Editionen werden geladen …");
+    refreshEditions().then((ok) => {
+      if (!el.roomDialog.open) return;
+      if (ok && state.editions.size > 0) setRoomInfo("");
+      else setRoomInfo("Die Editionen konnten nicht geladen werden. Bitte die Verbindung prüfen und den Dialog neu öffnen.", true);
+    });
+    return;
   }
   // Spielbare Karten können sich seit dem Laden geändert haben („Karten vorbereiten“ auf einem anderen Gerät).
   getJson("api/editions").then((list) => {
