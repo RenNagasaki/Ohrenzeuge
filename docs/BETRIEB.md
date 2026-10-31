@@ -269,7 +269,7 @@ Neben Apple Music kann der Server eigene MP3-Dateien abspielen (SPEC 18). **Hat 
 2. MP3s nach `docker/audio/{slug}/` legen (bzw. in `OZ_AUDIO_DIR`), je Edition ein Unterordner mit dem `slug` der Edition, Unterordner darin erlaubt. Für UID 1654 lesbar lassen (`chmod -R a+rX docker/audio`).
 3. In der Editionsdatei bekommt jede Karte mit Datei das Feld `"audio": "Dateiname.mp3"` (relativ zu `{slug}/`, Format in `docs/EDITIONEN.md`, Abschnitt 9).
 4. Optional ein Cover je Song: Bild mit demselben Namen neben der MP3 (`Dateiname.jpg` oder `.png`). Sonst übernimmt „Karten vorbereiten“ › „Cover aus den MP3-Dateien übernehmen“ das eingebettete Bild aus den Tags (nach `/data/covers/`).
-5. `docker compose up -d` (nicht nur `restart`, wenn sich `.env` geändert hat). Im Log steht je Edition „Musikdateien {slug}: n von m Karten mit audio gefunden“, fehlende oder unlesbare Dateien als Warnung mit Kartennummern. Neue Dateien gelten nach einem Neustart.
+5. `docker compose up -d` (nicht nur `restart`, wenn sich `.env` geändert hat). Im Log steht je Edition „Musikdateien {slug}: n von m Karten mit audio gefunden“, fehlende oder unlesbare Dateien als Warnung mit Kartennummern. Neue Dateien gelten nach einem Neustart. Eingelesen wird im Hintergrund (Abschluss: „Musikdateien eingelesen in … s“), `/healthz` antwortet also sofort. Bis dahin warten Anfragen an `/api` und `/hub` bis zu 30 Sekunden (`App__AudioScanWait`, z. B. `00:01:00`) und bekommen danach `503` mit „Der Server liest gerade die Musikdateien ein …“.
 
 **In Kubernetes** setzt das Image `App__AudioPath=/data/audio`; der Ordner ist ein Unterordner des Daten-Volumes (beim hostPath `<datenordner>/audio/{slug}/`). Den Musik-Code als Umgebungsvariable `App__MusicCode` aus einem Secret setzen.
 

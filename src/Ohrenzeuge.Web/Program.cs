@@ -91,8 +91,13 @@ app.Services.GetRequiredService<IOverrideStore>();
 app.Services.GetRequiredService<IFavoriteStore>();
 var audio = app.Services.GetRequiredService<IAudioLibrary>();
 app.Services.GetRequiredService<ICoverStore>();
-if (!app.Services.GetRequiredService<IMusicAccess>().Configured && catalog.Editions.Any(e => audio.CountFiles(e) > 0))
-    app.Logger.LogWarning("App:MusicCode ist leer: Eigene Musikdateien sind gesperrt, alle Karten laufen über Apple Music");
+// Die Musikdateien liest AudioLibrary im Hintergrund ein (Minuten auf langsamer Platte); die Warnung kommt danach.
+var musicAccess = app.Services.GetRequiredService<IMusicAccess>();
+_ = audio.Ready.ContinueWith(_ =>
+{
+    if (!musicAccess.Configured && catalog.Editions.Any(e => audio.CountFiles(e) > 0))
+        app.Logger.LogWarning("App:MusicCode ist leer: Eigene Musikdateien sind gesperrt, alle Karten laufen über Apple Music");
+}, TaskScheduler.Default);
 
 // Alles unter /api/ und der Healthcheck sind nie cachebar (Proxys, Browser, Service Worker).
 app.Use(async (context, next) =>
@@ -101,6 +106,7 @@ app.Use(async (context, next) =>
         context.Response.Headers.CacheControl = "no-store";
     await next();
 });
+app.UseAudioReadyGate();
 
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions

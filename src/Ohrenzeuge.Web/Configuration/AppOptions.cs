@@ -32,6 +32,12 @@ public sealed class AppOptions
     /// </summary>
     public string AudioPath { get; set; } = "";
 
+    /// <summary>
+    /// So lange wartet eine Anfrage an <c>/api</c> oder <c>/hub</c> auf das Einlesen der Musikdateien, bevor sie
+    /// 503 bekommt (der Scan läuft im Hintergrund, damit <c>/healthz</c> sofort antwortet).
+    /// </summary>
+    public TimeSpan AudioScanWait { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Musik-Code für eigene Musikdateien (SPEC 18.1); leer = Dateien gesperrt, alles über Apple.</summary>
     public string? MusicCode { get; set; }
 

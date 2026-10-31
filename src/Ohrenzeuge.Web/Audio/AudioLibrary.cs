@@ -15,6 +15,9 @@ public sealed record AudioTrack(
 /// <summary>Die beim Start gefundenen eigenen Musikdateien (SPEC 18.3).</summary>
 public interface IAudioLibrary
 {
+    /// <summary>Fertig, sobald die Dateien eingelesen sind; vorher kennen <see cref="Find"/> und <see cref="CountFiles"/> keine.</summary>
+    Task Ready { get; }
+
     /// <summary>Ordner der Musikdateien (<c>App:AudioPath</c>); <c>null</c> = nicht konfiguriert.</summary>
     string? Root { get; }
 
@@ -27,14 +30,16 @@ public interface IAudioLibrary
 /// <summary>
 /// Gleicht beim Start jede Karte mit <c>audio</c> gegen den Ordner ab und liest Tag-Bereiche, Dauer, Album und Jahr
 /// (<see cref="Mp3Inspector"/>). Fehlt eine Datei, fällt die Karte auf Apple zurück; das steht als Warnung im Log.
-/// Neue Dateien gelten nach einem Neustart.
+/// Neue Dateien gelten nach einem Neustart. Das Einlesen läuft im Hintergrund (auf langsamer Platte dauert es Minuten,
+/// die Startprobe des Servers wartet nicht so lange); <c>/api</c> und <c>/hub</c> warten über
+/// <see cref="AudioReadyGate"/> auf <see cref="Ready"/>.
 /// </summary>
 public sealed class AudioLibrary : IAudioLibrary
 {
     private const int ListedCards = 10;
     private static readonly string[] CoverExtensions = [".jpg", ".JPG", ".jpeg", ".png", ".PNG"];
 
-    private readonly Dictionary<(string Slug, int Card), AudioTrack> _tracks = [];
+    private volatile Dictionary<(string Slug, int Card), AudioTrack> _tracks = [];
 
     public AudioLibrary(IEditionCatalog catalog, IOptions<AppOptions> options, IHostEnvironment env, ILogger<AudioLibrary> logger)
     {
@@ -44,6 +49,7 @@ public sealed class AudioLibrary : IAudioLibrary
         {
             if (withAudio > 0)
                 logger.LogInformation("App:AudioPath ist leer: {Count} Karten mit audio laufen über Apple Music", withAudio);
+            Ready = Task.CompletedTask;
             return;
         }
 
@@ -51,9 +57,27 @@ public sealed class AudioLibrary : IAudioLibrary
         if (!Directory.Exists(root))
         {
             logger.LogInformation("Kein Ordner für Musikdateien ({Directory}), alle Karten laufen über Apple Music", root);
+            Ready = Task.CompletedTask;
             return;
         }
         Root = root;
+        Ready = Task.Run(() =>
+        {
+            try
+            {
+                _tracks = Scan(catalog, root, logger);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Musikdateien konnten nicht eingelesen werden, alle Karten laufen über Apple Music");
+            }
+        });
+    }
+
+    private static Dictionary<(string Slug, int Card), AudioTrack> Scan(IEditionCatalog catalog, string root, ILogger logger)
+    {
+        var tracks = new Dictionary<(string Slug, int Card), AudioTrack>();
+        var started = System.Diagnostics.Stopwatch.StartNew();
 
         foreach (var edition in catalog.Editions)
         {
@@ -87,7 +111,7 @@ public sealed class AudioLibrary : IAudioLibrary
                     continue;
                 }
 
-                _tracks[(edition.Slug, card.Number)] = new AudioTrack(path, info.AudioStart, info.AudioLength, info.DurationMs,
+                tracks[(edition.Slug, card.Number)] = new AudioTrack(path, info.AudioStart, info.AudioLength, info.DurationMs,
                     info.Album, info.ReleaseYear, info.HasPicture, FindSidecar(path));
             }
 
@@ -100,7 +124,11 @@ public sealed class AudioLibrary : IAudioLibrary
                 logger.LogWarning("Musikdateien {Slug}: {Count} sind keine lesbare MP3, diese Karten laufen über Apple Music: {Cards}",
                     edition.Slug, broken.Count, List(edition, broken));
         }
+        logger.LogInformation("Musikdateien eingelesen in {Seconds:0.0} s", started.Elapsed.TotalSeconds);
+        return tracks;
     }
+
+    public Task Ready { get; }
 
     public string? Root { get; }
 

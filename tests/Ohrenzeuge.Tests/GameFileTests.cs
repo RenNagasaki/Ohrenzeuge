@@ -7,6 +7,7 @@ namespace Ohrenzeuge.Tests;
 /// <summary>Musikdateien im Stapel, nur lesend; Pfade sind erfunden, gelesen wird nichts.</summary>
 internal sealed class FakeAudioLibrary(Dictionary<(string, int), AudioTrack> tracks) : IAudioLibrary
 {
+    public Task Ready => Task.CompletedTask;
     public string? Root => "/audio";
     public AudioTrack? Find(string slug, int card) => tracks.GetValueOrDefault((slug, card));
     public int CountFiles(Edition edition) => edition.Cards.Count(c => tracks.ContainsKey((edition.Slug, c.Number)));
