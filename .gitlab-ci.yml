@@ -146,6 +146,10 @@ publish:image:
 # CI_JOB_TOKEN klappt nur, wenn private/<redacted>-cluster dieses Projekt in seiner
 # Job-Token-Allowlist fuehrt (Settings > CI/CD > Job token permissions). Sonst 403, und
 # `curl -sf` laesst den Job sichtbar fehlschlagen, statt es still zu schlucken.
+#
+# Die API-URL kommt aus $CI_API_V4_URL, nie aus einem fest eingetragenen Host: die Instanz
+# ist von ihrem oeffentlichen Hostnamen weggezogen, dort antwortete nur noch der Proxy mit 404
+# (curl exit 22), und kein Image ging live.
 deploy:cluster:
   stage: deploy
   image: curlimages/curl:8.11.1
@@ -158,4 +162,4 @@ deploy:cluster:
     - curl -sf -X POST
       -F token=$CI_JOB_TOKEN
       -F ref=main
-      "https://gitlab.example.org/api/v4/projects/private%2F<redacted>-cluster/trigger/pipeline"
+      "$CI_API_V4_URL/projects/private%2F<redacted>-cluster/trigger/pipeline"
