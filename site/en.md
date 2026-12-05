@@ -1,5 +1,5 @@
 ---
-tagline: A music guessing game for your own server: hear a song, guess the year, build a timeline.
+tagline: A music guessing game for your own server where you hear songs, guess the year and build a timeline.
 summary: Ohrenzeuge is an open-source music guessing game in the browser, with printed cards or online with others. You host it yourself with Docker.
 ---
 

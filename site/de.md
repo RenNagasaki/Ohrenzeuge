@@ -1,5 +1,5 @@
 ---
-tagline: Ein Musik-Ratespiel für deinen eigenen Server: Song hören, Jahr raten, Zeitleiste bauen.
+tagline: Ein Musik-Ratespiel für deinen eigenen Server, bei dem du Songs hörst, das Jahr rätst und eine Zeitleiste baust.
 summary: Ohrenzeuge ist ein quelloffenes Musik-Ratespiel im Browser, mit gedruckten Karten oder online mit anderen. Du betreibst es selbst per Docker.
 ---
 
