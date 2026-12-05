@@ -13,23 +13,27 @@ Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Co
 
 ## 0. GitLab-Pipeline
 
-`.gitlab-ci.yml` im Wurzelverzeichnis, sechs Jobs:
+`.gitlab-ci.yml` im Wurzelverzeichnis, dazu zwei Vorlagen per `include` (Datenschutz-Gate und site-check):
 
 | Job | Stufe | Was er tut |
 |---|---|---|
-| `test:dotnet` | test | `dotnet build` und alle xUnit-Tests (Image `mcr.microsoft.com/dotnet/sdk`) |
-| `test:frontend` | test | `node --check` für die Frontend-Skripte und `node --test tests/js` (Image `node:24-alpine`) |
+| `test:verify` | test | voller Lauf von `node .claude/verify.js`: `dotnet build`, alle xUnit-Tests, `node --check` für die Frontend-Skripte, `node --test tests/js` (Image `mcr.microsoft.com/dotnet/sdk` plus feste Node-Version, gegen `SHASUMS256.txt` geprüft) |
 | `build:image` | image | baut `docker/Dockerfile` mit Kaniko und lädt es als `:<commit-sha>` hoch (Merge-Requests: nur bauen) |
 | `smoke:image` | smoke | startet genau dieses Image als Service, wartet auf `/healthz` und lädt ein Karten-PDF |
 | `publish:image` | publish | setzt `:latest` bzw. `:<tag>` erst nach bestandenem Rauchtest auf dasselbe Image (crane, ohne neu zu bauen) |
-| `deploy:cluster` | deploy | nur Standard-Branch: stößt die Renovate-Pipeline im Cluster-Repo `private/<redacted>-cluster` an, die den neuen `:latest`-Digest pinnt; ArgoCD rollt ihn auf `ohrenzeuge.example.org` aus. Braucht dieses Projekt in der Job-Token-Allowlist von `private/<redacted>-cluster` (**Settings** > **CI/CD** > **Job token permissions**). |
+| `deploy:cluster` | deploy | nur Standard-Branch: stößt die Renovate-Pipeline im Cluster-Repo an (CI-Variable `DEPLOY_TRIGGER_PROJECT`), die den neuen `:latest`-Digest pinnt; ArgoCD rollt ihn aus. Fehlt die Variable, schlägt der Job mit Meldung fehl. |
+| `gitleaks` | privacy | sucht Geheimnisse im getrackten Baum (`.gitleaks.toml`); startet sofort, hält Image und Deploy nicht auf |
+| `privacy-gate` | privacy | Vorlage: baut den Snapshot (`tools/ci/github-snapshot.sh`) und prüft ihn auf Verweise auf Betreiber und Infrastruktur |
+| `mirror:github` | mirror | Standard-Branch und Tags, erst nach `test:verify`, `gitleaks` und `privacy-gate`: schiebt den Snapshot (ein Commit ohne Eltern, ohne `CLAUDE.md`, `docs/plans/`, `docs/workpackages/`) nach GitHub, `main` mit `--force`, Tags ohne |
+| `site-check`, `update-website` | .post | Vorlage: prüft `site/` und stößt den Neubau der Website an |
 
 Hochgeladen wird nur vom Standard-Branch (`:<commit-sha>` und `:latest`) und von Git-Tags (`:<commit-sha>` und `:<tag>`, z. B. `:v1.0.0`). Merge-Requests bauen nur. Fällt der Rauchtest durch, bleibt `:latest` auf dem alten Stand; nur der `:<commit-sha>` liegt dann ungeprüft in der Registry.
 
 Voraussetzungen in GitLab:
 
-- Ein **Linux-Runner mit Kubernetes-Executor** (wie bei den Echotools-Projekten). Kaniko baut ohne Docker-Daemon und ohne `privileged`. Der Rauchtest erreicht den Service unter `127.0.0.1:8080`, weil Job und Service im selben Pod liegen; auf einem Docker-Executor müsste dort der Alias `ohrenzeuge` stehen.
+- Ein **Linux-Runner mit Kubernetes-Executor**. Kaniko baut ohne Docker-Daemon und ohne `privileged`. Der Rauchtest erreicht den Service unter `127.0.0.1:8080`, weil Job und Service im selben Pod liegen; auf einem Docker-Executor müsste dort der Alias `ohrenzeuge` stehen.
 - Die **Container-Registry** muss für das Projekt aktiv sein (**Settings** > **General** > **Visibility** > **Container registry**). Anmeldedaten bekommt der Job automatisch (`CI_REGISTRY_*`), es sind keine eigenen CI-Variablen nötig.
+- CI-Variablen: `DEPLOY_TRIGGER_PROJECT` (Cluster-Repo, URL-kodierter Pfad oder ID; dieses Projekt muss in dessen Job-Token-Allowlist stehen, **Settings** > **CI/CD** > **Job token permissions**), `GITHUB_USER`/`GITHUB_PAT` (maskiert; ist `GITHUB_PAT` geschützt, müssen auch die Tags `v*` geschützt sein) und `WEBSITE_PROJECT` (nicht geschützt). Das Website-Projekt steht in der Job-Token-Allowlist dieses Projekts, und dieses Projekt darf das Projekt mit den CI-Vorlagen lesen.
 - Die .NET-Version steht in der Pipeline als `DOTNET_VERSION` und im Dockerfile als `ARG DOTNET_VERSION`; beide müssen zu `Directory.Build.props` passen.
 
 Ohne Pipeline lässt sich das Image auch von Hand bauen: `docker build -f docker/Dockerfile -t ohrenzeuge .` im Wurzelverzeichnis, dann `OZ_IMAGE=ohrenzeuge`.

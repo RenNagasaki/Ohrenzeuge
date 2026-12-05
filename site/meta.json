@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "type": "oss",
+  "slug": "ohrenzeuge",
+  "name": "Ohrenzeuge",
+  "platforms": ["Web"],
+  "license": "AGPL-3.0-only",
+  "links": {
+    "source": "https://github.com/RenNagasaki/Ohrenzeuge",
+    "issues": "https://github.com/RenNagasaki/Ohrenzeuge/issues"
+  },
+  "icon": "icon.png"
+}

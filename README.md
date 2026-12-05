@@ -56,11 +56,11 @@ Alle Einstellungen stehen in SPEC Abschnitt 6. Jede lässt sich als Umgebungsvar
 
 Das iPhone verlangt HTTPS. Mit [mkcert](https://github.com/FiloSottile/mkcert) bekommt der Entwicklungsrechner ein Zertifikat, dem das iPhone vertraut.
 
-1. **Zertifikat erzeugen** (einmalig; LAN-IP des Rechners mit `ipconfig` nachsehen, hier `192.0.2.1`):
+1. **Zertifikat erzeugen** (einmalig; LAN-IP des Rechners mit `ipconfig` nachsehen, hier als Beispiel `192.0.2.20`, dort die eigene LAN-IP einsetzen):
 
    ```sh
    mkcert -install
-   mkcert -cert-file ohrenzeuge-lan.pem -key-file ohrenzeuge-lan-key.pem 192.0.2.1 localhost
+   mkcert -cert-file ohrenzeuge-lan.pem -key-file ohrenzeuge-lan-key.pem 192.0.2.20 localhost
    ```
 
    Beide Dateien außerhalb des Repositorys ablegen.
@@ -74,15 +74,15 @@ Das iPhone verlangt HTTPS. Mit [mkcert](https://github.com/FiloSottile/mkcert) b
    $env:Kestrel__Endpoints__Https__Url = "https://0.0.0.0:5443"
    $env:Kestrel__Endpoints__Https__Certificate__Path = "C:\Pfad\zu\ohrenzeuge-lan.pem"
    $env:Kestrel__Endpoints__Https__Certificate__KeyPath = "C:\Pfad\zu\ohrenzeuge-lan-key.pem"
-   $env:App__AllowedOrigins = "http://localhost:5080;https://192.0.2.1:5443"
+   $env:App__AllowedOrigins = "http://localhost:5080;https://192.0.2.20:5443"
    dotnet run --project src/Ohrenzeuge.Web
    ```
 
    `App__AllowedOrigins` muss die Adresse enthalten, die das iPhone aufruft. Sonst lehnt Apple das Token ab (`UNAUTHORIZED_ERROR`). Die Windows-Firewall fragt beim ersten Start, ob die App im privaten Netz erreichbar sein darf.
 
-4. Auf dem iPhone in Safari **https://192.0.2.1:5443** öffnen.
+4. Auf dem iPhone in Safari **https://192.0.2.20:5443** öffnen.
 
-Gedruckte Testkarten zeigen per QR-Code auf `App:PublicBaseUrl`. Für Karten, die im WLAN funktionieren sollen, zusätzlich `$env:App__PublicBaseUrl = "https://192.0.2.1:5443"` setzen.
+Gedruckte Testkarten zeigen per QR-Code auf `App:PublicBaseUrl`. Für Karten, die im WLAN funktionieren sollen, zusätzlich `$env:App__PublicBaseUrl = "https://192.0.2.20:5443"` setzen.
 
 ## Projektaufbau
 
@@ -113,4 +113,4 @@ Die vollständige Anleitung steht in [`docs/BETRIEB.md`](docs/BETRIEB.md): Runne
 
 ## Lizenz
 
-[GNU Affero General Public License v3.0](LICENSE.md)
+[GNU Affero General Public License v3.0](LICENSE.md), nur Version 3 (SPDX `AGPL-3.0-only`)

@@ -24,6 +24,7 @@ docker/audio/
 **/*.user
 
 # Nicht fürs Image
+**/CLAUDE.md
 .git/
 .claude/
 docs/

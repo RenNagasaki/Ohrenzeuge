@@ -1,0 +1,5 @@
+# Werk-Titelbilder (`WorkImages/`) – Hinweise für Claude
+
+Ausgelagert aus der Root-`CLAUDE.md` (Regeln, Struktur und Verweise stehen dort).
+
+  - `WorkImages/` (SPEC 4.4): `WorkRef` (Schlüssel `{typ}-{werk}-{jahr}`, `Collect` über alle Editionen), `FileWorkImageStore` (`{DataPath}/work-images/files`, Herkunft in `sources.json`, ausgeliefert unter `/work-images` mit `?v=`), `WikipediaWorkImageFinder` (de-Suche + geratene Titel → Sprachlink → en-Seitenbild bzw. Infobox-Bild; `Matches` prüft Typ und Jahr der Kurzbeschreibung; Fallback en-Suche), `RequestPacer` + `PoliteHttpHandler` (3 s je Anfrage an *.wikipedia.org, 429 mit Retry-After), `WorkImageSyncService` (BackgroundService beim Start; `workImage` der Edition = Downloadquelle mit Vorrang; loggt je gefundenes Werk eine Zeile und am Schluss die Werke ohne Bild mit Namen). Der HttpClient `work-images` loggt nicht selbst (`RemoveAllLoggers`), 429 meldet `PoliteHttpHandler`. Die DataProtection-Warnung „No XML encryptor configured“ ist per Filter aus (gewollt, Schlüssel im Daten-Volume). Tests setzen `App:WorkImageLookup=false`, Wikipedia im Test über `FakeWikipedia`.

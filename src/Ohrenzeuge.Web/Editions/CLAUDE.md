@@ -1,0 +1,5 @@
+# Editionen (`Editions/`) – Hinweise für Claude
+
+Ausgelagert aus der Root-`CLAUDE.md` (Regeln, Struktur und Verweise stehen dort).
+
+  - `Editions/`: `EditionLoader` (statisch, parst + validiert, liefert Fehlerliste; fehlerhafte Edition wird übersprungen; `LoadDirectories(standard, custom)` / `LoadMany(standard, custom)` nach SPEC 4.5: gleicher slug einer eigenen Edition ersetzt die Standard-Edition (`Warnings`), gleicher code bei anderem slug → eigene übersprungen, eigene Quellen mit Vorsilbe `eigene/`, `CustomSlugs`), `EditionCatalog` (Singleton, lädt beim Start `App:EditionsPath` = Standard und `App:CustomEditionsPath` = eigene, leer = keine; fehlender eigener Ordner nur Info), `Edition.BonusText` (Feld `bonusText`, Standard `Edition.DefaultBonusText` „Titel und Interpret“, 3–40 Zeichen, sonst Ladefehler; SPEC 4.1/17.11), `EditionEndpoints` (`/api/editions` mit `bonusText`, `cardCount` und `playableCount` = Karten mit gültiger Apple-ID über `EffectiveAppleId`, `/api/editions/{slug}/cards`).

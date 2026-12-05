@@ -1,0 +1,5 @@
+# Werkzeuge (`tools/`) – Hinweise für Claude
+
+Ausgelagert aus der Root-`CLAUDE.md` (Regeln, Struktur und Verweise stehen dort).
+
+- `tools/youtube-media.js` (Betreiber-Werkzeug, User-Wunsch 2026-10-18): je Karte YouTube-Treffer per yt-dlp suchen (`find` → `links.json`, `review.md`), nur die Tonspur laden und als MP3 mit Tags aus der Karte ablegen (`download`; `L.mp3Tags`: Titel, Interpret, Album = Werk, Jahr = `year` sonst `workYear`, nie YouTube-Tags; `tags` schreibt sie für vorhandene Dateien neu, Ton per `-c copy`; Videos lädt es nicht mehr, User-Entscheidung), eigene Edition gleichen slugs mit `audio` und `youtube` (`edition`); yt-dlp immer mit `--js-runtimes node` (sonst „not available“; `--remote-components` blockt der Auto-Modus und ist unnötig); Ausgabe `../Ohrenzeuge-Medien/` (nie ins Repo). Reine Logik in `tools/youtube-media-lib.js` (nutzt `matching.js`, Bewertung: Topic-Kanal > Interpret > offiziell, Abzug für Cover/Live/Orchester-Neueinspielung), Tests `tests/js/youtube-media.test.js`. Anleitung EDITIONEN §9. yt-dlp/ffmpeg per winget (`yt-dlp.yt-dlp`), das Skript findet sie in der winget-Ablage auch ohne neuen PATH.
