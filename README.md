@@ -1,4 +1,5 @@
-# Ohrenzeuge
+<p align="center"><img src="site/images/icon.png" width="96" height="96" alt=""></p>
+<h1 align="center">Ohrenzeuge</h1>
 
 Ein eigenes Musik-Ratespiel: Song hören, Jahr raten, Zeitleiste bauen. Auf jeder gedruckten Karte ist vorne nur ein QR-Code. Die App scannt ihn und spielt den Song über **Apple Music** ab, ohne zu verraten, welcher es ist. Alle raten das Jahr; „Auflösen“ zeigt Jahr, Titel, Interpret und Werk.
 
