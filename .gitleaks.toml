@@ -1,0 +1,11 @@
+# gitleaks für den CI-Job `gitleaks` (vor `mirror:github`). Geprüft wird der Baum des Checkouts (`gitleaks dir`), also
+# genau das, was der Snapshot nach GitHub trägt, nicht die GitLab-Historie.
+
+[extend]
+useDefault = true
+
+# MusicKitTokenTests prueft einen absichtlich kaputten Schluessel ("keinSchluessel" statt Base64): kein Geheimnis.
+[allowlist]
+description = "Fake key in the broken-key test"
+regexTarget = "line"
+regexes = ['''WriteFile\("kaputt\.p8", "-----BEGIN PRIVATE KEY-----\\nkeinSchluessel\\n''']

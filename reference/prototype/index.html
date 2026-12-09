@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>HittingStar</title>
+  <meta name="theme-color" content="#22070F">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HittingStar">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
+</head>
+<body data-state="idle">
+  <header class="bar">
+    <span class="brand">HittingStar</span>
+    <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
+  </header>
+
+  <main class="stage">
+    <p id="notice" class="notice" hidden></p>
+
+    <div class="ticket" id="ticket">
+      <div class="ticket-main">
+        <span class="ticket-label">Karte</span>
+        <span class="ticket-no" id="cardNo">––––</span>
+        <span class="ticket-status" id="cardStatus">Scanne eine Karte, um zu starten.</span>
+      </div>
+      <div class="ticket-stub" aria-hidden="true">
+        <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+    </div>
+
+    <div class="controls" id="controls">
+      <button id="restartBtn" class="round round-small" type="button" aria-label="Von vorn abspielen" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+      </button>
+      <button id="playBtn" class="round round-big" type="button" aria-label="Abspielen" disabled>
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+      </button>
+      <button id="revealBtn" class="round round-small" type="button" aria-label="Song auflösen" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z"/></svg>
+      </button>
+    </div>
+
+    <section class="reveal" id="reveal" hidden>
+      <div class="reveal-year" id="revYear"></div>
+      <div class="reveal-body">
+        <img id="revArt" class="reveal-art" alt="" width="300" height="300">
+        <div class="reveal-text">
+          <h2 id="revTitle"></h2>
+          <p id="revArtist" class="reveal-artist"></p>
+          <p id="revWork" class="reveal-work"></p>
+          <p id="revAlbum" class="reveal-meta"></p>
+          <button id="wrongBtn" class="link" type="button">Falscher Song? Anderen Treffer wählen</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="entry">
+      <button id="scanBtn" class="btn btn-primary" type="button">Karte scannen</button>
+      <form id="manualForm" class="manual" autocomplete="off">
+        <label for="manualInput" class="sr-only">Kartennummer</label>
+        <input id="manualInput" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Nummer">
+        <button class="btn btn-quiet" type="submit">Laden</button>
+      </form>
+      <button id="randomBtn" class="btn btn-quiet btn-wide" type="button">Zufällige Karte ziehen</button>
+    </div>
+  </main>
+
+  <div class="scanner" id="scanner" hidden>
+    <video id="scanVideo" playsinline muted></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <p class="scan-hint">QR-Code der Karte in den Rahmen halten</p>
+    <button id="scanClose" class="btn btn-quiet scan-close" type="button">Abbrechen</button>
+    <canvas id="scanCanvas" hidden></canvas>
+  </div>
+
+  <dialog id="picker" class="picker">
+    <form method="dialog" class="picker-head">
+      <h3>Treffer für diese Karte wählen</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <form id="pickerSearch" class="manual" autocomplete="off">
+      <label for="pickerInput" class="sr-only">Suche</label>
+      <input id="pickerInput" placeholder="Titel und Interpret">
+      <button class="btn btn-quiet" type="submit">Suchen</button>
+    </form>
+    <ul id="pickerList" class="picker-list"></ul>
+  </dialog>
+</body>
+</html>

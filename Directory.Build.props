@@ -1,0 +1,10 @@
+<Project>
+  <!-- Zentrales Ziel-Framework. Nach Installation des .NET-10-SDK (LTS) hier auf net10.0 umstellen
+       und DOTNET_VERSION in docker/Dockerfile und .gitlab-ci.yml auf 10.0 (dort KnownNetworks → KnownIPNetworks, Hosting/TrustedProxies.cs). -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>

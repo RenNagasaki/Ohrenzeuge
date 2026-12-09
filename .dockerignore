@@ -1,0 +1,33 @@
+# Build-Kontext für docker/Dockerfile ist das Repository-Wurzelverzeichnis.
+# Das Dockerfile kopiert nur nuget.config, Directory.Build.props, src/Ohrenzeuge.Web und data/editions;
+# trotzdem gehört nichts Geheimes in den Kontext.
+
+# Geheimnisse
+**/*.p8
+**/*.pem
+**/*.key
+**/*.pfx
+**/appsettings.Local.json
+**/secrets.json
+docker/.env
+docker/secrets/
+
+# Eigene Musikdateien nie ins Image (SPEC 18.1)
+**/*.mp3
+docker/audio/
+
+# Lokale Daten und Build-Ausgaben
+**/.localdata/
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+
+# Nicht fürs Image
+**/CLAUDE.md
+.git/
+.claude/
+docs/
+reference/
+tests/
+data/*.xlsx

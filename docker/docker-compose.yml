@@ -1,0 +1,59 @@
+# Ohrenzeuge auf dem Server (SPEC 10, Anleitung: docs/BETRIEB.md).
+#
+#   cd docker
+#   cp .env.example .env            # Werte eintragen
+#   docker compose pull && docker compose up -d
+#
+# Das Image baut die GitLab-Pipeline (.gitlab-ci.yml) und legt es in der Container-Registry des Projekts ab.
+# Der Container spricht nur HTTP auf Port 8080. HTTPS, Domain und Weiterleitung macht die Umgebung davor
+# (Reverse Proxy, Ingress). Relative Pfade gelten ab diesem Ordner.
+
+name: ohrenzeuge
+
+services:
+  ohrenzeuge:
+    # z. B. <registry>/game-projects/ohrenzeuge:latest (Adresse: GitLab > Deploy > Container Registry)
+    image: ${OZ_IMAGE:?OZ_IMAGE in .env setzen, Adresse aus GitLab > Deploy > Container Registry}
+    restart: unless-stopped
+    ports:
+      - "${OZ_BIND:-0.0.0.0}:${OZ_PORT:-8080}:8080"
+    environment:
+      MusicKit__TeamId: ${MUSICKIT_TEAM_ID:-}
+      MusicKit__KeyId: ${MUSICKIT_KEY_ID:-}
+      MusicKit__PrivateKeyPath: /run/secrets/musickit.p8
+      MusicKit__TokenLifetimeDays: ${MUSICKIT_TOKEN_LIFETIME_DAYS:-7}
+      # Jede Adresse, unter der die App aufgerufen wird (sonst lehnt Apple den Token ab).
+      App__AllowedOrigins: ${OZ_ALLOWED_ORIGINS:?OZ_ALLOWED_ORIGINS in .env setzen, z. B. https://ohrenzeuge.example.de}
+      # Adresse in den QR-Codes der gedruckten Karten.
+      App__PublicBaseUrl: ${OZ_PUBLIC_BASE_URL:?OZ_PUBLIC_BASE_URL in .env setzen, z. B. https://ohrenzeuge.example.de}
+      App__EditionsPath: /app/data/editions
+      App__CustomEditionsPath: /data/editions-custom
+      App__DataPath: /data
+      App__AdminPin: ${OZ_ADMIN_PIN:-}
+      # Eigene MP3-Dateien (SPEC 18, docs/BETRIEB.md Abschnitt 11). Ohne Musik-Code sind sie gesperrt.
+      App__AudioPath: /data/audio
+      App__MusicCode: ${OZ_MUSIC_CODE:-}
+      App__Storefront: ${OZ_STOREFRONT:-de}
+      App__WorkImageLookup: ${OZ_WORK_IMAGE_LOOKUP:-true}
+      App__CardSizeMm: ${OZ_CARD_SIZE_MM:-60}
+      # Absender, deren X-Forwarded-For/-Proto gelten (Reverse Proxy, Ingress): standardmäßig private Netze.
+      App__TrustedProxies: ${OZ_TRUSTED_PROXIES:-10.0.0.0/8;172.16.0.0/12;192.168.0.0/16}
+    volumes:
+      # Song-Zuordnungen (overrides.json) und Titelbilder (work-images/) überdauern Updates.
+      - ohrenzeuge-data:/data
+      # Eigene Editionen dieses Servers, schreibgeschützt; die Standard-Editionen kommen aus dem Image.
+      # Gleicher slug wie eine Standard-Edition ersetzt diese (docs/EDITIONEN.md, Abschnitt 8).
+      - ${OZ_CUSTOM_EDITIONS_DIR:-./editions-custom}:/data/editions-custom:ro
+      # Eigene MP3-Dateien, je Edition ein Unterordner {slug}/, schreibgeschützt (nie ins Repository oder Image).
+      - ${OZ_AUDIO_DIR:-./audio}:/data/audio:ro
+    secrets:
+      - source: musickit
+        target: musickit.p8   # landet unter /run/secrets/musickit.p8
+
+volumes:
+  ohrenzeuge-data:
+
+secrets:
+  musickit:
+    # Muss für den Benutzer im Container (UID 1654) lesbar sein, siehe docs/BETRIEB.md.
+    file: ${MUSICKIT_KEY_FILE:-./secrets/musickit.p8}

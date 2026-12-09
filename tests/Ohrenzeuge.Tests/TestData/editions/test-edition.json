@@ -1,0 +1,12 @@
+{
+  "slug": "test-edition",
+  "code": "TE",
+  "name": "Test-Edition",
+  "description": "Kleine Edition ohne Werkangaben für die Tests.",
+  "color": "#4A90E2",
+  "cards": [
+    { "card": 1, "title": "Erster Song", "artist": "Erste Band", "year": 1985, "youtube": "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+    { "card": 2, "title": "Zweiter Song", "artist": "Chor & Ensemble", "year": 1999, "cast": true },
+    { "card": 42, "title": "Dritter Song", "artist": "Dritte Band", "year": 2012, "appleId": "1440833098" }
+  ]
+}

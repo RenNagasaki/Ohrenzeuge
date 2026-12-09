@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ohrenzeuge</title>
+  <!-- Karten- und Raumlinks (/c/{slug}/{card}, /r/{code}) liefern diese Seite aus; relative Pfade gelten trotzdem ab der Wurzel. -->
+  <base href="/">
+  <meta name="theme-color" content="#22070F">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ohrenzeuge">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@9.0.6/dist/browser/signalr.min.js" defer></script>
+  <script src="version.js" defer></script>
+  <script src="editions.js" defer></script>
+  <script src="keys.js" defer></script>
+  <script src="volume.js" defer></script>
+  <script src="matching.js" defer></script>
+  <script src="prepare.js" defer></script>
+  <script src="audio.js" defer></script>
+  <script src="rooms.js" defer></script>
+  <script src="favorites.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
+</head>
+<body data-state="idle">
+  <header class="bar">
+    <span class="brand">Ohrenzeuge <span class="brand-version" id="appVersion"></span></span>
+    <div class="bar-actions">
+      <!-- Lautstärke: nur, wo der Browser sie Webseiten erlaubt (nicht iOS, dort die Tasten am Gerät) -->
+      <label class="volume" id="volumeBox" title="Lautstärke" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        <span class="sr-only">Lautstärke</span>
+        <input id="volume" type="range" min="0" max="100" step="5">
+      </label>
+      <button id="favBtn" class="chip chip-fav" type="button" aria-label="Favoriten"><span aria-hidden="true">&#x2665;&#xFE0E;</span><span class="chip-fav-text"> Favoriten</span></button>
+      <button id="rulesBtn" class="chip" type="button">Regeln</button>
+      <button id="keysBtn" class="chip chip-keys" type="button" aria-keyshortcuts="?">Tastenkürzel</button>
+      <button id="musicCodeBtn" class="chip" type="button" hidden>Musik-Code</button>
+      <button id="connectBtn" class="chip" type="button">Apple Music verbinden</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <p id="notice" class="notice" hidden></p>
+
+    <div class="ticket" id="ticket">
+      <div class="ticket-main">
+        <span class="ticket-label" id="cardEdition">Karte</span>
+        <span class="ticket-no" id="cardNo">––––</span>
+        <span class="ticket-status" id="cardStatus">Scanne eine Karte, um zu starten.</span>
+      </div>
+      <div class="ticket-stub" aria-hidden="true">
+        <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+    </div>
+
+    <div class="controls" id="controls">
+      <button id="restartBtn" class="round round-small" type="button" aria-label="Von vorn abspielen" aria-keyshortcuts="R" title="Von vorn (R)" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+      </button>
+      <button id="playBtn" class="round round-big" type="button" aria-label="Abspielen" aria-keyshortcuts="Space" title="Abspielen/Pause (Leertaste)" disabled>
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+      </button>
+      <button id="revealBtn" class="round round-small" type="button" aria-label="Song auflösen" aria-keyshortcuts="A" title="Auflösen (A)" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z"/></svg>
+      </button>
+    </div>
+
+    <section class="reveal" id="reveal" hidden>
+      <div class="reveal-year" id="revYear"></div>
+      <div class="reveal-work" id="revWorkBox" hidden>
+        <img id="revPoster" class="reveal-poster" alt="">
+        <div>
+          <p id="revWorkKicker" class="reveal-kicker"></p>
+          <p id="revWork" class="reveal-work-title"></p>
+        </div>
+      </div>
+      <div class="reveal-body" id="revBody">
+        <img id="revArt" class="reveal-art" alt="" width="300" height="300">
+        <div class="reveal-text">
+          <button id="revFav" class="fav-heart fav-heart-big" type="button" aria-pressed="false" aria-keyshortcuts="F" hidden></button>
+          <h2 id="revTitle"></h2>
+          <p id="revArtist" class="reveal-artist"></p>
+          <p id="revAlbum" class="reveal-meta"></p>
+          <p id="revSource" class="reveal-meta reveal-source"></p>
+          <button id="wrongBtn" class="link" type="button">Falscher Song? Anderen Treffer wählen</button>
+        </div>
+      </div>
+      <div id="revVideo" class="reveal-video" hidden></div>
+    </section>
+    <!-- Nur auf breiten Bildschirmen: hält den Platz rechts neben dem Ticket, bis aufgelöst wird -->
+    <div class="reveal-empty" aria-hidden="true">
+      <p>Hier erscheint die Auflösung.</p>
+      <p class="reveal-empty-key">Taste <kbd>A</kbd></p>
+    </div>
+
+    <div class="entry">
+      <button id="scanBtn" class="btn btn-primary" type="button">Karte scannen</button>
+      <form id="manualForm" class="manual" autocomplete="off">
+        <label for="manualInput" class="sr-only">Kartennummer</label>
+        <input id="manualInput" maxlength="9" autocapitalize="characters" spellcheck="false" placeholder="Nummer, z. B. 42">
+        <button class="btn btn-quiet" type="submit">Laden</button>
+      </form>
+      <button id="randomBtn" class="btn btn-quiet btn-wide" type="button" aria-keyshortcuts="N" title="Zufällige Karte (N)">Zufällige Karte ziehen</button>
+      <button id="roomBtn" class="btn btn-quiet btn-wide" type="button">Online mit anderen spielen</button>
+      <button id="localBtn" class="btn btn-quiet btn-wide" type="button">Mehrere an diesem Gerät</button>
+    </div>
+
+    <section class="editions" id="editions" aria-labelledby="editionsHead" hidden>
+      <h2 id="editionsHead" class="editions-head">Editionen</h2>
+      <ul id="editionList" class="edition-list"></ul>
+      <div class="editions-tools">
+        <button id="printBtn" class="link" type="button">Karten drucken</button>
+        <button id="prepareBtn" class="link" type="button">Karten vorbereiten</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Online-Raum (SPEC 17, Schritte 10b–10d): ersetzt im Raum die Einzelspiel-Ansicht. Lobby-Teile tragen
+       .room-lobby, Spiel-Teile .room-play; app.js blendet je nach Raumzustand um. -->
+  <main class="room-stage" id="roomStage" hidden>
+    <div class="ticket room-ticket room-lobby" id="roomTicket">
+      <div class="ticket-main">
+        <span class="ticket-label">Raumcode</span>
+        <span class="ticket-no room-code" id="roomCode">––––</span>
+        <span class="ticket-status" id="roomConn" aria-live="polite"></span>
+      </div>
+      <div class="ticket-stub" aria-hidden="true"></div>
+    </div>
+
+    <!-- Spiel: wer am Zug ist und der gezogene Song. Vor dem Auflösen nur Edition und Nummer, nie Titel oder Jahr. -->
+    <section class="room-game room-play" id="roomGame" aria-label="Spiel" hidden>
+      <p class="game-turn" id="gameTurn" aria-live="polite"></p>
+      <!-- Restzeit (Zugfrist oder Anzweifeln): groß, beim Scrollen oben angeheftet, in den letzten 10 s auffälliger. -->
+      <div class="game-deadline" id="gameDeadline" role="timer" hidden>
+        <span class="deadline-time" id="gameDeadlineTime" aria-hidden="true"></span>
+        <span class="deadline-label" id="gameDeadlineLabel" aria-hidden="true"></span>
+        <span class="deadline-bar" aria-hidden="true"><i id="gameDeadlineBar"></i></span>
+      </div>
+      <section class="game-over" id="gameOver" aria-labelledby="gameResult" hidden>
+        <p id="gameResult" class="game-result" aria-live="polite"></p>
+        <button id="gameLobby" class="btn btn-primary btn-wide" type="button" hidden>Zurück in die Lobby</button>
+      </section>
+      <div class="ticket game-ticket">
+        <div class="ticket-main">
+          <span class="ticket-label" id="gameEdition">Karte</span>
+          <span class="ticket-no" id="gameCardNo">––––</span>
+          <span class="ticket-status" id="gameStatus" aria-live="polite"></span>
+        </div>
+        <!-- Leuchte „Ansage“: in der Editionsfarbe nach „Ja“ auf die Bonus-Frage, sonst ausgegraut (nur Anzeige). -->
+        <div class="ticket-stub ticket-stub-game">
+          <span class="ticket-lamp" id="gameAnnounceLamp" role="img" hidden>Ansage</span>
+          <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+      </div>
+      <button id="gameListen" class="btn btn-primary btn-wide game-listen" type="button" hidden>Mithören</button>
+      <div class="controls">
+        <button id="gameRestart" class="round round-small" type="button" aria-label="Für alle von vorn abspielen" title="Von vorn" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+        </button>
+        <button id="gamePlay" class="round round-big" type="button" aria-label="Für alle abspielen oder anhalten" disabled hidden>
+          <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+        </button>
+      </div>
+      <p class="game-thinking" id="gameThinking" aria-live="polite" hidden></p>
+      <!-- Bonus-Frage: nach dem Legen bzw. Kaufen, vor dem Anzweifeln; Ja/Nein nur der Spieler am Zug. -->
+      <section class="game-announce" id="gameBonusAsk" aria-labelledby="gameBonusAskText" hidden>
+        <p id="gameBonusAskText" class="game-announce-text" aria-live="polite"></p>
+        <p id="gameBonusAskHint" class="game-announce-hint"></p>
+        <div class="game-chips-row" id="gameBonusAskRow">
+          <button id="gameBonusKnow" class="btn btn-primary" type="button">Ja</button>
+          <button id="gameBonusUnknown" class="btn btn-quiet" type="button">Nein</button>
+        </div>
+        <button id="gameBonusSkip" class="btn btn-quiet btn-wide" type="button" hidden>Ohne Bonus weiter</button>
+      </section>
+      <!-- Ansage (Bonus): eigener Schritt vor dem Auflösen, ohne Frist; weiter mit dem Spieler am Zug oder dem Spielleiter. -->
+      <section class="game-announce" id="gameAnnounce" aria-labelledby="gameAnnounceText" hidden>
+        <p id="gameAnnounceText" class="game-announce-text" aria-live="polite"></p>
+        <p id="gameAnnounceHint" class="game-announce-hint"></p>
+        <button id="gameAnnounceDone" class="btn btn-primary btn-wide" type="button" hidden>Ansage fertig</button>
+      </section>
+      <!-- Legen: nur der Spieler am Zug, vor dem Auflösen. Lücken zwischen den Karten der eigenen Zeitleiste. -->
+      <section class="game-place" id="gamePlace" aria-labelledby="gamePlaceHead" hidden>
+        <h2 id="gamePlaceHead" class="editions-head">Wohin gehört der Song?</h2>
+        <ol id="gamePlaceList" class="timeline timeline-place"></ol>
+        <button id="gamePlaceBtn" class="btn btn-primary btn-wide" type="button" disabled>Erst eine Lücke wählen</button>
+        <p id="gamePlaceInfo" class="room-status" aria-live="polite"></p>
+      </section>
+      <!-- Chips (10e): nur der Spieler am Zug, vor dem Legen. Den Bonus fragt das Spiel nach dem Legen ab (#gameBonusAsk). -->
+      <section class="game-chips" id="gameChips" aria-labelledby="gameChipsText" hidden>
+        <p id="gameChipsText" class="game-chips-text"></p>
+        <div class="game-chips-row">
+          <button id="gameSkipSong" class="btn btn-quiet" type="button">Song überspringen (1 Chip)</button>
+          <button id="gameBuy" class="btn btn-quiet" type="button">Karte kaufen (3 Chips)</button>
+        </div>
+      </section>
+      <p class="game-bonus-note" id="gameBonusNote" aria-live="polite" hidden></p>
+      <!-- Anzweifeln (10e): nach dem Legen, bis alle entschieden haben, der Spielleiter auflöst oder die Frist um ist. -->
+      <section class="game-challenge" id="gameChallenge" aria-labelledby="gameChallengeText" hidden>
+        <p id="gameChallengeText" class="game-challenge-text" aria-live="polite"></p>
+        <!-- An einem Gerät (SPEC 20.2): je anderem Spieler eine Zeile, wer gewählt ist, entscheidet unten. -->
+        <ul id="gameDeciders" class="game-deciders" hidden></ul>
+        <ol id="gameChallengeList" class="timeline timeline-place"></ol>
+        <button id="gameChallengeBtn" class="btn btn-primary btn-wide" type="button" hidden>Erst eine Lücke wählen</button>
+        <button id="gamePass" class="btn btn-quiet btn-wide" type="button" hidden>Kein Zweifel</button>
+        <p id="gameChallengeWait" class="room-status" aria-live="polite"></p>
+        <button id="gameResolve" class="btn btn-quiet btn-wide" type="button" hidden>Jetzt auflösen</button>
+        <p id="gameChallengeInfo" class="room-status" aria-live="polite"></p>
+      </section>
+      <!-- Auflösung: app.js hängt #reveal aus dem Einzelspiel in #gameRevealSlot (placeReveal). -->
+      <section class="game-reveal" id="gameReveal" aria-labelledby="gameRevealText" hidden>
+        <p id="gameRevealText" class="game-reveal-text" aria-live="polite"></p>
+        <div id="gameRevealSlot"></div>
+        <!-- Bonus: erst Titel und Interpret sehen, dann bestätigen (nur Spielleitung). -->
+        <div class="game-bonus-confirm" id="gameBonusConfirm" hidden>
+          <p id="gameBonusQuestion" class="game-challenge-text"></p>
+          <div class="game-chips-row">
+            <button id="gameBonusYes" class="btn btn-primary" type="button">Bonus bestätigen</button>
+            <button id="gameBonusNo" class="btn btn-quiet" type="button">Ablehnen</button>
+          </div>
+        </div>
+        <button id="gameNext" class="btn btn-primary btn-wide" type="button" hidden>Nächster Zug</button>
+        <p id="gameNextHint" class="room-status"></p>
+      </section>
+      <button id="gameDiscard" class="btn btn-quiet btn-wide" type="button" hidden>Karte verwerfen</button>
+      <button id="gameSkip" class="btn btn-quiet btn-wide" type="button" hidden>Zug überspringen</button>
+      <button id="gameEnd" class="btn btn-quiet btn-wide" type="button" hidden>Spiel beenden</button>
+      <p class="room-status" id="gameConn" aria-live="polite"></p>
+    </section>
+
+    <section class="room-share room-lobby" id="roomShareBox" aria-label="Mitspieler einladen">
+      <img id="roomQr" class="room-qr" alt="QR-Code zum Beitreten" width="168" height="168">
+      <div class="room-share-text">
+        <p class="picker-info">Mitspieler scannen den Code mit der Kamera oder öffnen den Link:</p>
+        <p id="roomLink" class="room-link"></p>
+        <button id="roomShare" class="btn btn-quiet" type="button">Link teilen</button>
+      </div>
+    </section>
+
+    <section class="room-block room-block-players" aria-labelledby="roomPlayersHead">
+      <h2 id="roomPlayersHead" class="editions-head">Spieler</h2>
+      <ul id="roomPlayers" class="room-players"></ul>
+      <p id="roomStatus" class="room-status" aria-live="polite"></p>
+      <button id="roomStart" class="btn btn-primary btn-wide room-start" type="button" hidden>Spiel starten</button>
+    </section>
+
+    <section class="room-block room-lobby" aria-labelledby="roomEditionsHead">
+      <h2 id="roomEditionsHead" class="editions-head">Editionen</h2>
+      <ul id="roomEditions" class="room-editions"></ul>
+      <h2 class="editions-head room-rules-head">Regeln</h2>
+      <ul id="roomRules" class="room-rules"></ul>
+      <button id="roomEdit" class="btn btn-quiet btn-wide" type="button" hidden>Regeln und Editionen ändern</button>
+    </section>
+
+    <button id="roomLeave" class="btn btn-quiet btn-wide room-leave" type="button">Raum verlassen</button>
+  </main>
+
+  <div class="scanner" id="scanner" role="dialog" aria-modal="true" aria-label="Karte scannen" hidden>
+    <video id="scanVideo" playsinline muted></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <p class="scan-hint" id="scanHint" aria-live="polite">QR-Code der Karte in den Rahmen halten</p>
+    <button id="scanClose" class="btn btn-quiet scan-close" type="button">Abbrechen</button>
+    <canvas id="scanCanvas" hidden></canvas>
+  </div>
+
+  <dialog id="editionAsk" class="picker">
+    <form method="dialog" class="picker-head">
+      <h3 id="askTitle"></h3>
+      <button class="link" value="close">Abbrechen</button>
+    </form>
+    <div id="askList" class="ask-list"></div>
+  </dialog>
+
+  <!-- Rückfragen und Eingaben auf der Seite statt confirm()/prompt() des Browsers (app.js › askDialog). -->
+  <dialog id="confirmDialog" class="picker confirm-dialog" aria-labelledby="confirmText">
+    <form method="dialog" class="confirm-form">
+      <p id="confirmText" class="confirm-text"></p>
+      <label id="confirmField" class="print-field" hidden>
+        <span id="confirmLabel"></span>
+        <input id="confirmInput" type="text" autocomplete="off">
+      </label>
+      <div class="confirm-actions">
+        <button id="confirmCancel" class="btn btn-quiet" type="button">Abbrechen</button>
+        <button id="confirmOk" class="btn btn-primary" value="ok">Ja</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="keysHelp" class="picker keys-help" aria-labelledby="keysTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="keysTitle">Tastenkürzel</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <dl class="keys-list">
+      <dt><kbd>Leertaste</kbd></dt><dd>Abspielen / Pause</dd>
+      <dt><kbd>R</kbd></dt><dd>Von vorn</dd>
+      <dt><kbd>A</kbd></dt><dd>Auflösen</dd>
+      <dt><kbd>N</kbd></dt><dd>Nächste (zufällige) Karte</dd>
+      <dt><kbd>F</kbd></dt><dd>Aufgelöste Karte zu den Favoriten (Herz)</dd>
+      <dt><kbd>0</kbd>–<kbd>9</kbd>, <kbd>Enter</kbd></dt><dd>Nummer eintippen und Karte laden</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Scanner, Dialog oder Eingabe schließen</dd>
+      <dt><kbd>?</kbd></dt><dd>Diese Übersicht</dd>
+    </dl>
+    <p class="picker-info">Im Eingabefeld gelten die Kürzel nicht.</p>
+  </dialog>
+
+  <dialog id="printDialog" class="picker" aria-labelledby="printTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="printTitle">Karten drucken</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <form id="printForm" class="print-form" autocomplete="off" novalidate>
+      <label class="print-field" id="printEditionField">
+        <span>Edition</span>
+        <select id="printEdition"></select>
+      </label>
+      <div class="print-range">
+        <label class="print-field">
+          <span>Von Nummer</span>
+          <input id="printFrom" inputmode="numeric" maxlength="5" spellcheck="false">
+        </label>
+        <label class="print-field">
+          <span>Bis Nummer</span>
+          <input id="printTo" inputmode="numeric" maxlength="5" spellcheck="false">
+        </label>
+      </div>
+      <label class="print-check">
+        <input id="printRules" type="checkbox">
+        <span>Spielregeln als erste Seite</span>
+      </label>
+      <p id="printInfo" class="picker-info" aria-live="polite"></p>
+      <a id="printLink" class="btn btn-primary print-open" target="_blank" rel="noopener">PDF öffnen</a>
+      <p class="picker-info">Beidseitig drucken mit Wenden an der langen Kante, in Originalgröße (100 %). Danach an den Schnittmarken schneiden.</p>
+      <div class="prepare-covers">
+        <h4 class="editions-head">Bilder für den Druckdienst</h4>
+        <p class="picker-info">Je Karte Vorder- und Rückseite als PNG im Format 2,75″ quadratisch mit Anschnitt (896 × 896 Pixel, 300 dpi), als ZIP mit den Ordnern Front und Back. Nummernbereich wie oben.</p>
+        <label class="print-field">
+          <span>Hintergrund Vorderseite (optional)</span>
+          <input id="imagesFront" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <label class="print-field">
+          <span>Hintergrund Rückseite (optional)</span>
+          <input id="imagesBack" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <button id="imagesBtn" class="btn btn-quiet" type="button">Bilder herunterladen (ZIP)</button>
+        <p id="imagesInfo" class="picker-info" aria-live="polite"></p>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="prepareDialog" class="picker" aria-labelledby="prepareTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="prepareTitle">Karten vorbereiten</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <div class="print-form">
+      <p class="picker-info">Sucht für alle Karten ohne gespeicherten Treffer den passenden Song bei Apple Music und speichert ihn für alle Geräte. Im Online-Spiel kommen nur solche Karten vor. Titel werden dabei nicht angezeigt. Das Fenster bis zum Ende offen lassen; Schließen bricht ab.</p>
+      <label class="print-field" id="prepareEditionField">
+        <span>Edition</span>
+        <select id="prepareEdition"></select>
+      </label>
+      <p id="prepareCount" class="prepare-count" aria-live="polite"></p>
+      <progress id="prepareProgress" class="prepare-progress" max="1" value="0" hidden></progress>
+      <p id="prepareInfo" class="picker-info" aria-live="polite"></p>
+      <button id="prepareStart" class="btn btn-primary" type="button">Vorbereiten</button>
+      <p id="prepareMissing" class="picker-info prepare-missing" hidden></p>
+      <div id="prepareCovers" class="prepare-covers" hidden>
+        <p class="picker-info">Eigene Musikdateien: Für Karten ohne Bilddatei neben der MP3 übernimmt der Server das Cover aus den Tags der Datei. Vorhandene Cover bleiben.</p>
+        <button id="prepareCoversBtn" class="btn btn-quiet" type="button">Cover aus den MP3-Dateien übernehmen</button>
+        <p id="prepareCoversInfo" class="picker-info" aria-live="polite"></p>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="roomDialog" class="picker" aria-labelledby="roomTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="roomTitle">Online spielen</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <div class="print-form">
+      <p class="picker-info" id="roomIntro">Jeder spielt am eigenen Gerät, gedruckte Karten braucht es nicht. Ohne Apple-Music-Abo laufen 30-Sekunden-Vorschauen. Sitzt ihr zusammen, kann der Ton auch nur aus dem Gerät des Spielleiters kommen.</p>
+      <label class="print-field" id="roomNameField">
+        <span>Dein Name</span>
+        <input id="roomName" maxlength="40" autocomplete="nickname" spellcheck="false" enterkeyhint="next">
+      </label>
+      <form id="joinForm" class="room-section" autocomplete="off" novalidate>
+        <h4 class="editions-head">Raum beitreten</h4>
+        <div class="manual">
+          <label for="joinCode" class="sr-only">Raumcode</label>
+          <input id="joinCode" maxlength="40" autocapitalize="characters" spellcheck="false" placeholder="Raumcode, z. B. K7QX">
+          <button id="joinBtn" class="btn btn-primary" type="submit">Beitreten</button>
+        </div>
+        <p id="joinPreview" class="picker-info" aria-live="polite"></p>
+      </form>
+      <form id="createForm" class="room-section" autocomplete="off" novalidate>
+        <h4 class="editions-head" id="createHead">Neuen Raum eröffnen</h4>
+        <!-- Mehrere an diesem Gerät (SPEC 20.2): Namen statt Raumcode; der erste leitet. -->
+        <div id="localNames" class="local-names" hidden>
+          <ol id="localNameList" class="local-name-list"></ol>
+          <button id="localAddName" class="link" type="button">Spieler hinzufügen</button>
+        </div>
+        <ul id="createEditions" class="edition-list"></ul>
+        <fieldset class="room-sound" id="createSound">
+          <legend class="sr-only">Woher kommt der Ton?</legend>
+          <label class="print-check"><input id="createOwnAudio" type="radio" name="sound" checked><span>Jeder hört auf seinem Gerät</span></label>
+          <label class="print-check"><input id="createHostAudio" type="radio" name="sound"><span>Ton nur bei mir (alle im selben Raum, die anderen brauchen kein Apple Music)</span></label>
+        </fieldset>
+        <details class="room-details">
+          <summary>Regeln anpassen</summary>
+          <div id="createSettings" class="room-settings-form"></div>
+        </details>
+        <button id="createBtn" class="btn btn-primary" type="submit">Raum eröffnen</button>
+      </form>
+      <p id="roomInfo" class="picker-info" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <!-- Regeln (SPEC 20.5): ohne Raum alle Spielarten, im Raum nur die der Runde. -->
+  <dialog id="rulesDialog" class="picker" aria-labelledby="rulesTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="rulesTitle">Regeln</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <div id="rulesBody" class="rules-body"></div>
+  </dialog>
+
+  <!-- Favoriten (SPEC 19): Anmelden bzw. Anlegen mit Name und PIN, danach die Liste. -->
+  <dialog id="favLoginDialog" class="picker" aria-labelledby="favLoginTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="favLoginTitle">Favoriten</h3>
+      <button class="link" value="close">Abbrechen</button>
+    </form>
+    <form id="favLoginForm" class="print-form" autocomplete="off" novalidate>
+      <p class="picker-info">Deine Favoriten liegen auf dem Server, damit du sie auf jedem Gerät siehst. Melde dich mit Name und PIN an; gibt es den Namen noch nicht, legst du eine neue Liste an.</p>
+      <label class="print-field">
+        <span>Name</span>
+        <input id="favName" maxlength="40" autocomplete="username" spellcheck="false" enterkeyhint="next">
+      </label>
+      <label class="print-field">
+        <span>PIN (4 bis 12 Zeichen)</span>
+        <input id="favPin" type="password" maxlength="12" autocomplete="current-password" enterkeyhint="go">
+      </label>
+      <p id="favLoginInfo" class="picker-info" aria-live="polite"></p>
+      <button id="favLoginBtn" class="btn btn-primary" type="submit">Anmelden</button>
+    </form>
+  </dialog>
+
+  <dialog id="favDialog" class="picker fav-dialog" aria-labelledby="favTitle">
+    <form method="dialog" class="picker-head">
+      <h3 id="favTitle">Favoriten</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <p id="favCount" class="picker-info"></p>
+    <label for="favSearch" class="sr-only">Favoriten durchsuchen</label>
+    <input id="favSearch" class="fav-search" type="search" placeholder="Titel, Interpret oder Werk" autocomplete="off" spellcheck="false">
+    <p id="favEmpty" class="picker-info" aria-live="polite" hidden></p>
+    <ul id="favList" class="fav-list"></ul>
+    <div class="fav-actions">
+      <button id="favLogout" class="link" type="button">Abmelden</button>
+      <button id="favDelete" class="link fav-delete" type="button">Liste löschen</button>
+    </div>
+  </dialog>
+
+  <dialog id="picker" class="picker">
+    <form method="dialog" class="picker-head">
+      <h3>Treffer für diese Karte wählen</h3>
+      <button class="link" value="close">Schließen</button>
+    </form>
+    <p id="pickerInfo" class="picker-info"></p>
+    <button id="pickerReset" class="link picker-reset" type="button" hidden>Gespeicherte Zuordnung entfernen</button>
+    <form id="pickerSearch" class="manual" autocomplete="off">
+      <label for="pickerInput" class="sr-only">Suche</label>
+      <input id="pickerInput" placeholder="Titel und Interpret">
+      <button class="btn btn-quiet" type="submit">Suchen</button>
+    </form>
+    <ul id="pickerList" class="picker-list"></ul>
+  </dialog>
+</body>
+</html>

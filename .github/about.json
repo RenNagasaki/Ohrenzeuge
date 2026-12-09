@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "RenNagasaki/Ohrenzeuge",
+  "description": "Music guessing game: hear a song, guess the year, build a timeline. Printed QR cards play the song via Apple Music; PWA with an online mode for 2 to 8 players.",
+  "topics": [
+    "music-quiz",
+    "party-game",
+    "pwa",
+    "apple-music",
+    "qr-code",
+    "typescript"
+  ]
+}

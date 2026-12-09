@@ -1,0 +1,568 @@
+:root {
+  --velvet: #3A0F1A;
+  --velvet-deep: #22070F;
+  --ticket: #F1E3C8;
+  --gold: #E8B04A;
+  /* Akzentfarbe der Edition, gesetzt von app.js: --edition roh, --accent für dunklen Grund,
+     --accent-ticket(-big) für Schrift auf dem Ticketpapier (alle auf lesbaren Kontrast gebracht) */
+  --edition: var(--gold);
+  --accent: var(--gold);
+  --accent-ticket: #7A4A3A;
+  --accent-ticket-big: #9A6A1A; /* große Schrift (Kartennummer) auf dem Ticketpapier: 3:1 genügt */
+  --ink: #2B1410;
+  --rose: #C98A93;
+  --alarm: #FF6B5E;   /* ablaufende Frist: kräftiges Rot, 4,5:1 auf Samtrot */
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --text: "Atkinson Hyperlegible", -apple-system, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  font-family: var(--text);
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--ticket);
+  background:
+    repeating-linear-gradient(90deg, rgba(0,0,0,.18) 0 2px, transparent 2px 28px),
+    radial-gradient(120% 70% at 50% 0%, var(--velvet) 0%, var(--velvet-deep) 75%);
+  background-color: var(--velvet-deep);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { opacity: .35; cursor: default; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+/* Kopfzeile */
+.bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px 6px;
+}
+.brand {
+  font-family: var(--display); font-weight: 900; font-size: 26px;
+  letter-spacing: .02em; color: var(--gold);
+}
+.brand-version { font-size: 16px; font-weight: 700; letter-spacing: .04em; color: var(--rose); }
+.chip {
+  border: 1.5px solid var(--rose); background: transparent;
+  border-radius: 999px; padding: 6px 14px; font-size: 14px; color: var(--ticket);
+}
+.chip.is-ok { border-color: var(--gold); color: var(--gold); }
+.bar-actions { display: flex; align-items: center; gap: 10px; }
+/* Tastenkürzel nur mit Maus und Tastatur anbieten, nicht auf dem Handy */
+/* Lautstärke nur mit Maus und Tastatur (PC); auf Handys gelten die Tasten am Gerät, iOS erlaubt es ohnehin nicht */
+.volume { display: none; align-items: center; gap: 6px; color: var(--rose); }
+@media (hover: hover) and (pointer: fine) { .volume { display: flex; } }
+.volume svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.volume input { width: 96px; accent-color: var(--accent); }
+.chip-keys { display: none; border-color: rgba(241,227,200,.3); }
+@media (hover: hover) and (pointer: fine) { .chip-keys { display: inline-block; } }
+
+.stage {
+  max-width: 480px; margin: 0 auto; padding: 8px 20px 28px;
+  display: flex; flex-direction: column; gap: 22px;
+}
+
+.notice {
+  margin: 0; padding: 12px 14px; border-left: 4px solid var(--gold);
+  background: rgba(0,0,0,.25); font-size: 15px;
+}
+
+/* Das Ticket: das eine laute Element der App */
+.ticket {
+  display: grid; grid-template-columns: minmax(0, 1fr) 74px;
+  background: var(--ticket); color: var(--ink);
+  border-radius: 14px; min-height: 230px; position: relative;
+  box-shadow: 0 18px 40px rgba(0,0,0,.45);
+  border-left: 8px solid var(--edition); /* schmaler Rand in der Editionsfarbe wie auf der gedruckten Karte */
+  -webkit-mask:
+    radial-gradient(circle 13px at calc(100% - 74px) 0, transparent 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle 13px at calc(100% - 74px) 100%, transparent 98%, #000) bottom / 100% 51% no-repeat;
+          mask:
+    radial-gradient(circle 13px at calc(100% - 74px) 0, transparent 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle 13px at calc(100% - 74px) 100%, transparent 98%, #000) bottom / 100% 51% no-repeat;
+}
+.ticket-main {
+  padding: 20px 22px; display: flex; flex-direction: column; justify-content: center;
+}
+.ticket-label { font-weight: 700; font-size: 15px; letter-spacing: .02em; color: var(--accent-ticket); }
+/* Kartennummer groß in der Editionsfarbe, darüber klein der Editionsname. Das Kürzel (KS) steht nicht auf dem Ticket. */
+.ticket-no {
+  font-family: var(--display); font-weight: 900; color: var(--accent-ticket-big);
+  font-size: clamp(76px, 25vw, 124px); line-height: .9; white-space: nowrap;
+  overflow: hidden;
+  letter-spacing: .01em; font-variant-numeric: tabular-nums;
+}
+.ticket-status { margin-top: 10px; font-size: 15px; color: #5C3428; min-height: 1.45em; }
+.ticket-stub {
+  border-left: 2px dashed rgba(43,20,16,.35);
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* Equalizer: einzige Daueranimation, nur während wirklich Ton kommt (data-audible, nicht schon beim Tipp) */
+.eq { display: flex; align-items: flex-end; gap: 4px; height: 56px; }
+.eq i { width: 6px; height: 10px; background: var(--velvet); border-radius: 2px; }
+body[data-state="playing"][data-audible] .eq i { animation: eq 900ms ease-in-out infinite alternate; }
+.eq i:nth-child(2) { animation-delay: -300ms; }
+.eq i:nth-child(3) { animation-delay: -600ms; }
+.eq i:nth-child(4) { animation-delay: -150ms; }
+.eq i:nth-child(5) { animation-delay: -450ms; }
+@keyframes eq { from { height: 8px; } to { height: 54px; } }
+/* Leuchte „Ansage“ im Spiel-Ticket: ausgegraut, nach „Ja“ auf die Bonus-Frage in der Editionsfarbe */
+.ticket-stub-game { flex-direction: column; gap: 14px; }
+.ticket-lamp {
+  padding: 5px 6px; border-radius: 8px; font-size: 12px; font-weight: 700; letter-spacing: .02em;
+  border: 2px dashed rgba(43,20,16,.3); color: rgba(43,20,16,.38); background: transparent;
+  transition: background-color .3s, color .3s, box-shadow .3s;
+}
+.ticket-lamp.is-on {
+  border: 2px solid var(--edition); background: var(--edition); color: var(--ink);
+  box-shadow: 0 0 14px 3px var(--edition);
+}
+
+/* Steuerung */
+.controls { display: flex; align-items: center; justify-content: center; gap: 26px; }
+.round {
+  border: none; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(241,227,200,.12); color: var(--ticket);
+}
+.round svg { fill: currentColor; }
+.round-small { width: 58px; height: 58px; }
+.round-small svg { width: 26px; height: 26px; }
+.round-big { width: 96px; height: 96px; background: var(--accent); color: var(--ink); }
+.round-big svg { width: 44px; height: 44px; }
+.icon-pause { display: none; }
+body[data-state="playing"] .icon-play { display: none; }
+body[data-state="playing"] .icon-pause { display: block; }
+
+/* Auflösung */
+.reveal { animation: flip 420ms cubic-bezier(.2,.8,.2,1); }
+@keyframes flip {
+  from { opacity: 0; transform: perspective(700px) rotateX(-70deg); transform-origin: top; }
+  to   { opacity: 1; transform: none; }
+}
+.reveal-year {
+  font-family: var(--display); font-weight: 900; color: var(--accent);
+  font-size: clamp(96px, 34vw, 150px); line-height: .85; text-align: center;
+}
+.reveal-body { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: start; margin-top: 14px; }
+.reveal-art { width: 112px; height: 112px; border-radius: 6px; object-fit: cover; background: rgba(0,0,0,.3); }
+.reveal-text h2 { margin: 0; font-size: 21px; line-height: 1.2; }
+.reveal-artist { margin: 4px 0 0; font-weight: 700; color: var(--gold); }
+/* Werk (Film, Serie, Anime, Spiel …): bei Editionen mit Werk der zweite Blickfang nach dem Jahr */
+.reveal-work { display: grid; grid-template-columns: 140px 1fr; gap: 16px; align-items: center; margin-top: 16px; }
+.reveal-work.no-poster { grid-template-columns: 1fr; }
+/* Ticketpapier als Grund: Serien-Logos von Wikipedia sind oft dunkel auf transparentem Hintergrund */
+.reveal-poster {
+  width: 140px; height: auto; max-height: 210px; object-fit: contain;
+  border-radius: 6px; background: var(--ticket); box-shadow: 0 10px 24px rgba(0,0,0,.4);
+}
+/* Breite Bilder (Logos, Titelkarten) über volle Breite über dem Werknamen */
+.reveal-work.is-wide { grid-template-columns: 1fr; }
+.reveal-work.is-wide .reveal-poster { width: 100%; max-height: 120px; padding: 14px 18px; }
+.reveal-kicker { margin: 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--rose); }
+.reveal-work-title {
+  margin: 2px 0 0; font-family: var(--display); font-weight: 900;
+  font-size: clamp(30px, 9vw, 40px); line-height: 1.02; overflow-wrap: anywhere;
+}
+.reveal-body.no-art { grid-template-columns: 1fr; }
+.reveal-meta { margin: 4px 0 0; font-size: 14px; color: var(--rose); }
+/* YouTube-Player zur Karte, erst nach Tipp auf „Video ansehen“ */
+.reveal-source { opacity: .8; }
+.reveal-video { margin-top: 14px; }
+.reveal-video iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; background: #000; }
+
+/* Eingabe */
+.entry { display: flex; flex-direction: column; gap: 12px; }
+.btn {
+  border: none; border-radius: 12px; padding: 15px 18px; font-weight: 700; font-size: 17px;
+}
+.btn-primary { background: var(--ticket); color: var(--ink); }
+.btn-quiet { background: rgba(241,227,200,.12); color: var(--ticket); }
+.btn-wide { width: 100%; }
+.manual { display: flex; gap: 10px; }
+.manual input {
+  flex: 1; min-width: 0; border-radius: 12px; border: 1.5px solid rgba(241,227,200,.3);
+  background: rgba(0,0,0,.25); color: var(--ticket); padding: 14px 16px; font: inherit;
+}
+.link {
+  background: none; border: none; padding: 0; margin-top: 12px;
+  color: var(--rose); text-decoration: underline; font-size: 14px; text-align: left;
+}
+
+/* Scanner */
+.scanner {
+  position: fixed; inset: 0; z-index: 10; background: #000;
+  display: flex; align-items: center; justify-content: center;
+}
+.scanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-frame {
+  position: relative; width: min(68vw, 300px); aspect-ratio: 1;
+  border: 3px solid var(--gold); border-radius: 18px;
+  box-shadow: 0 0 0 100vmax rgba(0,0,0,.55);
+}
+.scan-hint {
+  position: absolute; top: calc(env(safe-area-inset-top, 0px) + 28px); left: 0; right: 0;
+  text-align: center; margin: 0; font-weight: 700; padding: 0 20px;
+}
+.scan-hint.is-warn { color: var(--rose); }
+.scan-close { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); }
+
+/* Trefferauswahl */
+.picker {
+  width: min(94vw, 480px); max-height: 82vh; border: none; border-radius: 16px;
+  background: var(--velvet-deep); color: var(--ticket); padding: 18px;
+}
+.picker::backdrop { background: rgba(0,0,0,.6); }
+/* Rückfrage (askDialog) */
+.confirm-dialog { width: min(94vw, 420px); }
+.confirm-form { display: flex; flex-direction: column; gap: 16px; }
+.confirm-text { margin: 0; font-size: 18px; line-height: 1.35; }
+.confirm-actions { display: flex; gap: 10px; }
+.confirm-actions .btn { flex: 1; }
+.picker-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.picker-head h3 { margin: 0; font-size: 18px; }
+.picker-head .link { margin: 0; }
+.picker-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.picker-list button {
+  width: 100%; display: grid; grid-template-columns: 52px 1fr; gap: 12px; align-items: center;
+  text-align: left; background: rgba(241,227,200,.08); border: none; border-radius: 10px; padding: 8px;
+}
+.picker-list img { width: 52px; height: 52px; border-radius: 4px; }
+.picker-list small { display: block; color: var(--rose); }
+.picker-list button.is-current { outline: 2px solid var(--accent); }
+.picker-info { margin: 0 0 4px; font-size: 14px; color: var(--rose); }
+.picker-reset { margin: 0 0 12px; }
+
+/* Editionsauswahl: ruhig, unter der Eingabe */
+.editions { border-top: 1px solid rgba(241,227,200,.15); padding-top: 16px; }
+.editions-head { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--rose); text-transform: uppercase; letter-spacing: .08em; }
+.edition-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.edition { padding: 10px 12px; border-radius: 12px; background: rgba(241,227,200,.06); }
+.edition-toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+label.edition-toggle { cursor: pointer; }
+.edition-toggle input { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--gold); }
+.edition-swatch { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--ed); box-shadow: 0 0 0 2px rgba(241,227,200,.25); }
+.edition-name { font-weight: 700; }
+.edition-name small { display: block; font-weight: 400; font-size: 14px; color: var(--rose); }
+.edition-desc { margin: 4px 0 0; font-size: 14px; }
+.edition-played { margin: 4px 0 0; font-size: 14px; color: var(--rose); }
+.edition-played .link { margin: 0; }
+.editions.is-single .edition { background: none; padding: 0; }
+.editions.is-single .edition-toggle { min-height: 0; }
+
+/* Karten drucken */
+.print-form { display: flex; flex-direction: column; gap: 14px; }
+.print-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--rose); }
+.print-field select, .print-field input {
+  border-radius: 12px; border: 1.5px solid rgba(241,227,200,.3);
+  background: rgba(0,0,0,.25); color: var(--ticket); padding: 12px 14px; font: inherit; font-size: 17px; width: 100%; min-width: 0;
+}
+.print-field select option { background: var(--velvet-deep); }
+.print-range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.print-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.print-check input { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--gold); }
+.print-open { text-align: center; text-decoration: none; }
+.print-open[aria-disabled="true"] { opacity: .35; pointer-events: none; }
+#printInfo.is-warn { color: var(--ticket); font-weight: 700; }
+.editions-tools { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.prepare-count { margin: 0; font-size: 18px; font-weight: 700; color: var(--ticket); }
+.prepare-progress { width: 100%; height: 10px; accent-color: var(--gold); }
+#prepareInfo.is-warn, #favLoginInfo.is-warn { color: var(--ticket); font-weight: 700; }
+.prepare-missing { overflow-wrap: anywhere; }
+.prepare-covers { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid rgba(241,227,200,.15); }
+.prepare-covers[hidden] { display: none; }
+
+/* Rückfrage: aus welcher Edition? */
+.ask-list { display: flex; flex-direction: column; gap: 10px; }
+.ask-option { display: flex; align-items: center; gap: 12px; text-align: left; }
+
+/* Tastenkürzel-Übersicht */
+kbd {
+  font-family: var(--text); font-size: .85em; font-weight: 700;
+  padding: 1px 7px; border-radius: 6px; border: 1px solid rgba(241,227,200,.35);
+  background: rgba(241,227,200,.08); white-space: nowrap;
+}
+.keys-list { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; margin: 4px 0 14px; align-items: baseline; }
+.keys-list dt { text-align: right; }
+.keys-list dd { margin: 0; }
+
+/* Online-Raum (SPEC 17): Lobby statt Einzelspiel-Ansicht */
+.room-stage {
+  max-width: 480px; margin: 0 auto; padding: 8px 20px 28px;
+  display: flex; flex-direction: column; gap: 22px;
+}
+.room-ticket { min-height: 190px; }
+/* Kleiner als die Kartennummer: vier breite Buchstaben müssen auch mit der Ersatzschrift aufs Ticket passen */
+.room-code { letter-spacing: .06em; font-size: clamp(56px, 15vw, 124px); }
+.room-share { display: grid; grid-template-columns: 132px 1fr; gap: 16px; align-items: center; }
+/* Die SVG-Module sind dunkel ohne Grund: weiße Fläche mit Ruhezone, damit jede Kamera den Code liest */
+.room-qr { width: 132px; height: 132px; background: #fff; padding: 10px; border-radius: 10px; }
+.room-share-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.room-share-text .picker-info { margin: 0; }
+.room-link { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.room-block { border-top: 1px solid rgba(241,227,200,.15); padding-top: 16px; }
+.room-players, .room-editions, .room-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.room-player {
+  display: flex; align-items: center; gap: 12px; min-height: 48px;
+  padding: 6px 12px; border-radius: 12px; background: rgba(241,227,200,.06);
+}
+.room-player-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+/* Spielerfarbe (--pc, User-Wunsch 2026-10-28): Rand der Zeile, Punkt vor dem Namen, Markierungen in Zeitleisten */
+.room-player { border-left: 4px solid var(--pc, transparent); }
+.room-player-head { display: flex; align-items: center; gap: 8px; }
+.room-player-label { flex: 1; min-width: 0; }
+.player-dot { flex: none; width: 12px; height: 12px; border-radius: 999px; background: var(--pc, var(--accent)); }
+.room-player-chips { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 14px; color: var(--rose); }
+.color-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.color-choice {
+  width: 34px; height: 34px; padding: 0; border-radius: 999px; cursor: pointer;
+  background: var(--pc); border: 3px solid transparent;
+}
+.color-choice[aria-pressed="true"] { border-color: var(--ticket); box-shadow: 0 0 0 2px var(--velvet-deep) inset; cursor: default; }
+.color-choice:disabled { opacity: .2; cursor: default; }
+.room-player-name small { display: block; font-weight: 400; font-size: 14px; color: var(--rose); }
+.room-player.is-away .room-player-name { opacity: .55; }
+.room-player .link { margin: 0; }
+.chip-stepper { display: flex; gap: 6px; }
+.chip-stepper .btn { min-width: 44px; min-height: 44px; padding: 0 10px; font-size: 20px; font-weight: 700; }
+.room-tag {
+  font-size: 13px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  border: 1.5px solid var(--gold); color: var(--gold); white-space: nowrap;
+}
+.room-status { margin: 10px 0 0; font-size: 15px; }
+.room-start { margin-top: 14px; }
+/* Spiel (10c/10d): Zug, Ticket des gezogenen Songs, Wiedergabe, Legen, Auflösung; die Zeitleisten stehen in der Spielerliste */
+.room-game { display: flex; flex-direction: column; gap: 18px; }
+.game-turn { margin: 0; font-family: var(--display); font-weight: 900; font-size: 34px; line-height: 1.05; color: var(--ticket); }
+.game-listen { min-height: 64px; font-size: 22px; font-weight: 700; }
+.room-game .room-status { margin: 0; text-align: center; }
+.room-player.is-turn { outline: 2px solid var(--accent); }
+.room-player.is-winner { outline: 2px solid var(--gold); background: rgba(232,176,74,.12); }
+/* Restzeit: große Ziffern, Zweck darunter, Balken; beim Scrollen oben angeheftet. Letzte 10 s rot (soon), letzte 5 s
+   pulsierend (urgent); wer entscheiden muss (is-act), bekommt zusätzlich Rahmen und Leuchten. */
+.game-deadline {
+  position: sticky; top: 8px; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 16px 12px; border-radius: 16px; border: 2px solid rgba(241,227,200,.18);
+  background: var(--velvet-deep); color: var(--ticket); text-align: center;
+  transition: border-color .3s, background-color .3s, box-shadow .3s;
+}
+.deadline-time {
+  font-family: var(--display); font-weight: 900; font-size: 64px; line-height: .95;
+  font-variant-numeric: tabular-nums; color: var(--accent);
+}
+.deadline-label { font-weight: 700; font-size: 17px; }
+.deadline-bar { align-self: stretch; height: 8px; margin-top: 4px; border-radius: 999px; background: rgba(241,227,200,.14); overflow: hidden; }
+.deadline-bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .25s linear; }
+.game-deadline.is-waiting { padding: 10px 16px; }
+.game-deadline.is-waiting .deadline-label { font-weight: 400; font-size: 15px; color: var(--rose); }
+.game-deadline:is([data-level="soon"], [data-level="urgent"], [data-level="over"]) .deadline-time { color: var(--alarm); }
+.game-deadline:is([data-level="soon"], [data-level="urgent"]) .deadline-bar i { background: var(--alarm); }
+.game-deadline[data-level="soon"] .deadline-time { font-size: 80px; }
+.game-deadline[data-level="urgent"] .deadline-time { font-size: 96px; animation: deadline-pulse .5s ease-in-out infinite alternate; }
+.game-deadline.is-act[data-level="soon"] { border-color: var(--alarm); }
+.game-deadline.is-act[data-level="urgent"] {
+  border-color: var(--alarm); background: #4A0E14;
+  animation: deadline-glow .5s ease-in-out infinite alternate;
+}
+/* Ansage (Bonus): eigener Schritt, deutlich abgesetzt */
+.game-announce {
+  display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px;
+  border: 2px solid var(--gold); background: rgba(232,176,74,.08);
+}
+.game-announce-text { margin: 0; font-family: var(--display); font-weight: 900; font-size: 30px; line-height: 1.05; color: var(--gold); }
+.game-announce-hint { margin: 0; font-size: 16px; }
+@keyframes deadline-pulse { from { transform: scale(1); } to { transform: scale(1.12); } }
+@keyframes deadline-glow { from { box-shadow: 0 0 0 0 rgba(255,107,94,.0); } to { box-shadow: 0 0 22px 4px rgba(255,107,94,.55); } }
+.game-place, .game-reveal, .game-over { display: flex; flex-direction: column; gap: 12px; }
+.game-place .editions-head { margin: 0; }
+.game-reveal-text, .game-result { margin: 0; font-family: var(--display); font-weight: 900; line-height: 1.1; }
+.game-reveal-text { font-size: 28px; color: var(--ticket); }
+.game-reveal-text[data-outcome="correct"] { color: var(--accent); }
+.game-result { font-size: 36px; color: var(--accent); }
+.room-game #wrongBtn { display: none; }   /* Zuordnungen ändern nur im Einzelspiel */
+/* Zeitleiste: Jahr groß, daneben Titel und Interpret; beim Legen Lücken als Knöpfe dazwischen */
+.timeline { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tl-card { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: baseline; font-weight: 400; font-size: 14px; color: var(--ticket); }
+.tl-card b { font-family: var(--display); font-weight: 900; font-size: 19px; color: var(--accent); }
+.tl-card span { overflow-wrap: anywhere; opacity: .85; }
+.tl-card.is-fresh { border-radius: 6px; background: rgba(241,227,200,.12); box-shadow: 0 0 0 4px rgba(241,227,200,.12); }
+.timeline-place { gap: 6px; }
+.timeline-place .tl-card { font-size: 16px; padding: 0 4px; }
+.game-thinking { margin: 0; text-align: center; font-size: 17px; color: var(--rose); }
+.tl-pending {
+  padding: 4px 10px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--pc, var(--accent));
+  border: 2px dashed var(--pc, var(--accent));
+}
+.tl-gap button {
+  width: 100%; min-height: 44px; padding: 6px 12px; border-radius: 10px; cursor: pointer;
+  font: inherit; font-size: 15px; color: var(--rose); background: transparent; border: 2px dashed rgba(241,227,200,.3);
+}
+.tl-gap button[aria-pressed="true"] { color: var(--ink); background: var(--accent); border: 2px solid var(--accent); font-weight: 700; }
+/* Chips und Anzweifeln (10e) */
+.game-chips, .game-challenge, .game-bonus-confirm { display: flex; flex-direction: column; gap: 10px; }
+.game-chips-text, .game-bonus-note { margin: 0; text-align: center; font-size: 17px; color: var(--rose); }
+.game-chips-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.game-chips-row .btn { flex: 1 1 160px; }
+.game-challenge-text { margin: 0; font-size: 19px; font-weight: 700; color: var(--ticket); }
+.tl-mark {
+  padding: 6px 12px; border-radius: 10px; font-size: 15px; font-weight: 700;
+  border: 2px solid var(--pc, var(--accent)); color: var(--pc, var(--accent));
+}
+.tl-mark.is-taken { border-style: dashed; color: var(--pc, var(--rose)); border-color: var(--pc, var(--rose)); }
+.timeline:not(.timeline-place) .tl-mark { padding: 4px 10px; border-radius: 8px; font-size: 14px; }
+.tl-gap button:disabled { cursor: default; opacity: .45; }
+.tl-work { display: block; font-weight: 700; }
+.room-editions li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.room-rules-head { margin-top: 18px; }
+.room-rules li { font-size: 15px; }
+.room-leave { margin-top: 4px; }
+.room-section { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid rgba(241,227,200,.15); padding-top: 14px; }
+.room-section .editions-head { margin: 0; }
+.room-section .edition { padding: 6px 12px; }
+.room-section .edition.is-empty .edition-name { opacity: .55; }
+.rules-body h4 { margin: 14px 0 6px; }
+.rules-body h4:first-child { margin-top: 0; }
+.rules-body ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.local-names { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.local-name-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.local-name-list li { display: flex; gap: 8px; align-items: center; }
+.local-name-list input { flex: 1; min-width: 0; }
+.game-deciders { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.game-deciders li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 12px; border: 1px solid rgba(241,227,200,.15); border-radius: 10px; }
+.game-deciders li.is-selected { border-color: var(--accent); }
+.game-deciders li.is-done { opacity: .7; }
+.game-deciders .decider-name { font-weight: 600; }
+.game-deciders .decider-actions { display: flex; gap: 8px; }
+.room-sound { display: flex; flex-direction: column; gap: 4px; border: 0; margin: 0; padding: 0; }
+.room-sound .print-check { min-height: 36px; font-size: 15px; }
+.room-details summary { cursor: pointer; color: var(--rose); font-size: 15px; min-height: 32px; }
+.room-settings-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; }
+.room-settings-form .print-check { grid-column: 1 / -1; min-height: 36px; font-size: 15px; }
+#roomInfo.is-warn, #joinPreview.is-warn { color: var(--ticket); font-weight: 700; }
+
+/* Platzhalter für die Auflösung: nur im breiten Layout */
+.reveal-empty { display: none; }
+
+/* Breite Bildschirme (PC, Tablet quer): Ticket links, Auflösung rechts, Breite begrenzt (SPEC 8.7) */
+@media (min-width: 900px) {
+  .bar { max-width: 1120px; margin: 0 auto; }
+  .stage {
+    max-width: 1120px; padding-top: 18px;
+    display: grid; column-gap: 56px; row-gap: 22px; align-items: start;
+    grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas:
+      "notice   notice"
+      "ticket   reveal"
+      "controls reveal"
+      "entry    reveal"
+      "editions reveal";
+  }
+  .notice { grid-area: notice; }
+  .ticket { grid-area: ticket; }
+  .controls { grid-area: controls; }
+  .entry { grid-area: entry; }
+  .editions { grid-area: editions; }
+  .reveal, .reveal-empty { grid-area: reveal; min-height: 230px; border-radius: 14px; }
+  /* Auflösung als Karte: füllt den Umriss des Platzhalters. Dunkel statt Ticketpapier, damit das Ticket
+     das eine laute Element bleibt; der Rand in der Editionsfarbe spiegelt das Ticket. */
+  .reveal {
+    padding: 26px 30px 28px;
+    background: linear-gradient(160deg, var(--velvet) 0%, var(--velvet-deep) 100%);
+    border: 2px solid rgba(241,227,200,.18);
+    border-left: 8px solid var(--edition);
+    box-shadow: 0 18px 40px rgba(0,0,0,.45);
+  }
+  .reveal-year { font-size: 160px; text-align: left; }
+  .reveal-work { margin-top: 22px; }
+  .reveal-work-title { font-size: 48px; }
+  .reveal-body { margin-top: 22px; }
+  .reveal-empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    border: 2px dashed rgba(241,227,200,.18);
+    color: var(--rose); text-align: center;
+  }
+  .reveal-empty p { margin: 0; }
+  .reveal:not([hidden]) + .reveal-empty { display: none; }
+  .reveal-empty-key { font-size: 14px; }
+  /* Lobby: links Code und Einladung, rechts Spieler, Editionen und Regeln */
+  .room-stage {
+    max-width: 1120px; padding-top: 18px;
+    display: grid; column-gap: 56px; row-gap: 22px; align-items: start;
+    grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    grid-template-areas:
+      "ticket players"
+      "share  editions"
+      "leave  editions"
+      ".      editions";
+  }
+  .room-ticket, .room-game { grid-area: ticket; }
+  .room-share { grid-area: share; grid-template-columns: 168px 1fr; }
+  .room-qr { width: 168px; height: 168px; }
+  .room-leave { grid-area: leave; }
+  .room-block-players { grid-area: players; border-top: none; padding-top: 0; }
+  .room-block:not(.room-block-players) { grid-area: editions; }
+  .room-game .reveal-year { font-size: 112px; }
+  .room-game .reveal-work-title { font-size: 34px; }
+  /* Ohne Maus und Tastatur (Tablet quer) ist der Tastenhinweis sinnlos */
+  @media not ((hover: hover) and (pointer: fine)) { .reveal-empty-key { display: none; } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal { animation: none; }
+  .game-deadline, .deadline-time { animation: none !important; }
+  body[data-state="playing"][data-audible] .eq i { animation: none; height: 30px; }
+}
+
+/* Favoriten (SPEC 19) */
+.chip-fav span:first-child { color: var(--accent); }
+@media (max-width: 520px) { .chip-fav-text { display: none; } }
+.fav-heart {
+  flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: none; border-radius: 999px; background: transparent; color: var(--rose); font-size: 20px; line-height: 1;
+}
+.fav-heart[aria-pressed="true"] { color: var(--accent); }
+.fav-heart:disabled { opacity: .5; }
+.fav-heart-big { width: 44px; height: 44px; font-size: 28px; background: rgba(241,227,200,.08); }
+.reveal-text { position: relative; }
+.reveal-text .fav-heart-big { position: absolute; top: -4px; right: 0; }
+.reveal-text .fav-heart-big:not([hidden]) ~ h2, .reveal-text .fav-heart-big:not([hidden]) ~ .reveal-artist { padding-right: 52px; }
+.tl-card.has-heart { grid-template-columns: 52px minmax(0, 1fr) 32px; }
+.fav-dialog { width: min(94vw, 560px); }
+.fav-search {
+  width: 100%; margin: 8px 0 4px; border-radius: 12px; border: 1.5px solid rgba(241,227,200,.3);
+  background: rgba(0,0,0,.25); color: var(--ticket); padding: 10px 14px; font: inherit;
+}
+.fav-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fav-item {
+  display: grid; grid-template-columns: 58px minmax(0, 1fr) 32px; gap: 4px 12px; align-items: start;
+  background: rgba(241,227,200,.08); border-left: 4px solid var(--ed, var(--gold)); border-radius: 10px; padding: 10px;
+}
+.fav-item.is-removed { opacity: .45; }
+.fav-year { font-family: var(--display); font-weight: 900; font-size: 24px; line-height: 1; color: var(--ed, var(--gold)); }
+.fav-text { min-width: 0; }
+.fav-text strong { display: block; overflow-wrap: anywhere; }
+.fav-text small { display: block; color: var(--rose); overflow-wrap: anywhere; }
+.fav-code { font-size: 12px; letter-spacing: .04em; color: var(--ed, var(--gold)); }
+.fav-links { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 6px; }
+.fav-links a, .fav-links button {
+  border: 1.5px solid rgba(241,227,200,.3); border-radius: 999px; padding: 4px 12px; font-size: 13px;
+  color: var(--ticket); text-decoration: none; background: transparent;
+}
+.fav-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.fav-actions .link { margin: 0; }

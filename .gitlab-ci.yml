@@ -1,0 +1,249 @@
+# Ohrenzeuge – GitLab-Pipeline (SPEC 10, Anleitung: docs/BETRIEB.md).
+#
+#   test     voller Lauf von .claude/verify.js (Build, xUnit, node --check, node:test)
+#   image    Image aus docker/Dockerfile mit Kaniko bauen und als :<commit-sha> in die Registry schieben
+#   smoke    genau dieses Image als Service starten und prüfen (/healthz, Karten-PDF)
+#   publish  erst nach bestandenem Rauchtest :latest bzw. :<git-tag> auf dasselbe Image setzen
+#   deploy   Renovate im Cluster-Repo anstossen: es pinnt den neuen :latest-Digest, ArgoCD rollt aus
+#   privacy  gitleaks und Datenschutz-Gate über den Snapshot für GitHub
+#   mirror   Snapshot nach GitHub (RenNagasaki/Ohrenzeuge)
+#   .post    site-check und update-website aus der Vorlage (site/ für die Website)
+#
+# GitHub ist ein Snapshot-Spiegel ohne Historie: ein Commit ohne Eltern mit dem Baum von main bzw. des Tags, ohne
+# CLAUDE.md-Dateien und ohne docs/plans/ und docs/workpackages/ (tools/ci/github-snapshot.sh). Nie `push --mirror`.
+#
+# Der Runner ist ein Kubernetes-Executor. Deshalb Kaniko statt
+# Docker-in-Docker: dind braucht dort einen privilegierten Runner, und Job und Service teilen sich
+# /certs nicht („x509: certificate signed by unknown authority … docker:dind CA“).
+#
+# Image-Tags:  Standard-Branch  → :<commit-sha> und :latest
+#              Git-Tag v1.2.3   → :<commit-sha> und :v1.2.3
+#              Merge-Request    → nur bauen, nichts hochladen, kein Rauchtest
+#
+# Job-Namen nie wie globale Schlüsselwörter (image, services, variables, cache …): GitLab liest einen
+# Job „image“ als Standard-Image und lehnt die Pipeline ab („image name should be a string“).
+
+include:
+  - project: private/claude
+    file: tools/ci/privacy-gate.gitlab-ci.yml
+  - project: private/claude
+    file: tools/ci/site-check.gitlab-ci.yml
+  - project: private/claude
+    file: tools/ci/github-about.gitlab-ci.yml
+
+stages:
+  - test
+  - image
+  - smoke
+  - publish
+  - deploy
+  - privacy
+  - mirror
+
+variables:
+  DOTNET_VERSION: "9.0"          # muss zu Directory.Build.props passen (wie ARG DOTNET_VERSION im Dockerfile)
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never                # keine doppelte Pipeline für Branch und Merge-Request
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# Das eine Prüfkommando des Projekts, voller Lauf (ohne VERIFY_LEVEL). Das SDK-Image hat kein Node, deshalb
+# kommt eine feste Node-Version von nodejs.org dazu, geprüft gegen die SHASUMS256.txt der Release.
+test:verify:
+  stage: test
+  image: mcr.microsoft.com/dotnet/sdk:$DOTNET_VERSION
+  variables:
+    NODE_VERSION: "24.23.0"
+  cache:
+    key:
+      files: [src/Ohrenzeuge.Web/Ohrenzeuge.Web.csproj, tests/Ohrenzeuge.Tests/Ohrenzeuge.Tests.csproj]
+    paths: [.nuget/packages]
+  before_script:
+    - |
+      set -eu
+      NODE_DIST="node-v${NODE_VERSION}-linux-x64.tar.gz"
+      cd /tmp
+      curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/${NODE_DIST}"
+      curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"
+      grep " ${NODE_DIST}\$" SHASUMS256.txt | sha256sum -c -
+      tar -xzf "$NODE_DIST" -C /usr/local --strip-components=1
+      cd "$CI_PROJECT_DIR"
+      node --version
+  script:
+    - node .claude/verify.js
+
+build:image:
+  stage: image
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]             # sonst startet das Image direkt den Executor; GitLab braucht eine Shell
+  before_script:
+    # Kaniko liest die Anmeldedaten aus einer Docker-config, nicht über `docker login`.
+    - mkdir -p /kaniko/.docker
+    - |
+      AUTH=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+      printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
+  script:
+    # Hochladen nur vom Standard-Branch und von Git-Tags; Merge-Requests bauen nur.
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] || [ -n "$CI_COMMIT_TAG" ]; then
+        TARGET="--destination $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+      else
+        TARGET="--no-push"
+        echo "Kein Standard-Branch und kein Tag: Image wird nur gebaut."
+      fi
+    # Schichten-Cache in der Registry ($CI_REGISTRY_IMAGE/cache): Der Restore der NuGet-Pakete
+    # bleibt erhalten, solange sich die csproj nicht ändert.
+    - /kaniko/executor
+      --context "$CI_PROJECT_DIR"
+      --dockerfile "$CI_PROJECT_DIR/docker/Dockerfile"
+      --build-arg "DOTNET_VERSION=$DOTNET_VERSION"
+      --build-arg "TARGETARCH=amd64"
+      --cache=true --cache-repo "$CI_REGISTRY_IMAGE/cache"
+      --label "org.opencontainers.image.source=$CI_PROJECT_URL"
+      --label "org.opencontainers.image.revision=$CI_COMMIT_SHA"
+      --label "org.opencontainers.image.created=$CI_PIPELINE_CREATED_AT"
+      $TARGET
+
+# Startet das eben hochgeladene Image als Service. Auf dem Kubernetes-Executor liegen Job und
+# Service im selben Pod und teilen sich das Netz: Die App ist unter 127.0.0.1:8080 erreichbar.
+# Job-Variablen gelten auch für den Service (App__WorkImageLookup=false: keine Wikipedia-Abfragen).
+# Den HEALTHCHECK des Dockerfiles führt Kubernetes nicht aus; geprüft wird dasselbe /healthz direkt.
+smoke:image:
+  stage: smoke
+  image: curlimages/curl:8.11.1
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  variables:
+    GIT_STRATEGY: none
+    App__WorkImageLookup: "false"
+  services:
+    - name: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+      alias: ohrenzeuge
+  script:
+    - |
+      for i in $(seq 1 30); do
+        curl -sf http://127.0.0.1:8080/healthz && break
+        sleep 2
+      done
+      echo
+    - curl -sf http://127.0.0.1:8080/healthz | grep -q '"status":"ok"'
+    # Nach /tmp: curlimages/curl läuft nicht als root und darf ins leere Projektverzeichnis evtl. nicht schreiben.
+    - curl -sf -o /tmp/cards.pdf "http://127.0.0.1:8080/api/editions/kino-serie/cards.pdf?from=1&to=12&rules=1"
+    - head -c 5 /tmp/cards.pdf | grep -q '%PDF-'
+    - ls -l /tmp/cards.pdf
+
+# Setzt :latest bzw. :<git-tag> auf das geprüfte Image, ohne neu zu bauen (crane kopiert nur das Manifest).
+publish:image:
+  stage: publish
+  image:
+    name: gcr.io/go-containerregistry/crane:debug
+    entrypoint: [""]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - crane auth login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then TAG="$CI_COMMIT_TAG"; else TAG=latest; fi
+      crane tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" "$TAG"
+      echo "$CI_REGISTRY_IMAGE:$TAG → $CI_COMMIT_SHORT_SHA"
+
+# Sofort-Deploy ins Cluster: Das Deployment im Cluster-Repo (CI-Variable DEPLOY_TRIGGER_PROJECT,
+# URL-kodierter Projektpfad oder Projekt-ID) pinnt `:latest@sha256:…`. Dieser Job startet dort die
+# Renovate-Pipeline; Renovate sieht den neuen Digest, merged ihn ohne MR (Regel in renovate.json)
+# und ArgoCD rollt binnen ~3 min aus. Ohne den Job kaeme das Update erst mit dem
+# woechentlichen Renovate-Lauf am Montag. Nur vom Standard-Branch, weil das Cluster
+# `:latest` verfolgt; ein Git-Tag aendert :latest nicht.
+#
+# CI_JOB_TOKEN klappt nur, wenn das Cluster-Repo dieses Projekt in seiner
+# Job-Token-Allowlist fuehrt (Settings > CI/CD > Job token permissions). Sonst 403, und
+# `curl -sf` laesst den Job sichtbar fehlschlagen, statt es still zu schlucken. Fehlt die
+# Variable, bricht der Job mit Meldung ab, statt still nichts auszurollen.
+#
+# Die API-URL kommt aus $CI_API_V4_URL, nie aus einem fest eingetragenen Host: die Instanz
+# ist von ihrem oeffentlichen Hostnamen weggezogen, dort antwortete nur noch der Proxy mit 404
+# (curl exit 22), und kein Image ging live.
+deploy:cluster:
+  stage: deploy
+  image: curlimages/curl:8.11.1
+  needs: ["publish:image"]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - |
+      if [ -z "${DEPLOY_TRIGGER_PROJECT:-}" ]; then
+        echo "DEPLOY_TRIGGER_PROJECT fehlt: CI-Variable mit dem Cluster-Repo (URL-kodierter Pfad oder ID) anlegen."
+        exit 1
+      fi
+    - curl -sf -X POST
+      -F token=$CI_JOB_TOKEN
+      -F ref=main
+      "$CI_API_V4_URL/projects/$DEPLOY_TRIGGER_PROJECT/trigger/pipeline"
+
+# Geheimnisse im Baum, der gespiegelt wird (git archive = getrackte Dateien). Stufe privacy mit needs: []:
+# startet sofort, hält aber Image, Rauchtest und Deploy nicht auf.
+gitleaks:
+  stage: privacy
+  image: alpine:3.22
+  needs: []
+  variables:
+    GITLEAKS_VERSION: "8.21.2"
+  before_script:
+    - apk add --no-cache curl tar git >/dev/null
+    - curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C /usr/local/bin gitleaks
+  script:
+    - mkdir /tmp/tree && git archive HEAD | tar -x -C /tmp/tree
+    - gitleaks dir /tmp/tree --config .gitleaks.toml --redact --verbose --exit-code 1
+
+# Aus private/claude (include oben). Prüft den Snapshot selbst: before_script baut ihn, das Skript der Vorlage prüft
+# dann `--tree HEAD`. Läuft genau dann, wenn gespiegelt wird.
+privacy-gate:
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  variables:
+    PRIVACY_SCAN_MODE: tree
+  before_script:
+    - apk add --no-cache git >/dev/null
+    - sh tools/ci/github-snapshot.sh
+
+# main mit force (jeder Snapshot ist ein neuer Commit ohne Eltern), Tags ohne force: ein vorhandener Tag auf GitHub
+# wird nie still überschrieben. Das Ziel steht fest hier (eine Projektvariable könnte es sonst umleiten);
+# die GitHub-Zugangsdaten (Gruppenvariablen, maskiert) nur über den Credential-Helper, nie in der URL oder im Log.
+mirror:github:
+  stage: mirror
+  image: alpine:3.22
+  needs: [test:verify, gitleaks, privacy-gate]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  interruptible: false
+  resource_group: github-mirror
+  variables:
+    GIT_DEPTH: "1"
+  before_script:
+    - apk add --no-cache git >/dev/null
+  script:
+    - sh tools/ci/github-snapshot.sh
+    - git config --global credential.helper '!f() { echo "username=${GITHUB_USER}"; echo "password=${GITHUB_PAT}"; }; f'
+    - git remote add github https://github.com/RenNagasaki/Ohrenzeuge.git
+    - if [ -n "$CI_COMMIT_BRANCH" ]; then git push github snapshot:refs/heads/main --force; fi
+    - if [ -n "$CI_COMMIT_TAG" ]; then git tag -f "$CI_COMMIT_TAG" snapshot && git push github "refs/tags/$CI_COMMIT_TAG"; fi

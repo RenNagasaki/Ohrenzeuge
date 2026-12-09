@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+*.user
+.localdata/
+*.p8
+# Lokale Geheimnisse (siehe Configuration/LocalSettings.cs und CLAUDE.md)
+appsettings.Local.json
+.claude/verify-results/
+# Docker auf dem Server: Werte und MusicKit-Schlüssel (docs/BETRIEB.md)
+docker/.env
+docker/secrets/
+docker/editions-custom/
+docker/audio/
+# Eigene Musikdateien nie ins Repository (SPEC 18.1)
+*.mp3
