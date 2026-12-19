@@ -22,9 +22,9 @@ Browser / iPhone ──HTTPS──> Reverse Proxy / Ingress ──HTTP──> Co
 | `smoke:image` | smoke | startet genau dieses Image als Service, wartet auf `/healthz` und lädt ein Karten-PDF |
 | `publish:image` | publish | setzt `:latest` bzw. `:<tag>` erst nach bestandenem Rauchtest auf dasselbe Image (crane, ohne neu zu bauen) |
 | `deploy:cluster` | deploy | nur Standard-Branch: stößt die Renovate-Pipeline im Cluster-Repo an (CI-Variable `DEPLOY_TRIGGER_PROJECT`), die den neuen `:latest`-Digest pinnt; ArgoCD rollt ihn aus. Fehlt die Variable, schlägt der Job mit Meldung fehl. |
-| `gitleaks` | privacy | sucht Geheimnisse im getrackten Baum (`.gitleaks.toml`); startet sofort, hält Image und Deploy nicht auf |
-| `privacy-gate` | privacy | Vorlage: baut den Snapshot (`tools/ci/github-snapshot.sh`) und prüft ihn auf Verweise auf Betreiber und Infrastruktur |
-| `mirror:github` | mirror | Standard-Branch und Tags, erst nach `test:verify`, `gitleaks` und `privacy-gate`: schiebt den Snapshot (ein Commit ohne Eltern, ohne `CLAUDE.md`, `docs/plans/`, `docs/workpackages/`) nach GitHub, `main` mit `--force`, Tags ohne |
+| `gitleaks` | privacy | sucht Geheimnisse in der ganzen Historie bis HEAD (`.gitleaks.toml`); startet sofort, hält Image und Deploy nicht auf |
+| `privacy-gate` | privacy | Vorlage: prüft die Historie, die gespiegelt wird (Standard-Branch und Tags), auf Verweise auf Betreiber und Infrastruktur |
+| `mirror-to-github` | mirror | Vorlage, Standard-Branch und Tags, erst nach `test:verify`, `gitleaks` und `privacy-gate`: schiebt `main` mit voller Historie nur vorwärts nach GitHub (Ziel aus `.github/about.json`), neue Tags ohne `--force`; einmaliges Überschreiben nur mit `MIRROR_FORCE=1` |
 | `site-check`, `update-website` | .post | Vorlage: prüft `site/` und stößt den Neubau der Website an |
 
 Hochgeladen wird nur vom Standard-Branch (`:<commit-sha>` und `:latest`) und von Git-Tags (`:<commit-sha>` und `:<tag>`, z. B. `:v1.0.0`). Merge-Requests bauen nur. Fällt der Rauchtest durch, bleibt `:latest` auf dem alten Stand; nur der `:<commit-sha>` liegt dann ungeprüft in der Registry.
