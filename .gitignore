@@ -14,3 +14,5 @@ docker/editions-custom/
 docker/audio/
 # Eigene Musikdateien nie ins Repository (SPEC 18.1)
 *.mp3
+# Lokale Hinweise für Claude (Betreiberumgebung, nie gespiegelt)
+CLAUDE.local.md
